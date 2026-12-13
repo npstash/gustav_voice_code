@@ -182,7 +182,7 @@ Segmenter:
 Voice activity detection:
 
 - Engine: Silero VAD (ONNX, onnxruntime, CPU). One model; one state for each speaker.
-- Frames of VAD_FRAME (32 ms). A frame is speech if the probability is at least VAD_THRESHOLD (0.5).
+- Frames of VAD_FRAME (32 ms). A frame is speech if the probability is at least VAD_THRESHOLD (0.3).
 - Silero ignores steady car noise. webrtcvad marked all car noise as speech (benchmark of 2026-10-27).
 
 Speech output:
@@ -639,7 +639,7 @@ At start, the process merges the default files of both components. The local val
 | --- | --- | --- |
 | `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (the owner), TYPED_MODE (`text`); the system and the environment variable of the Discord bot token |
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
-| `segmenter` | voice_client | VAD_THRESHOLD (0.5), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (500 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
+| `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (500 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
 | `language` | voice_client | SUPPORTED_LANGUAGES (`en`, `pl`), DEFAULT_LANGUAGE (`en`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT |
@@ -822,7 +822,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 | BROKER_URL | `https://localhost:38443` | — | client `server.url` | Address of the Agent Broker |
 | CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
-| VAD_THRESHOLD | 0.5 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
+| VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | FOREIGN_MARGIN | 1.0 | Zipf | — | Minimum difference of the word frequency that puts a word into another language (REQ-154) |
 | SESSION_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recorded sessions |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |

@@ -161,5 +161,5 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | EVENT_PUSH_MAX | 0.5 | s | — | Maximum time from an SDK event to the receipt by the client |
 | NOISE_SPEECH_MAX | 1 | % | — | Maximum share of noise frames marked as speech |
 | SAMPLE_PAUSE | 2.4 | s | — | Longest pause inside the test utterances of QAS-014 |
-| END_TOLERANCE | **MISSING** ([#4](https://github.com/npstash/gustaw_voice_code/issues/4)) | ms | — | Maximum error of the detected end of speech; set after the first target test |
+| END_TOLERANCE | 500 | ms | — | Maximum error of the detected end of speech |
 | VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |

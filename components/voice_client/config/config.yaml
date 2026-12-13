@@ -19,7 +19,7 @@ agents:
   models: {}                   # the model of an agent that differs, e.g. {opencode: provider/model}
 
 segmenter:
-  vad_threshold: 0.5           # minimum speech probability of a frame, 0.1-0.9
+  vad_threshold: 0.3           # minimum speech probability of a frame, 0.1-0.9
   silence_timeout_ms: 2000     # time without speech, or without packets, that ends an utterance
   post_speech_ms: 150          # audio kept after the last speech
   min_utterance_ms: 500        # speech only, without the silence at the end

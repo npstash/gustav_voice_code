@@ -44,6 +44,7 @@ SAMPLE_SPEECH_LENGTH = 30.0
 REPLY_TO_SPEECH_MAX = 0.25
 NOISE_SPEECH_MAX = 0.01
 SAMPLE_PAUSE = 2.4
+END_TOLERANCE = 0.5
 
 REPLY = {
     "en": ("I changed the configuration loader so that it keeps the comments of the file when a menu writes a value. "
@@ -266,6 +267,8 @@ def test_qas_014_silence_detection(engines: Engines) -> None:
                        "pause_utterances": len(pause_utterances), "end_error_s": {str(k): list(v) for k, v in errors.items()}})
     assert share <= NOISE_SPEECH_MAX and not noise_utterances
     assert len(pause_utterances) == 1
+    for snr, values in errors.items():
+        assert all(e is not None and abs(e) <= END_TOLERANCE for e in values), f"{snr} dB: {values}"
 
 
 def mix_noise(noise: np.ndarray, speech: np.ndarray, snr_db: float) -> np.ndarray:

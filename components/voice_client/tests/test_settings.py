@@ -51,7 +51,7 @@ def test_configuration_checks(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError):
         settings.load(path, None)
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "vad_threshold: 0.5", "vad_threshold: 0.95"), encoding="utf-8")
+        "vad_threshold: 0.3", "vad_threshold: 0.95"), encoding="utf-8")
     with pytest.raises(cfg.ConfigError):
         settings.load(path, None)
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
