@@ -28,6 +28,9 @@ def test_committed_configuration_loads() -> None:
     agents = settings.agent_settings(conf.get_str, conf.get)
     assert conf.get_str("agents.default") == "claude"
     assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
+    assert agents.kits == ("https://github.com/npstash/maya-agent-kit",)
+    assert agents.instructions.startswith("Commands marked [Voice mode] were spoken")
+    assert agents.instructions.endswith("- maya-agent-kit: https://github.com/npstash/maya-agent-kit")
     assert "discord" not in {key.split(".")[0] for key, _ in conf.items()}
 
 

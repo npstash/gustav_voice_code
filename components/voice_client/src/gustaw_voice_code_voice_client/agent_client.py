@@ -14,7 +14,7 @@ import enum
 import json
 import os
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -83,6 +83,32 @@ class DeliveryFailed(AgentClientError):
         self.reason = reason
 
 
+KITS_FOLDER = ".agent_kits"      # the folder of the workspace into which the agent clones a kit
+
+
+def kit_name(url: str) -> str:
+    """The name of an agent kit: the last part of its URL, without ``.git``."""
+    return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+
+
+def instructions_text(system_prompt: str, kits: Sequence[str]) -> str:
+    """The instructions of a session: the fixed part, then the steps for the agent kits."""
+    parts = [system_prompt.strip()] if system_prompt.strip() else []
+    if kits:
+        lines = [
+            "Agent kits. An agent kit is a git repository with rules for agents in its file AGENTS.md.",
+            "At the start of the session, before the first answer, do these steps for each kit of the list:",
+            "1. If the workspace holds the kit already, e.g. as a folder or a git submodule, use that copy.",
+            f"2. Else clone the kit into the folder {KITS_FOLDER}/<name> of the workspace. If this folder exists, "
+            "update it with git pull.",
+            "3. Read the file AGENTS.md of the kit. Apply its rules in this session.",
+            "Kits:",
+            *(f"- {kit_name(url)}: {url}" for url in kits),
+        ]
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
+
+
 @dataclass
 class AgentSettings:
     """The settings of a new session: the workspace and the model of each agent."""
@@ -90,6 +116,13 @@ class AgentSettings:
     model: str = DEFAULT_MODEL
     workspaces: dict[str, str] = field(default_factory=dict)
     models: dict[str, str] = field(default_factory=dict)
+    system_prompt: str = ""                                   # the fixed part of the instructions of a session
+    kits: tuple[str, ...] = ()                                # the git URLs of the agent kits
+
+    @property
+    def instructions(self) -> str:
+        """The instructions of the voice client for the agent in a session: the fixed part, then the agent kits."""
+        return instructions_text(self.system_prompt, self.kits)
 
     def workspace_of(self, agent: str) -> str:
         return self.workspaces.get(agent, self.workspace)
@@ -217,6 +250,7 @@ class AgentClient:
             model = (await self.broker.list_models(agent)).default
         listener, owner = self._listener()
         session = await self.broker.create_session(agent, workspace, model, force=workspace == DEFAULT_WORKSPACE,
+                                                   instructions=settings.instructions or None,
                                                    on_connection=listener)
         owner.append(session)
         self.state_file.sessions[agent] = session.session_id
@@ -234,11 +268,34 @@ class AgentClient:
                 session = self.broker.session(agent, stored, on_connection=listener)
                 owner.append(session)
                 log.info("Session %s of the agent %s", stored, agent)
+                await self._send_instructions(session)
             else:
                 session = await self._new_session(agent)
             self.session = session
             await self._set_state(None)
             self._session_task = asyncio.get_running_loop().create_task(self._session_events(session))
+
+    async def _send_instructions(self, session: SessionClient) -> None:
+        """Give the instructions to a stored session. The agent applies them only when they differ."""
+        try:
+            await session.set_settings(instructions=self.settings().instructions)
+        except BrokerError as exc:
+            log.warning("The instructions of the session %s of the agent %s are not set: %s", session.session_id,
+                        session.agent, exc)
+
+    async def new_session(self) -> str:
+        """Start a new session of the current agent. The earlier session stays at the agent. Return the new ID."""
+        old, old_task, old_state = self.session, self._session_task, self.state
+        self.session, self._session_task = None, None
+        if old is not None:
+            asyncio.get_running_loop().create_task(self._close_old(old, old_task, old_state))
+        try:
+            await self._open_session(force_new=True)
+        except BrokerError as exc:
+            raise AgentClientError(f"no new session of the agent {self.agent}: {exc}") from exc
+        if self.session is None:
+            raise AgentClientError("no session")
+        return self.session.session_id
 
     async def ensure_session(self) -> SessionClient:
         if self.session is None:

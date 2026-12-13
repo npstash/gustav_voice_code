@@ -25,6 +25,7 @@ MAIN = [
     "Log levels",
     "Edit configuration",
     "Server configuration",
+    "New session",
 ]
 
 
@@ -48,6 +49,8 @@ class AgentApi(Protocol):
     async def control(self, action: str) -> AgentResult: ...
 
     async def select_agent(self, name: str) -> None: ...
+
+    async def new_session(self) -> str: ...
 
     async def config(self) -> list[ConfigValue]: ...
 
@@ -195,6 +198,9 @@ class CommandChannel:
             self._server_keys = _pairs(await self.server.config())
             self.menu = "server"
             return []
+        if number == 10:
+            session_id = await self.server.new_session()
+            return [f"New session of the agent {self.server.agent}: {session_id}"]
         return [f"There is no command {number}."]
 
     async def _status(self) -> list[str]:

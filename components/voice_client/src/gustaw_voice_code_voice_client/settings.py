@@ -98,13 +98,20 @@ def _names_map(value: JsonValue) -> None:
         raise cfg.ConfigError("give a mapping of agent names to texts, e.g. {opencode: x}")
 
 
+def _kit_urls(value: JsonValue) -> None:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.startswith("https://") for v in value):
+        raise cfg.ConfigError("give a list of https URLs of git repositories")
+
+
 def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue]) -> AgentSettings:
     """The settings of a new session from the configuration."""
     def names(key: str) -> dict[str, str]:
         value = get(key)
         return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
     return AgentSettings(get_str("agents.workspace"), get_str("agents.model"),
-                         names("agents.workspaces"), names("agents.models"))
+                         names("agents.workspaces"), names("agents.models"),
+                         system_prompt=get_str("agents.system_prompt"),
+                         kits=tuple(cfg.as_str_list("agents.kits", get("agents.kits"))))
 
 
 VALIDATORS: dict[str, cfg.Validator] = {
@@ -117,6 +124,8 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "agents.model": _name,
     "agents.workspaces": _names_map,
     "agents.models": _names_map,
+    "agents.system_prompt": _text,
+    "agents.kits": _kit_urls,
     "segmenter.vad_threshold": cfg.number_range(0.1, 0.9),
     "segmenter.silence_timeout_ms": cfg.number_range(100),
     "segmenter.post_speech_ms": cfg.number_range(0, 2000),

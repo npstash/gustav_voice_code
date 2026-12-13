@@ -1,5 +1,5 @@
 -r requirements.txt
 # The extra testing: the verified fake of the Agent Broker.
-gustaw-agent-broker-client[testing] @ https://github.com/npstash/gustaw_agent_broker/releases/download/gustaw-agent-broker-client-v0.0.2/gustaw_agent_broker_client-0.0.2-py3-none-any.whl
+gustaw-agent-broker-client[testing] @ https://github.com/npstash/gustaw_agent_broker/releases/download/gustaw-agent-broker-client-v0.0.3/gustaw_agent_broker_client-0.0.3-py3-none-any.whl
 pytest==9.1.1
 mypy>=1.10,<2

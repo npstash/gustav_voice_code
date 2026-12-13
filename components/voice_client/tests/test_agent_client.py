@@ -101,6 +101,30 @@ def test_first_start_creates_a_session_with_the_default_model(tmp_path: Path) ->
     run(tmp_path, scenario)
 
 
+def test_a_session_gets_the_instructions_and_a_new_session_keeps_the_old_one(tmp_path: Path) -> None:
+    prompt = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",))
+
+    async def scenario(setup: Setup) -> None:
+        text = prompt.instructions
+        assert text.startswith("Speak short.\n\nAgent kits.") and ".agent_kits/<name>" in text
+        assert text.endswith("- example-kit: https://example.com/org/example-kit.git")
+        client = await started(setup)
+        assert setup.creates()[0]["instructions"] == text
+        first = client.session_id
+        assert first is not None
+        second = await client.new_session()                     # the command "New session"
+        assert second != first and client.session_id == second
+        assert setup.stored()["sessions"] == {"claude": second}
+        assert first in setup.broker.sessions                  # the earlier session stays at the agent
+        await client.close()
+        setup.agent_settings = AgentSettings(system_prompt="Speak long.")
+        again = await started(setup)                            # a restart: the stored session gets the new text
+        assert again.session_id == second and len(setup.creates()) == 2
+        assert setup.broker.instructions[second] == "Speak long."
+
+    run(tmp_path, scenario, prompt)
+
+
 def test_stored_session_is_used(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         session_id = setup.broker.add_session("claude", "voice_code", "voice_code_workspace")

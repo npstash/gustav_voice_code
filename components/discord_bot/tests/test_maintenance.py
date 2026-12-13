@@ -49,6 +49,25 @@ async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
     return client
 
 
+def test_new_session_command(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        await broker.start()
+        client = await started_client(tmp_path, broker)
+        menu = CommandChannel(copy_config(tmp_path), client, settings.COMPONENTS, lambda: [], lambda: None,
+                              bot_settings.applies_at_restart, settings.check_models)
+        try:
+            before = client.session_id
+            answer = await menu.handle("10")
+            assert client.session_id != before and before in broker.sessions      # the earlier session stays
+            assert answer.startswith(f"New session of the agent claude: {client.session_id}")
+        finally:
+            await client.close()
+            await broker.stop()
+
+    asyncio.run(scenario())
+
+
 def test_menus(tmp_path: Path) -> None:
     async def scenario() -> tuple[dict[str, str], list[int], ConfigFile, FakeBroker, str]:
         broker = FakeBroker(make_tls_files(tmp_path / "tls"))
@@ -139,6 +158,7 @@ def test_menus(tmp_path: Path) -> None:
     assert out["select"].startswith("The current agent is opencode.") and agent == "opencode"
     assert restarts == [3]
     assert out["unknown"].startswith("There is no command 42.")
+    assert "10. New session" in out["hello"]
     saved = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     assert "# safety limit" in saved and "watchdog: WARNING" in saved
 

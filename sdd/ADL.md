@@ -315,3 +315,5 @@
 - 20261211-04 Nestor f9b323a29cb0 The tests that need the Agent Broker use the fake of the testing extra of the client wheel; CI runs them and does not skip them
 - 20261212-01 Nestor 7aef0ffd17bc The voice client and the Discord bot use maya-auth 0.0.5 and need a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
 - 20261213-01 Nestor dfa0aa5d31f6 Each language has a list of voices; each sentence language names its multilingual method and its voice for each language; only the named voices load
+- 20261213-02 Nestor 7bf716e535f6 The voice client gives the agent instructions for each session: a fixed text and the steps to clone each agent kit of the configuration and to read its AGENTS.md; maya-agent-kit is the default kit
+- 20261213-03 Nestor 7bf716e535f6 The command channel has the command New session; the earlier session stays at the agent

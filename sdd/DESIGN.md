@@ -283,6 +283,8 @@ Use of the Agent Broker:
 - The command-line mode selects the agent and the session with the same rules.
 - The workspace of a new session is WORKSPACE (`voice_code_workspace`), one value for each agent. For this default value only, the voice client sends `force`.
 - The model of a new session is AGENT_MODEL (`default`), one value for each agent. With `default`, the voice client reads DEFAULT_MODEL of the agent from `GET /agents/{agent}/models` and sends it. The voice client stores no model.
+- The voice client gives its instructions with a new session, and as a setting of a stored session when it opens it (REQ-159). The agent applies a setting only when it differs. SYSTEM_PROMPT and AGENT_KITS apply after a restart.
+- The command "New session" of the command channel creates a session of the current agent and stores its ID. The session client of the earlier session closes as after a change of agent (section 7.6). The earlier session stays at the agent (REQ-160).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.
 - One session client is open at a time. After a change of agent, the old session client stays until it expects no more events. Then it closes (section 7.6).
 - A change to another session of the same agent is out of scope.
@@ -651,7 +653,7 @@ At start, the process merges the default files of both components. The local val
 | `models` | voice_client | Each model: a Hugging Face repository with a fixed revision and an optional list of its files, or a list of file URLs with SHA-256 |
 | `credentials` | voice_client | VAULT, CREDENTIALS_SOCKET, and the system, the key and the environment variable of each secret of voice_client. The local file gives VAULT, CREDENTIALS_SOCKET and the systems. |
 | `server` | voice_client | BROKER_URL (`https://localhost:38443`), the certificate of the Agent Broker, the reconnect interval, CLIENT_ID (`voice_code`) |
-| `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs |
+| `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT and AGENT_KITS |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
 
 ### 8.5 Secrets
@@ -819,6 +821,8 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 | CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
 | WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new session, for each agent |
 | AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new session, for each agent; `default` means the DEFAULT_MODEL of the agent |
+| SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
+| AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the instructions tell the agent to clone each one and to read its rules |
 | BROKER_URL | `https://localhost:38443` | — | client `server.url` | Address of the Agent Broker |
 | CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |

@@ -447,6 +447,18 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The state folder holds no session ID for the agent, or the session is gone → the voice client creates a session. The session is gone when the Agent Broker answers `404` for the session stream or for a command. The session gets the client ID CLIENT_ID (`voice_code`), the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new session ID for the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new session.
   - The new session uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
 
+#### REQ-159 — Instructions of a session
+
+- **Trigger:** The voice client creates a session, or opens a stored session.
+- **Basic Flow:** The voice client shall give the agent its instructions for the session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+- **Alternative Flow:** The session is a stored session → the voice client sends the instructions as a setting of the session. The agent applies them only when they differ from the instructions of the session.
+- **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the session.
+
+#### REQ-160 — New session
+
+- **Trigger:** The owner sends the command "New session" in the command channel (UI-02).
+- **Basic Flow:** The voice client shall create a new session of the current agent as in REQ-142, store its ID for the agent and send all later commands to it. It shall not delete the earlier session at the agent.
+
 ---
 
 ## User interface
@@ -489,6 +501,7 @@ Principles:
   | 7 | Log levels: send `[number] [level]`; one entry for all voice client components, one for all server components of the current agent | REQ-064 |
   | 8 | Edit configuration: send `[number] [value]`; a list is comma-separated; `0` goes back; each entry shows `(now)` or `(restart)` | REQ-065 |
   | 9 | Server configuration of the current agent: send `[number] [value]` | REQ-066 |
+  | 10 | New session: creates a new session of the current agent | REQ-160 |
 
 - **Feedback:** The answer of the command in text. For a changed value: "applies now", or "applies after Restart bot" or "applies at restart" for a value that needs a restart.
 - **Realization:** The Discord command channel. In an app: a maintenance screen with a list of actions and a form for each value.

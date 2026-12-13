@@ -17,6 +17,10 @@ agents:
   model: default               # AGENT_MODEL of a new session; default: the default model of the agent
   workspaces: {}               # the workspace of an agent that differs, e.g. {opencode: other_workspace}
   models: {}                   # the model of an agent that differs, e.g. {opencode: provider/model}
+  # The instructions that the agent gets for each session of the voice client: this text, then the steps for the kits.
+  system_prompt: "Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken."
+  kits:                        # agent kits: git repositories with an AGENTS.md. The agent clones each kit and reads its rules.
+    - https://github.com/npstash/maya-agent-kit
 
 segmenter:
   vad_threshold: 0.3           # minimum speech probability of a frame, 0.1-0.9
