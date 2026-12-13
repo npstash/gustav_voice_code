@@ -13,3 +13,7 @@ venv/
 
 # Optional host settings
 .env
+
+# Python bytecode
+__pycache__/
+*.pyc
