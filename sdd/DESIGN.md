@@ -187,7 +187,7 @@ Voice activity detection:
 
 Speech output:
 
-- Engine: Piper (ONNX, onnxruntime, CPU). One medium voice for each language, both in memory. Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
+- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
 - One speech worker thread makes all speech, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The channel `voice` cuts a text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
 - The front end plays the parts of one output as one stream. The output lock stays with one output until the playback of its last part ends.
@@ -211,8 +211,9 @@ Parts in another language (REQ-154):
 - An identifier is English: a word with `_`, `/` or `.` inside, a CamelCase word, or a word with letters and digits. A word that no language knows, a number and a word of one letter keep the language of the sentence.
 - Neighbouring words of one other language make one part. The punctuation stays in the language of the sentence.
 - A sentence with no part in another language is spoken as before.
+- SENTENCE_VOICES of the sentence language gives the voice of each language. A change of VOICES or SENTENCE_VOICES applies after a restart.
 - `split`: Piper speaks each part with the voice of its language. `engines` cuts the silence at the ends of each part to SPLIT_PAD (40 ms) and joins the parts at the sample rate of the voice of the sentence.
-- `phonemes`: the voice of the part language makes the phonemes of the part with its espeak rules. The voice of the sentence speaks the sentence, with the part as raw phonemes (`[[ ]]` of Piper). The voices of Piper share one phoneme set.
+- `phonemes`: the voice of the part language makes the phonemes of the part with its espeak rules. The rules are those of the accent of that voice, e.g. `en-us`. This voice makes no sound. The voice of the sentence speaks the sentence, with the part as raw phonemes (`[[ ]]` of Piper). The voices of Piper share one phoneme set.
 
 ### 5.2 discord_bot
 
@@ -584,7 +585,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Bot state | memory | Listening, Working or Speaking |
 | Latest status | memory | The last `status` event |
-| Loaded models | memory | The Piper voice of each language, the word frequencies of each language, the Silero model |
+| Loaded models | memory | The Piper voices of SENTENCE_VOICES, the word frequencies of each language, the Silero model |
 | Log buffer | memory | Up to LOG_BUFFER_LINES (500) lines that wait for the log channel, and the counts of the dropped lines |
 | Current agent | state file | The name of the current agent |
 | Session IDs | state file | One session ID for each agent |
@@ -643,7 +644,7 @@ At start, the process merges the default files of both components. The local val
 | `language` | voice_client | SUPPORTED_LANGUAGES (`en`, `pl`), DEFAULT_LANGUAGE (`en`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT |
 | `vad` | voice_client | The Silero model |
-| `feedback` | voice_client | The Piper voice of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD of each language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
+| `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: SESSION_RECORDING (true), SESSION_RETENTION (30 days), SESSION_STORAGE_MAX (500 MB) |
 | `logging` | voice_client | The level of each component of both components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |

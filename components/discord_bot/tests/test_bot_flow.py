@@ -49,10 +49,13 @@ class FakeVoices:
     def __init__(self) -> None:
         self.loaded: set[str] = {"en", "pl"}
 
-    def load(self, languages_to_paths: Mapping[str, Path]) -> None:
+    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
         pass
 
     def languages(self) -> set[str]:
+        return set(self.loaded)
+
+    def part_languages(self, language: str) -> set[str]:
         return set(self.loaded)
 
     def speak(self, text: str, language: str) -> Pcm:

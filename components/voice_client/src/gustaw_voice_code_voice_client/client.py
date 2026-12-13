@@ -140,7 +140,8 @@ class VoiceClient:
         """Load all models. Call it before the start."""
         started = time.monotonic()
         self.transcriber.load()
-        self.voices.load({lang: self.plan.file(self.plan.voice_name(lang), ".onnx") for lang in LANGUAGES})
+        self.voices.load({name: self.plan.file(name, ".onnx") for name in self.plan.used_voices()},
+                         self.plan.voice_roles())
         self.words.load()
         self.vad.load()
         log_watchdog.info("All models loaded in %.1f s", time.monotonic() - started)
@@ -238,7 +239,7 @@ class VoiceClient:
         """The parts of the speech of one sentence (REQ-034, REQ-154), made one by one on the speech worker."""
         if language not in self.voices.languages():
             language = next(iter(self.voices.languages()), language)
-        method = str(self.values.get(f"feedback.multilingual.{language}", "none"))
+        method = str(self.values.get(f"feedback.multilingual.{language}.method", "none"))
         loop = asyncio.get_running_loop()
         makers = await loop.run_in_executor(self._speech_worker, sentence_parts, self.voices, self.words, text,
                                             language, method)

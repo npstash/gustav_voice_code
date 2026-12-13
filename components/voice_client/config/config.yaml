@@ -41,13 +41,21 @@ vad:
   model: silero_vad            # a name in "models"
 
 feedback:
-  voices:                      # names in "models"
-    en: piper_en_us_amy_medium
-    pl: piper_pl_gosia_medium
+  voices:                      # the voices that exist for each language: names in "models"; each is downloaded
+    en: [piper_en_us_hfc_male_medium, piper_en_us_amy_medium]
+    pl: [piper_pl_gosia_medium, piper_pl_mc_speech_medium]
   speech_threads: 4            # SPEECH_THREADS: the CPU threads of the speech engine
-  multilingual:                # MULTILINGUAL_METHOD of each sentence language: split, phonemes or none
-    en: split                  # each part with the voice of its language
-    pl: phonemes               # the voice of the sentence, each part with the rules of its language
+  multilingual:                # by the language of the sentence. Only the voices that are named here load into memory.
+    en:
+      method: split            # MULTILINGUAL_METHOD: split, phonemes or none
+      voices:                  # split: each part is spoken by the voice of its language
+        en: piper_en_us_hfc_male_medium   # this voice speaks each English sentence
+        pl: piper_pl_mc_speech_medium
+    pl:
+      method: phonemes
+      voices:                  # phonemes: the voice of the sentence language speaks all
+        pl: piper_pl_gosia_medium         # this voice speaks each Polish sentence
+        en: piper_en_us_hfc_male_medium   # gives only its pronunciation rules for the English parts
   narration_first_s: 3         # NARRATION_FIRST: the time from the start of the work to the first status cue
   narration_interval_s: 15     # NARRATION_INTERVAL: the time from each status cue to the next
   status_cooldown_s: 10
@@ -83,6 +91,18 @@ models:
     files:
       - en/en_US/amy/medium/en_US-amy-medium.onnx
       - en/en_US/amy/medium/en_US-amy-medium.onnx.json
+  piper_en_us_hfc_male_medium:
+    repo: rhasspy/piper-voices
+    revision: 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd
+    files:
+      - en/en_US/hfc_male/medium/en_US-hfc_male-medium.onnx
+      - en/en_US/hfc_male/medium/en_US-hfc_male-medium.onnx.json
+  piper_pl_mc_speech_medium:
+    repo: rhasspy/piper-voices
+    revision: 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd
+    files:
+      - pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx
+      - pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx.json
   piper_pl_gosia_medium:
     repo: rhasspy/piper-voices
     revision: 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd

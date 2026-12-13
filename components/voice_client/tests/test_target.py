@@ -127,7 +127,7 @@ def engines() -> Engines:
     voices = PiperVoices(conf.get_int("feedback.speech_threads"))
     vad = SileroVad(plan.file(plan.vad_name(), ".onnx"), conf.get_float("segmenter.vad_threshold"))
     transcriber.load()
-    voices.load({lang: plan.file(plan.voice_name(lang), ".onnx") for lang in LANGUAGES})
+    voices.load({name: plan.file(name, ".onnx") for name in plan.used_voices()}, plan.voice_roles())
     vad.load()
     return Engines(conf, transcriber, voices, vad)
 
@@ -195,8 +195,9 @@ def test_qas_002_mixed_reply_to_speech(engines: Engines, language: str) -> None:
     voices = engines.voices
     words = WordfreqFrequency(LANGUAGES)
     words.load()
-    method = engines.conf.get_str(f"feedback.multilingual.{language}")
-    assert any(part.language != language for part in spans(MIXED[language], language, voices.languages(), words))
+    method = engines.conf.get_str(f"feedback.multilingual.{language}.method")
+    assert any(part.language != language
+               for part in spans(MIXED[language], language, voices.part_languages(language), words))
 
     def start_s() -> tuple[float, int]:
         started = time.monotonic()

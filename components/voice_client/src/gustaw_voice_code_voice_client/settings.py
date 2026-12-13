@@ -42,7 +42,8 @@ LIVE_PREFIXES = (
     "feedback.narration_interval_s",
     "outputs.",
     "feedback.status_cooldown_s",
-    "feedback.multilingual.",
+    "feedback.multilingual.en.method",
+    "feedback.multilingual.pl.method",
     "logging.levels.",
     "debug.recording.",
 )
@@ -55,6 +56,11 @@ def applies_at_restart(key: str) -> bool:
 def _model_name(value: JsonValue) -> None:
     if not isinstance(value, str) or not value:
         raise cfg.ConfigError("give the name of a model in the section models")
+
+
+def _model_names(value: JsonValue) -> None:
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        raise cfg.ConfigError("give a list of names of models in the section models")
 
 
 def _existing_file(value: JsonValue) -> None:
@@ -123,10 +129,10 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "transcription.model": _name,
     "transcription.vocabulary_prompt": _text,
     "vad.model": _model_name,
-    "feedback.voices.en": _model_name,
-    "feedback.voices.pl": _model_name,
+    **{f"feedback.voices.{lang}": _model_names for lang in LANGUAGES},
     "feedback.speech_threads": cfg.number_range(1, 64),
-    **{f"feedback.multilingual.{lang}": cfg.one_of(*METHODS) for lang in LANGUAGES},
+    **{f"feedback.multilingual.{lang}.method": cfg.one_of(*METHODS) for lang in LANGUAGES},
+    **{f"feedback.multilingual.{lang}.voices.{part}": _model_name for lang in LANGUAGES for part in LANGUAGES},
     "feedback.narration_first_s": cfg.number_range(0),
     "feedback.narration_interval_s": cfg.number_range(1),
     "feedback.status_cooldown_s": cfg.number_range(0),
@@ -142,8 +148,6 @@ VALIDATORS: dict[str, cfg.Validator] = {
        for n in ("broker_username", "broker_password", "hf_token")},
 }
 
-MODEL_KEYS = ("vad.model",
-              "feedback.voices.en", "feedback.voices.pl")
 
 
 def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG, extra_paths: Sequence[Path] = (),
@@ -160,9 +164,20 @@ def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG, extra
 
 
 def check_models(conf: cfg.ConfigFile) -> None:
-    """Each model that a key names exists in the section models and has a source."""
+    """Each model that a key names exists in the section models and has a source.
+
+    Each voice of a sentence language is in the list of the voices of its part language.
+    """
     models = conf.section("models")
-    for name in (conf.get_str(key) for key in MODEL_KEYS):
+    voices = {lang: cfg.as_str_list(f"feedback.voices.{lang}", conf.get(f"feedback.voices.{lang}"))
+              for lang in LANGUAGES}
+    for sentence in LANGUAGES:
+        for part in LANGUAGES:
+            key = f"feedback.multilingual.{sentence}.voices.{part}"
+            if conf.get_str(key) not in voices[part]:
+                raise cfg.ConfigError(f"{conf.path}: {key}: the voice '{conf.get_str(key)}' is not in "
+                                      f"feedback.voices.{part}")
+    for name in (conf.get_str("vad.model"), *(name for names in voices.values() for name in names)):
         entry = models.get(name)
         if not entry or not isinstance(entry, dict):
             raise cfg.ConfigError(f"{conf.path}: the model '{name}' is not in the section models")

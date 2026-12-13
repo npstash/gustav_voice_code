@@ -63,15 +63,22 @@ def test_configuration_checks(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError, match="transcription.service_url"):
         settings.load(path, None)
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "pl: phonemes ", "pl: espeak "), encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match="feedback.multilingual.pl"):
+        "      method: phonemes", "      method: espeak"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="feedback.multilingual.pl.method"):
+        settings.load(path, None)
+    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
+        "        pl: piper_pl_mc_speech_medium\n", "        pl: piper_en_us_amy_medium\n"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="is not in feedback.voices.pl"):
         settings.load(path, None)
 
 
 def test_multilingual_methods_of_the_committed_configuration() -> None:
     conf = settings.load(local_path=None)
-    assert (conf.get("feedback.multilingual.pl"), conf.get("feedback.multilingual.en")) == ("phonemes", "split")
-    assert not settings.applies_at_restart("feedback.multilingual.pl")
+    assert (conf.get("feedback.multilingual.pl.method"), conf.get("feedback.multilingual.en.method")) == (
+        "phonemes", "split")
+    assert not settings.applies_at_restart("feedback.multilingual.pl.method")
+    assert settings.applies_at_restart("feedback.multilingual.pl.voices.en")
+    assert settings.applies_at_restart("feedback.voices.en")
 
 
 def test_local_values_of_the_machine(tmp_path: Path) -> None:

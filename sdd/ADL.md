@@ -314,3 +314,4 @@
 - 20261211-03 Nestor 7d12a696a66a A tag gustaw_voice_code-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustaw_voice_code:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh
 - 20261211-04 Nestor f9b323a29cb0 The tests that need the Agent Broker use the fake of the testing extra of the client wheel; CI runs them and does not skip them
 - 20261212-01 Nestor 7aef0ffd17bc The voice client and the Discord bot use maya-auth 0.0.5 and need a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
+- 20261213-01 Nestor dfa0aa5d31f6 Each language has a list of voices; each sentence language names its multilingual method and its voice for each language; only the named voices load

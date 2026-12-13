@@ -4,14 +4,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from gustaw_voice_code_voice_client.config import ConfigError, as_str
+from gustaw_voice_code_voice_client.config import ConfigError, as_str, as_str_list
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 
 LANGUAGES = ("en", "pl")
 
 
 class ModelPlan:
-    """The models of each stage and language. All of them load at start."""
+    """The models of each stage and language."""
 
     def __init__(self, conf_get: Callable[[str], JsonValue], models_dir: Path):
         self.get = conf_get
@@ -24,15 +24,26 @@ class ModelPlan:
     def _str(self, key: str) -> str:
         return as_str(key, self.get(key))
 
-    def voice_name(self, language: str) -> str:
-        return self._str(f"feedback.voices.{language}")
+    def voice_names(self, language: str) -> list[str]:
+        """The voices that exist for a language. Each of them is downloaded."""
+        key = f"feedback.voices.{language}"
+        return as_str_list(key, self.get(key))
+
+    def voice_roles(self) -> dict[str, dict[str, str]]:
+        """For each sentence language: the voice of each part language."""
+        return {sentence: {part: self._str(f"feedback.multilingual.{sentence}.voices.{part}") for part in LANGUAGES}
+                for sentence in LANGUAGES}
+
+    def used_voices(self) -> list[str]:
+        """The voices that a sentence language uses. Only these load into memory."""
+        return list(dict.fromkeys(name for roles in self.voice_roles().values() for name in roles.values()))
 
     def vad_name(self) -> str:
         return self._str("vad.model")
 
     def names(self) -> list[str]:
         """All models that the configuration uses."""
-        names = [*(self.voice_name(lang) for lang in LANGUAGES), self.vad_name()]
+        names = [*(name for lang in LANGUAGES for name in self.voice_names(lang)), self.vad_name()]
         return list(dict.fromkeys(names))
 
     def folder(self, name: str) -> Path:

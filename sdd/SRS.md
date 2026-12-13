@@ -23,7 +23,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Models in memory
 
 - **Trigger:** The voice client starts.
-- **Basic Flow:** The voice client shall load all its models before it joins the voice channel: the voice of each language in SUPPORTED_LANGUAGES (`en`, `pl`), the word frequencies of each language (REQ-154) and the voice activity detection model. It shall keep them in memory and never load a model on demand.
+- **Basic Flow:** The voice client shall load all its models before it joins the voice channel: each voice that a sentence language uses (REQ-154), the word frequencies of each language (REQ-154) and the voice activity detection model. It shall keep them in memory and never load a model on demand.
 
 #### REQ-007 — Language of speech
 
@@ -167,6 +167,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - `split`: each part with the voice of its language.
   - `phonemes`: the voice of the language of the sentence, each part with the pronunciation rules of its language.
   - `none`: the voice of the language of the sentence, with its own pronunciation rules.
+- The configuration gives a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
+- Each voice of SENTENCE_VOICES shall be in VOICES of its language. The voice client shall download each voice of VOICES and load only the voices of SENTENCE_VOICES.
 - The language of the sentence is the language of the output (REQ-033, REQ-037, REQ-044). This applies to each spoken output: replies, notices, status cues and messages.
 - A change of MULTILINGUAL_METHOD applies at once.
 
@@ -533,8 +535,12 @@ Principles:
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
-| MULTILINGUAL_METHOD (en) | `split` | — | client `feedback.multilingual.en` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
-| MULTILINGUAL_METHOD (pl) | `phonemes` | — | client `feedback.multilingual.pl` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
+| MULTILINGUAL_METHOD (en) | `split` | — | client `feedback.multilingual.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
+| MULTILINGUAL_METHOD (pl) | `phonemes` | — | client `feedback.multilingual.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
+| VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | client `feedback.voices.en` | English voices that exist: names of models |
+| VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | client `feedback.voices.pl` | Polish voices that exist: names of models |
+| SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | client `feedback.multilingual.en.voices` | Voice of each language in an English sentence |
+| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | client `feedback.multilingual.pl.voices` | Voice of each language in a Polish sentence |
 | TYPED_MODE | `text` | — | client `discord.typed_mode` | Mode of a typed command |
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |

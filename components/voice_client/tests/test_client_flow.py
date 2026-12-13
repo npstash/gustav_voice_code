@@ -44,11 +44,14 @@ class FakeVoices:
         self.loaded: set[str] = set()
         self.loads: list[list[str]] = []
 
-    def load(self, languages_to_paths: Mapping[str, Path]) -> None:
-        self.loaded |= set(languages_to_paths)
-        self.loads.append(sorted(languages_to_paths))
+    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
+        self.loaded |= set(roles)
+        self.loads.append(sorted(models))
 
     def languages(self) -> set[str]:
+        return set(self.loaded)
+
+    def part_languages(self, language: str) -> set[str]:
         return set(self.loaded)
 
     def speak(self, text: str, language: str) -> Pcm:
@@ -186,7 +189,8 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     voice.voices = voices
     voice.words = FakeWords()
     voice.transcriber = transcriber
-    voices.load({"en": Path("en.onnx"), "pl": Path("pl.onnx")})   # all voices at start
+    voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")},   # all voices at start
+                {"en": {"en": "voice_en", "pl": "voice_pl"}, "pl": {"pl": "voice_pl", "en": "voice_en"}})
     await voice.start()
     await voice.agents.wait_state(lambda s: s is not None, 5)
     return Rig(voice, front, broker, voices, transcriber)
@@ -242,7 +246,7 @@ def test_reply_in_another_language_uses_its_voice_without_a_load(tmp_path: Path)
         rig.transcriber.raw_text = "odpowiedz po polsku"
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        assert rig.voices.loads == [["en", "pl"]]             # only the load at start
+        assert rig.voices.loads == [["voice_en", "voice_pl"]]             # only the load at start
         assert rig.voice.language == "pl"
         assert "pl|reply to odpowiedz po polsku" in rig.front.spoken
 
@@ -256,8 +260,8 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
         await wait_listening(rig.voice)
         spoken = [s for s in rig.front.spoken if s.startswith("pl|")]
         assert spoken == ["pl|phonemes|reply to zrób <en:push> po polsku"]
-        rig.voice.conf.set("feedback.multilingual.pl", "split")     # applies at once
-        rig.voice.conf.set("feedback.multilingual.en", "none")
+        rig.voice.conf.set("feedback.multilingual.pl.method", "split")     # applies at once
+        rig.voice.conf.set("feedback.multilingual.en.method", "none")
         await rig.voice.feedback.say("Testy w GitHub Actions.", "pl")
         await rig.voice.feedback.say("Push to GitHub.", "en")
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
