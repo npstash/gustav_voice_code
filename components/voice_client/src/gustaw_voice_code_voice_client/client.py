@@ -115,8 +115,9 @@ class VoiceClient:
         for channel in front.output_channels():
             self.outputs.add(channel)
         self.feedback = Feedback(self.outputs,
-                                 lambda: self.values.get_float("feedback.narration_interval_s"),
-                                 lambda: self.values.get_float("feedback.status_cooldown_s"))
+                                 first_s=lambda: self.values.get_float("feedback.narration_first_s"),
+                                 interval_s=lambda: self.values.get_float("feedback.narration_interval_s"),
+                                 cooldown_s=lambda: self.values.get_float("feedback.status_cooldown_s"))
         self.feedback.language = self.language
 
         self._segmenters: dict[str, Segmenter] = {}

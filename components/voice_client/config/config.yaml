@@ -48,7 +48,8 @@ feedback:
   multilingual:                # MULTILINGUAL_METHOD of each sentence language: split, phonemes or none
     en: split                  # each part with the voice of its language
     pl: phonemes               # the voice of the sentence, each part with the rules of its language
-  narration_interval_s: 6      # NARRATION_INTERVAL: the interval of the automatic status cues
+  narration_first_s: 3         # NARRATION_FIRST: the time from the start of the work to the first status cue
+  narration_interval_s: 15     # NARRATION_INTERVAL: the time from each status cue to the next
   status_cooldown_s: 10
 
 outputs:                       # the output channels, by channel ID

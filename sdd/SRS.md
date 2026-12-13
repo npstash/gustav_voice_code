@@ -173,7 +173,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-037 — Status cues
 
 - **Pre-condition:** The agent works.
-- **Basic Flow:** The voice client shall speak the latest status every NARRATION_INTERVAL (6 s), in the language that the Agent Broker gives for it. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (6 s) again. A log event of level ERROR from the current agent is a status for the cues. The voice client shall never speak log events of other levels.
+- **Basic Flow:** The voice client shall speak the latest status NARRATION_FIRST (3 s) after the agent starts to work, and then NARRATION_INTERVAL (15 s) after each status cue, in the language that the Agent Broker gives for it. If no status exists after NARRATION_FIRST (3 s), it shall speak the first status when it comes. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (15 s) again. A log event of level ERROR from the current agent is a status for the cues. The voice client shall never speak log events of other levels.
 - **Alternative Flow:** The user speaks → the voice client speaks the latest status at once, without sound 1, a maximum of one time in STATUS_COOLDOWN (10 s).
 
 #### REQ-042 — Failure messages
@@ -527,7 +527,8 @@ Principles:
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
-| NARRATION_INTERVAL | 6 | s | client `feedback.narration_interval_s` | Interval of the automatic status cues |
+| NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |
+| NARRATION_INTERVAL | 15 | s | client `feedback.narration_interval_s` | Time from each status cue to the next automatic status cue |
 | OUTPUT_GAP (voice) | 1 | s | client `outputs.voice.gap_s` | Shortest pause from the end of a spoken output to the start of the next |
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |

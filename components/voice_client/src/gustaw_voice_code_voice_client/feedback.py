@@ -141,9 +141,10 @@ class SpeechChannel:
 class Feedback:
     """Give the outputs of the voice client to the output channels. Speak status cues while the agent works."""
 
-    def __init__(self, outputs: Outputs, interval_s: Callable[[], float], cooldown_s: Callable[[], float],
-                 clock: Callable[[], float] = time.monotonic):
+    def __init__(self, outputs: Outputs, *, first_s: Callable[[], float], interval_s: Callable[[], float],
+                 cooldown_s: Callable[[], float], clock: Callable[[], float] = time.monotonic):
         self.outputs = outputs
+        self._first_s = first_s
         self._interval_s = interval_s
         self._cooldown_s = cooldown_s
         self._clock = clock
@@ -153,6 +154,7 @@ class Feedback:
         self._timer: asyncio.Task[None] | None = None
         self._last_on_demand = -1e9
         self._cueing = False
+        self._has_status = asyncio.Event()
 
     @property
     def busy(self) -> bool:
@@ -173,6 +175,7 @@ class Feedback:
     def on_status(self, body: JsonObject) -> None:
         """Keep only the latest status. Older statuses are not spoken."""
         self.latest_status = body
+        self._has_status.set()
 
     def working(self, value: bool) -> None:
         """The server state changes to working, or from working."""
@@ -181,24 +184,33 @@ class Feedback:
         self._working = value
         if value:
             self.latest_status = None
-            self._restart_timer()
+            self._has_status.clear()
+            self._restart_timer(first=True)
         elif self._timer is not None and not self._cueing:
             # A cue that plays now ends normally; the reply waits for it.
             self._timer.cancel()
             self._timer = None
 
-    def _restart_timer(self) -> None:
+    def _restart_timer(self, first: bool = False) -> None:
         if self._timer is not None:
             self._timer.cancel()
-        self._timer = asyncio.get_running_loop().create_task(self._narrate())
+        self._timer = asyncio.get_running_loop().create_task(self._narrate(first))
 
-    async def _narrate(self) -> None:
+    async def _narrate(self, first: bool) -> None:
+        """Speak the latest status after the first delay of a command, then after each interval.
+
+        A first status that comes later than the first delay is spoken when it comes.
+        """
+        delay = self._first_s() if first else self._interval_s()
         try:
             while self._working:
-                await asyncio.sleep(self._interval_s())
+                await asyncio.sleep(delay)
+                if self._working and self.latest_status is None:
+                    await self._has_status.wait()
                 if not self._working:
                     return
                 await self._cue("automatic")
+                delay = self._interval_s()
         except asyncio.CancelledError:
             pass
 

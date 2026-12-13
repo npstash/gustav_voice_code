@@ -341,7 +341,7 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| Voice client | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `watchdog.*`, `logging.levels.*` |
+| Voice client | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `watchdog.*`, `logging.levels.*` |
 
 - **MISSING:** when a change of each new key of the voice client applies ([#35](https://github.com/npstash/gustaw_voice_code/issues/35)).
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
@@ -445,7 +445,7 @@ sequenceDiagram
     DB->>D: sound 3
     loop while the agent works
         AB-->>VC: SSE status
-        VC->>DB: status cue every NARRATION_INTERVAL
+        VC->>DB: status cue after NARRATION_FIRST, then every NARRATION_INTERVAL
         DB->>D: status cue
     end
     AB-->>VC: SSE reply
@@ -643,7 +643,7 @@ At start, the process merges the default files of both components. The local val
 | `language` | voice_client | SUPPORTED_LANGUAGES (`en`, `pl`), DEFAULT_LANGUAGE (`en`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT |
 | `vad` | voice_client | The Silero model |
-| `feedback` | voice_client | The Piper voice of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD of each language, NARRATION_INTERVAL (6 s), STATUS_COOLDOWN (10 s) |
+| `feedback` | voice_client | The Piper voice of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD of each language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: SESSION_RECORDING (true), SESSION_RETENTION (30 days), SESSION_STORAGE_MAX (500 MB) |
 | `logging` | voice_client | The level of each component of both components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |

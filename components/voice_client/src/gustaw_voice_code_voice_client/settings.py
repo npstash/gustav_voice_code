@@ -38,6 +38,7 @@ LANGUAGES = ("en", "pl")
 LIVE_PREFIXES = (
     "server.reconnect_s",
     "guard.",
+    "feedback.narration_first_s",
     "feedback.narration_interval_s",
     "outputs.",
     "feedback.status_cooldown_s",
@@ -126,6 +127,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "feedback.voices.pl": _model_name,
     "feedback.speech_threads": cfg.number_range(1, 64),
     **{f"feedback.multilingual.{lang}": cfg.one_of(*METHODS) for lang in LANGUAGES},
+    "feedback.narration_first_s": cfg.number_range(0),
     "feedback.narration_interval_s": cfg.number_range(1),
     "feedback.status_cooldown_s": cfg.number_range(0),
     "outputs.voice.gap_s": cfg.number_range(0, 10),
