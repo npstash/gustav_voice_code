@@ -26,7 +26,7 @@ segmenter:
   vad_threshold: 0.3           # minimum speech probability of a frame, 0.1-0.9
   silence_timeout_ms: 2000     # time without speech, or without packets, that ends an utterance
   post_speech_ms: 150          # audio kept after the last speech
-  min_utterance_ms: 500        # speech only, without the silence at the end
+  min_utterance_ms: 1000       # MIN_UTTERANCE: speech only, without the silence at the end; less is dropped
   max_utterance_ms: 90000      # safety limit
 
 guard:

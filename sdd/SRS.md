@@ -62,7 +62,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   3. The voice client shall cut the audio of the utterance POST_SPEECH_AUDIO (150 ms) after the last speech.
   4. The voice client shall start the next utterance with a new time.
 - **Alternative Flow:**
-  - The utterance has less than MIN_UTTERANCE (500 ms) of speech → the voice client discards it. Non-speech at the end does not count.
+  - The utterance has less than MIN_UTTERANCE (1000 ms) of speech → the voice client discards it. Non-speech at the end does not count.
   - The guard discards an input → the voice client starts the next utterance with a new time.
 
 #### REQ-016 — Speech in noise
@@ -533,7 +533,7 @@ Principles:
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
 | SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
-| MIN_UTTERANCE | 500 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |
+| MIN_UTTERANCE | 1000 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |
 | PRE_SPEECH_AUDIO | 300 | ms | — | Audio kept before the first speech |
 | POST_SPEECH_AUDIO | 150 | ms | client `segmenter.post_speech_ms` | Audio kept after the last speech |
 | TRANSCRIPTION_MODEL | `whisper-turbo-parakeet-combo` | — | client `transcription.model` | Configuration ID or alias of the audio service for each utterance |
