@@ -198,7 +198,7 @@ Session recording (REQ-155 to REQ-158):
 
 - The front end starts a session when it joins the voice channel and ends it when it leaves (API "Session"). The command-line mode starts no session and records nothing.
 - A session is the folder `sessions/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
-- The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text.
+- The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound.
 - Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `language`, `audio` (inputs from speech only) and `agent_session` (the session ID of the current agent).
 - SESSION_RECORDING (true), SESSION_RETENTION (30 days) and SESSION_STORAGE_MAX (500 MB) are read at each use: a change applies at once.

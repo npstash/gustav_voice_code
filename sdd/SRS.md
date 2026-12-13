@@ -398,8 +398,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Pre-condition:** SESSION_RECORDING (true).
 - **Trigger:** The voice client joins the voice channel. The session ends when it leaves the voice channel.
 - **Basic Flow:** The voice client shall record the session for debugging:
-  1. The audio of each utterance that the segmenter gives (REQ-015).
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
+  1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
 
 #### REQ-156 — Recording on and off
 

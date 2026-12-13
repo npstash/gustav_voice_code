@@ -263,11 +263,15 @@ class VoiceClient:
                 post_speech_ms=self.values.get_int("segmenter.post_speech_ms"),
                 min_utterance_ms=self.values.get_int("segmenter.min_utterance_ms"),
                 max_utterance_ms=self.values.get_int("segmenter.max_utterance_ms"),
-                name=speaker, reset_vad=stream.reset)
+                name=speaker, reset_vad=stream.reset, on_noise=self._dropped_as_noise)
             self._work_vad[speaker] = self.vad.stream()
             self._work_audio[speaker] = b""
             log_capture.debug("New speaker %s", speaker)
         return self._segmenters[speaker]
+
+    def _dropped_as_noise(self, utterance: Utterance) -> None:
+        """An utterance with too little speech: the session recording keeps its audio, for debugging."""
+        self._record_input("discarded", "", None, utterance.audio)
 
     def segmenters(self) -> dict[str, Segmenter]:
         return dict(self._segmenters)

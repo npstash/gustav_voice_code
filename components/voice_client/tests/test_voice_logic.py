@@ -71,8 +71,11 @@ def test_packet_gap_counts_as_silence() -> None:
 
 def test_noise_is_discarded() -> None:
     seg = segmenter()
+    dropped: list[Utterance] = []
+    seg.on_noise = dropped.append
     utterance, _ = feed(seg, [SPEECH] * 10 + [SILENCE] * 100)
     assert utterance is None and not seg.active
+    assert [(d.speech_ms, d.reason) for d in dropped] == [(320, "pause")] and dropped[0].audio.startswith(SPEECH)
 
 
 def test_maximum_length_and_timer_start_at_first_speech() -> None:

@@ -34,9 +34,11 @@ class Utterance:
 class Segmenter:
     def __init__(self, is_speech: Callable[[bytes], bool], *, silence_timeout_ms: int, post_speech_ms: int,
                  min_utterance_ms: int, max_utterance_ms: int, name: str = "",
-                 reset_vad: Callable[[], None] | None = None):
+                 reset_vad: Callable[[], None] | None = None,
+                 on_noise: Callable[[Utterance], None] | None = None):
         self.is_speech = is_speech
         self.reset_vad = reset_vad
+        self.on_noise = on_noise          # gets each utterance that is dropped as noise
         self.silence_timeout_ms = silence_timeout_ms
         self.post_speech_bytes = RATE * post_speech_ms // 1000 * 2
         self.min_utterance_ms = min_utterance_ms
@@ -106,6 +108,8 @@ class Segmenter:
         self.reset()
         if speech_ms < self.min_utterance_ms:
             log.debug("Noise discarded %s: %d ms of speech (%s)", self.name, speech_ms, reason)
+            if self.on_noise is not None:
+                self.on_noise(Utterance(audio, speech_ms, reason))
             return None
         log.debug("End of utterance %s: %d ms of speech (%s)", self.name, speech_ms, reason)
         return Utterance(audio, speech_ms, reason)

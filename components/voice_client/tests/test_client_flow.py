@@ -282,6 +282,9 @@ def test_a_session_records_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         rig.transcriber.raw_text = "git push the branch, do it."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
+        noise = rig.voice.segmenter("7").on_noise           # an utterance with too little speech
+        assert noise is not None
+        noise(UTTERANCE)
         session = rig.voice.recorder.session
         rig.voice.end_session()
         rig.voice.utterance("7", UTTERANCE)                  # after the session: not recorded
@@ -294,7 +297,9 @@ def test_a_session_records_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         assert ("message", "The input was incomplete. Say it again.") in kinds
         assert ("input", "git push the branch") in kinds and ("reply", "reply to git push the branch") in kinds
         assert entries[0]["raw_text"] == "delete the branch" and entries[0]["audio"] == "0001.wav"
-        assert sorted(p.name for p in folders[0].iterdir()) == ["0001.wav", "0002.wav", "transcript.jsonl"]
+        assert sorted(p.name for p in folders[0].iterdir()) == ["0001.wav", "0002.wav", "0003.wav",
+                                                                "transcript.jsonl"]
+        assert (entries[-1]["kind"], entries[-1]["audio"], "raw_text" in entries[-1]) == ("discarded", "0003.wav", False)
         assert all(e["agent_session"] == rig.voice.agents.session_id for e in entries)
 
     run(tmp_path, scenario, guard__enabled=True)
