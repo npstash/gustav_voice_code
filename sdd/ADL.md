@@ -357,3 +357,15 @@
 - 20261214-38 Nestor c718619be270 The media path of the rooms is UDP only; the TCP media port is not published
 - 20261214-39 Nestor c718619be270 Caddy gives two new public host names: one for the signalling of the LiveKit server and one for the login endpoint of livekit_bot
 - 20261214-40 Nestor c718619be270 The boundary between users is voice code; the Agent Broker trusts its clients for the user, and nothing separates the users at the agents until gustaw_agent_broker issue 16
+- 20261214-41 Nestor 1d7583ef9538 The commands of a conversation are a structured catalog of the component commands of voice_client, with choices and values; discord_bot shows it as numbered text and the app as buttons
+- 20261214-42 Nestor 1d7583ef9538 The history keeps the text of replies and notices as the Agent Broker gives it, the transcription before the guard of a spoken command, and the text of each model of a command that was not sent
+- 20261214-43 Nestor 1d7583ef9538 With the speech side app, livekit_bot sends the audio of sounds 1 to 3 one time at the connect, and a speech item names each later sound
+- 20261214-44 Nestor 1d7583ef9538 The key of a conversation is the front end ID and the user ID; all allowed Discord users speak in the conversation of DISCORD_USER; the command-line mode has its own conversation
+- 20261214-45 Nestor 1d7583ef9538 The start of the process is the new component process, the entry point of the image and the source of the release version
+- 20261214-46 Nestor 1d7583ef9538 The login limit counts the failed logins of each user ID, also an unknown one, in a sliding minute; a login in a block does not extend it; a malformed request counts no failure; the blocks are only in memory
+- 20261214-47 Nestor 1d7583ef9538 A replaced connection does not stop a running command; its outputs go to the new connection and to the history; an output that waits for playback reports of the earlier connection ends and is not sent again
+- 20261214-48 Nestor 1d7583ef9538 The login endpoint listens also on the gateway of the default Docker bridge, and the LiveKit signalling port is published there too, so that Caddy reaches both
+- 20261214-49 Nestor 1d7583ef9538 One speech worker makes the speech of all conversations, part by part in the order of arrival; the time from reply to speech applies only to speech that is not concurrent
+- 20261214-50 Nestor 1d7583ef9538 Each user of the user store has an administrator flag, default false; only an administrator and the Discord conversation get the global commands
+- 20261214-51 Nestor 1d7583ef9538 livekit_bot sends no log to the app
+- 20261214-52 Nestor 1d7583ef9538 users.yaml holds the password and the administrator flag of each user ID; the provider reads it again when it changed, compares in constant time and skips a password shorter than PASSWORD_MIN (8 characters)

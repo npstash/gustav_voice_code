@@ -25,7 +25,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Quality attribute:** Performance
 - **Source of stimulus:** The current agent, through the Agent Broker
 - **Stimulus:** Sends a reply of SAMPLE_REPLY_WORDS (200) words. Its first sentence has up to SAMPLE_SENTENCE_WORDS (30) words. A second reply has a first sentence with parts in the other language (REQ-154).
-- **Environment:** Normal operation on the target machine. All models are loaded. The scenario applies also to the audio through livekit_bot with the speech side `service`, with the same limits.
+- **Environment:** Normal operation on the target machine. All models are loaded. No other conversation makes speech at the same time. The scenario applies also to the audio through livekit_bot with the speech side `service`, with the same limits.
 - **Artifact:** Voice client: server layer, feedback, speech engine
 - **Response:** The voice client makes the parts of the speech until they give PREBUFFER (1000 ms), and starts to transmit the stream. It makes the speech of the next parts while it transmits (REQ-034).
 - **Response measure:** Time from the receipt of the reply to the start of the speech transmission ≤ REPLY_TO_SPEECH_MAX (0.25 s)
@@ -144,18 +144,6 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Related ADR:** [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md)
 - **Verification (test):** **MISSING:** a test with two conversations and the fake of the Agent Broker.
 
-## QAS-016 — Reply while another conversation speaks
-
-- **Quality attribute:** Performance
-- **Source of stimulus:** The agent of the conversation B, through the Agent Broker
-- **Stimulus:** Sends a reply of SAMPLE_REPLY_WORDS (200) words. The conversation A got a reply of SAMPLE_REPLY_WORDS (200) words just before and speaks it.
-- **Environment:** Normal operation on the target machine. All models are loaded. Both conversations have the speech side `service`.
-- **Artifact:** Voice client: speech engine and the speech worker of each conversation
-- **Response:** The voice client makes the first parts of the speech of conversation B until they give PREBUFFER (1000 ms). Then it starts to transmit the stream. The speech of conversation A continues.
-- **Response measure:** Time from the receipt of the reply of conversation B to the start of its speech transmission ≤ REPLY_TO_SPEECH_BUSY_MAX (0.5 s)
-- **Related ADR:** [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md)
-- **Verification (test):** **MISSING:** a test on the target machine with two conversations.
-
 ## QAS-017 — Restart of the LiveKit server
 
 - **Quality attribute:** Availability
@@ -195,7 +183,6 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | QAS-013 | Testability | 0 such tests in CI | ADR-20261003-server_client_split | yes |
 | QAS-014 | Performance | NOISE_SPEECH_MAX (1%), 0 splits, END_TOLERANCE | ADR-20261027-move_to_nuc15 | target machine |
 | QAS-015 | Reliability | 0 outputs in the wrong conversation | ADR-20261214-conversations_livekit_bot | **MISSING** |
-| QAS-016 | Performance | ≤ REPLY_TO_SPEECH_BUSY_MAX (0.5 s) | ADR-20261214-conversations_livekit_bot | **MISSING** |
 | QAS-017 | Availability | LIVEKIT_REJOIN (5 s), no limit, 0 conversations lost | ADR-20261214-conversations_livekit_bot | **MISSING** |
 | QAS-018 | Reliability | 1 time in the history, with the original text | ADR-20261214-conversations_livekit_bot | **MISSING** |
 
@@ -215,4 +202,3 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | SAMPLE_PAUSE | 2.4 | s | — | Longest pause inside the test utterances of QAS-014 |
 | END_TOLERANCE | 500 | ms | — | Maximum error of the detected end of speech |
 | VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
-| REPLY_TO_SPEECH_BUSY_MAX | 0.5 | s | — | Maximum time from the receipt of a reply to the start of speech while another conversation speaks |

@@ -20,7 +20,7 @@ Voice Code lets the owner speak to a coding agent while driving and hear the res
 
 - Functional requirements: [SRS.md](SRS.md). Main features: audio input and output (1), text interaction (2), lifecycle (3), administration (4), AI agent (5), conversations and front ends (6).
 - Quality attributes: [QAS.md](QAS.md). Main drivers:
-  - time from speech to command (QAS-001), time from reply to speech (QAS-002, QAS-016), push of agent events (QAS-003);
+  - time from speech to command (QAS-001), time from reply to speech (QAS-002), push of agent events (QAS-003);
   - recovery (QAS-004, QAS-007, QAS-008, QAS-017), security (QAS-010, QAS-011);
   - silence detection in a car (QAS-014), separation of the conversations (QAS-015), history (QAS-018).
 - Constraints:
@@ -160,7 +160,7 @@ flowchart TD
             GRD["guard"]
             AGS["agent selection<br/><i>current agent, agent sessions, agent chats</i>"]
             CMD["commands"]
-            FB["feedback<br/><i>speech worker of the conversation</i>"]
+            FB["feedback<br/><i>speech parts to the shared speech worker</i>"]
             OUT["output channels<br/><i>voice, recording, history, channels of the front end</i>"]
             REC["recording"]
         end
@@ -202,7 +202,7 @@ Shared part:
 | --- | --- |
 | shared API (`client`) | The class of the shared part (section 6.2.1). Opens and gives the conversations by their keys. Loads the models one time. Gives the process log, the status and the configuration. |
 | `transcriber` | Sends each utterance to the audio service with HTTP (REQ-020, REQ-022, REQ-023). Behind the interface `Transcriber`; tests give a fake. One for all conversations. |
-| `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). The conversations share the loaded models. |
+| `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). The conversations share the loaded models and the one speech worker. |
 | `multilingual` | Finds the parts of a sentence in another language, by the word frequencies of each language (REQ-154). Behind the interface `WordFrequency`; tests give a fake. |
 | broker link (`agent_client`) | The one broker client of the process and the broker stream. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent (REQ-153, REQ-064, REQ-066). Gives the `log` events of the agents to the log and the `lifecycle` notices to the conversations of that agent. |
 | `state` | The state file of all conversations (section 8.1). Reads the entry of a conversation and writes only that entry. |
@@ -215,7 +215,7 @@ Shared part:
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `config` | Reads the default values and the local values (YAML) and merges them. Writes changes only to the local file and keeps its comments. Checks the types and the validators. |
 | `credentials` | Makes the one credential store of maya-auth of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
-| `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. Keeps the last LOG_REPLAY_LINES (200) lines that go out, for a new connection (REQ-186). |
+| `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
 | `gitinfo` | Uptime, git commit and free memory for the status. The version for the start line. |
 
 Conversation part:
@@ -229,7 +229,7 @@ Conversation part:
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
-| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Has the speech worker of the conversation. Gives the speech or the speech items to the front end. |
+| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech or the speech items to the front end. |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -262,11 +262,13 @@ Voice activity detection:
 Speech output:
 
 - Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
-- Each conversation has one speech worker thread. It makes all speech of the conversation, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154). The workers of two conversations run at the same time on the shared voices (QAS-016).
+- One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
+- The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
+- A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
 - The channel `voice` cuts a text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
 - The front end plays the parts of one output as one stream. The output lock of the conversation stays with one output until the playback of its last part ends.
 - A text of 26 s of mixed speech was made in 0.6 to 2.6 s with 2 to 4 cores (measurement of 2026-12-08, not on the target machine). Thus the speech worker stays far before the playback.
-- The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002). One worker for all conversations would wait for the part of the other conversation first. That gives up to two parts before the start, more than REPLY_TO_SPEECH_BUSY_MAX (0.5 s).
+- The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
 - The speech and the sounds are mono PCM with the sample rate of their source. The API gives the sample rate with each audio.
 - With the speech side `app`, the channel `voice` makes no speech. It cuts the text into sentences and finds the parts in another language. It gives one speech item for each sentence to the front end (REQ-180).
 
@@ -403,7 +405,7 @@ flowchart TD
 | connection (`connection`) | One for each user with a connection: the participant of the app in the room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation with its speech side. A new participant of the same identity replaces the earlier one (REQ-172). |
 | audio in (`audio_in`) | Reads the audio track of the app with `AudioStream` at 16 kHz mono. Gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
 | audio out (`audio_out`) | Publishes the audio track `speech` with speech side `service`. Plays the stream of parts of each output with one `AudioSource` and one producer task. Reports the end of the playback to the conversation (REQ-174). |
-| content sender (`content`) | Turns the outputs, the states, the command outputs and the log lines of the conversation into content items (section 8.9). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
+| content sender (`content`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines. Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`history_reader`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
 | speech item path (`speech_items`) | With speech side `app`: sends the sounds one time at the connect (REQ-182) and each speech item with the topic `voice_code.speech`. Matches each playback report to its item. Reports the start and the end of each output to the conversation (REQ-180, REQ-181). |
 | requests (`requests`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.playback` (section 6.1). Checks each payload against its schema. |
@@ -544,7 +546,7 @@ Owner check:
 | Typed command | app → livekit_bot | RPC `voice_code.typed` | `TypedCommand` → `Accepted` | A typed command of the conversation (REQ-177). The answer comes at once. The content items `entry` and `delivery` follow. |
 | Command run | app → livekit_bot | RPC `voice_code.run` | `CommandRun` → `Accepted` | Runs a command of the list of the conversation, with its choice and its value (REQ-178). The content item `command_output` gives the output. |
 | Playback report | app → livekit_bot | RPC `voice_code.playback` | `PlaybackReport` → `Accepted` | The start or the end of the playback of a speech item (REQ-181). |
-| Content item | livekit_bot → app | Text stream, topic `voice_code.content` | `ContentItem` | One item in each text stream: `state`, `entry`, `history_end`, `delivery`, `catalog`, `command_output` or `log` (REQ-176, REQ-184, REQ-186). |
+| Content item | livekit_bot → app | Text stream, topic `voice_code.content` | `ContentItem` | One item in each text stream: `state`, `entry`, `history_end`, `delivery`, `catalog` or `command_output` (REQ-176, REQ-184). |
 | Speech item | livekit_bot → app | Text stream, topic `voice_code.speech` | `SpeechItem` | One item in each text stream: `speech` or `sounds` (REQ-180, REQ-182). Only with the speech side `app`. |
 
 - An RPC call that livekit_bot refuses gives an RPC error with a code of section 8.9 and a short message. The app shows the message.
@@ -607,7 +609,6 @@ Shared part, one for the process:
 | Start and stop | Loads the models one time. Opens the broker link and the broker stream. Starts the cleanup of the recordings and of the history. Stops them and each conversation. |
 | Open a conversation | Takes the front end ID, the user ID, the history option and the `FrontEnd` of the conversation. Gives the conversation of the key `<front end ID>/<user ID>`: the open one, or a new one. A new conversation reads its entry of the state file. A user ID that is not valid gives an error and no conversation. |
 | Conversations | Gives the open conversations and their state, e.g. for the health line. |
-| Log | Gives the last LOG_REPLAY_LINES (200) lines of the log, then each new line: the lines of the process and the `log` events of the agents, at the levels of their components (REQ-087). |
 | Configuration | Reads and sets the keys of all components (section 8.4). |
 | Status | The status lines of the process. |
 | Sounds | The PCM of sounds 1, 2 and 3. |
@@ -888,9 +889,6 @@ sequenceDiagram
     LB->>VC: last HISTORY_LOAD entries
     VC-->>LB: entries, oldest first
     LB->>APP: one entry item for each entry, then history_end
-    opt the user is an administrator
-        LB->>APP: log with the last LOG_REPLAY_LINES lines
-    end
     opt speech side app
         LB->>APP: speech item sounds (sounds 1, 2 and 3)
     end
@@ -1096,7 +1094,6 @@ Shared state of the process:
 | --- | --- | --- |
 | Loaded models | memory | The Piper voices of SENTENCE_VOICES, the word frequencies of each language, the Silero model |
 | Log buffer | memory | Up to LOG_BUFFER_LINES (500) lines that wait for the log channel, and the counts of the dropped lines |
-| Log replay | memory | The last LOG_REPLAY_LINES (200) lines that go out, for a new connection of the app |
 | Open conversations | memory | The conversation of each key |
 | Login counts and blocks | memory, livekit_bot | The times of the failed logins of each user ID in LOGIN_WINDOW (60 s), and the end of each block |
 | Rooms | memory, livekit_bot | The rooms that livekit_bot must be in, with the time of the last connection |
@@ -1199,13 +1196,13 @@ At start, the process merges the default files of all components. The local valu
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: RECORDING_ENABLED (true), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
 | `history` | voice_client, livekit_bot | voice_client: HISTORY_RETENTION (30 days). livekit_bot: HISTORY_LOAD (50 entries) |
-| `logging` | voice_client | The level of each component of all components: LOG_LEVEL (INFO). It selects the lines that go to the log channel and to the app. |
+| `logging` | voice_client | The level of each component of all components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |
 | `models` | voice_client | Each model: a Hugging Face repository with a fixed revision and an optional list of its files, or a list of file URLs with SHA-256 |
 | `credentials` | voice_client | VAULT, CREDENTIALS_SOCKET, and the system, the key and the environment variable of each secret of voice_client and livekit_bot. The local file gives VAULT, CREDENTIALS_SOCKET and the systems. |
 | `server` | voice_client | BROKER_URL (`https://localhost:38443`), the certificate of the Agent Broker, the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT and AGENT_KITS; CHAT_LIST_MAX (20) |
 | `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
-| `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s), PLAYBACK_REPORT_TIMEOUT (300 s), LOG_REPLAY_LINES (200) |
+| `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s), PLAYBACK_REPORT_TIMEOUT (300 s) |
 | `login` | livekit_bot | LOGIN_LISTEN (`127.0.0.1`), LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_BLOCK (30 min) |
 | `users` | livekit_bot | USER_STORE_PROVIDER (`file`), USERS_FILE (`users.yaml`) |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
@@ -1297,13 +1294,13 @@ users:
 | --- | --- |
 | `users` | An object with one entry for each user, by the user ID |
 | `users.<user ID>` | A user ID of 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
-| `users.<user ID>.password` | The password as plain text, at least PASSWORD_MIN (12 characters) |
-| `users.<user ID>.administrator` | Optional, default `false`. `true` gives the global commands and the log (REQ-167) |
+| `users.<user ID>.password` | The password as plain text, at least PASSWORD_MIN (8 characters) |
+| `users.<user ID>.administrator` | Optional, default `false`. `true` gives the global commands (REQ-167). No log goes to the app |
 
 - The file has the mode 640. Its owner is the service user. It is not in git.
 - The deployment project keeps a copy with `<SECRET>` in place of each password.
 - The provider reads the file again at a login when its modification time changed. A file that is not valid gives `503` `unavailable` and an ERROR in the log; the provider keeps no earlier content.
-- A user with a password shorter than PASSWORD_MIN (12 characters) is not valid: the provider writes an ERROR and skips the user.
+- A user with a password shorter than PASSWORD_MIN (8 characters) is not valid: the provider writes an ERROR and skips the user.
 
 ### 8.9 Room messages
 
@@ -1334,7 +1331,7 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | `Welcome` | `protocol` | integer | `1` |
 | | `conversation` | string | The key of the conversation, `livekit/<user ID>` |
 | | `user` | string | The user ID |
-| | `administrator` | boolean | The user gets the global commands and the log (REQ-167) |
+| | `administrator` | boolean | The user gets the global commands (REQ-167) |
 | | `speech_side` | string | The speech side of the connection |
 | `TypedCommand` | `request` | string | An ID that the app makes, 1 to 64 characters |
 | | `text` | string | The text of the command |
@@ -1388,7 +1385,6 @@ RPC errors of livekit_bot:
 | | `command` | string | The ID of the command |
 | | `lines` | list of string | The output lines, as in the command channel without the list of the commands |
 | | `choices` | list of `Choice` | The choices of the next step; empty at the end of the command |
-| `log` | `lines` | list of `LogLine` | One or more log lines, the oldest first |
 
 | Schema | Field | Type | Content |
 | --- | --- | --- | --- |
@@ -1403,10 +1399,6 @@ RPC errors of livekit_bot:
 | | `label` | string | The text of the choice, e.g. the name of an agent |
 | | `current` | string? | The current value, e.g. of a configuration key |
 | | `input` | string | `none`: the choice alone runs the step; `text`: the step needs a `value` |
-| `LogLine` | `time` | string | UTC, ISO 8601 with milliseconds |
-| | `level` | string | `ERROR`, `WARNING`, `INFO` or `DEBUG` |
-| | `component` | string | The component, or the name of an agent for an agent line |
-| | `message` | string | The text of the line |
 
 **Speech items** (topic `voice_code.speech`, only with the speech side `app`):
 
@@ -1504,9 +1496,9 @@ flowchart TD
 
 | Mount (host → container) | Access |
 | --- | --- |
-| `${HOST_CONFIG_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.config/voice_code/` | Read-write: the menus write `local.yaml` |
-| `${HOST_STATE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.local/state/voice_code/` | Read-write |
-| `${HOST_CACHE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.cache/voice_code/` | Read-write |
+| `${HOST_CONFIG_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.config/gustaw_voice_code/` | Read-write: the menus write `local.yaml` |
+| `${HOST_STATE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.local/state/gustaw_voice_code/` | Read-write |
+| `${HOST_CACHE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.cache/gustaw_voice_code/` | Read-write |
 | `/run/gustaw` → `/run/gustaw` | Read-only. `compose.override.yaml` of the host adds it. |
 
 The host folders are the XDG folders of the process user. The secrets that the credential daemon does not give come from `gustaw_voice_code.env` of the configuration folder (`env_file`, optional, mode 640).
@@ -1563,7 +1555,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 
 - Caddy reaches a port of the host through the gateway of the default Docker bridge (`host.docker.internal`). Thus LOGIN_LISTEN of the host has `127.0.0.1` and the address of that gateway. The signalling port 7880 must be reachable there too (section 11).
 - The host names and the address of the gateway are host values. Only the deployment project holds them.
-- `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustaw`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it.
+- `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustaw`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
 - Not verified until the first deploy: that voice code on the host reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
 
@@ -1591,7 +1583,6 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 - That a join with an identity that is in the room ends the earlier participant (flow 7.10).
 - That voice code on the host reaches the UDP media port while the LiveKit server announces the public address (section 9.5).
 - That the Python SDK installs on Python 3.14. The wheel does not depend on the Python version.
-- The time of the speech on the target machine with two speech workers at the same time (QAS-016).
 
 ## 12. Default values
 
@@ -1624,6 +1615,6 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | RPC_ANSWER_MAX | 1 | s | — | Maximum time of livekit_bot to answer an RPC call |
 | HELLO_WAIT | 10 | s | — | Time after a join until livekit_bot writes a WARNING for a missing Hello |
 | ENTRY_TEXT_MAX | 256 | KiB | — | Maximum text of a content item `entry`; a longer text is cut |
-| PASSWORD_MIN | 12 | characters | — | Minimum length of a password of the user store |
+| PASSWORD_MIN | 8 | characters | — | Minimum length of a password of the user store |
 | RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |
 | EXTRA_APT_PACKAGES | (none) | — | host `.env` file: `EXTRA_APT_PACKAGES` | More Ubuntu packages for the server image |

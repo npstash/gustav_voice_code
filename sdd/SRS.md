@@ -537,7 +537,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-167 — Global commands
 
 - **Basic Flow:** The voice client shall apply these commands to the process or to an agent, for all conversations: Restart bot, Start agent, Stop agent, Restart agent, Log levels, Edit configuration and Server configuration. The process has one log for all conversations.
-- **Alternative Flow:** The user of a conversation of livekit_bot is not an administrator → the command list has no global command. The conversation gets no log lines (REQ-186).
+- **Alternative Flow:** The user of a conversation of livekit_bot is not an administrator → the command list has no global command.
+- livekit_bot sends no log line to the app, also not to an administrator.
 
 ### 6.2 Users and login
 
@@ -599,8 +600,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
   - each conversation entry: a spoken command, a typed command, a reply and a notice;
   - each change of the state: Listening, Working or Speaking, the mute, the current agent and its state, the current agent chat and the latest status;
-  - the output of each command of the conversation (REQ-178);
-  - the log lines (REQ-186).
+  - the output of each command of the conversation (REQ-178).
 - **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
 
 #### REQ-177 — Typed command from the app
@@ -611,7 +611,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-178 — Commands of each front end
 
-- **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it.
+- **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it. In the app, the output starts empty at each connect.
 
 #### REQ-179 — Speech side
 
@@ -655,12 +655,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The voice client starts, and then each HISTORY_CLEANUP_INTERVAL (24 h).
 - **Basic Flow:** The voice client shall delete the history entries that are older than HISTORY_RETENTION (30 days).
-
-#### REQ-186 — Log at the connect
-
-- **Pre-condition:** The user of the conversation is an administrator in the user store (REQ-167).
-- **Trigger:** The app connects.
-- **Basic Flow:** livekit_bot shall send the last LOG_REPLAY_LINES (200) lines of the log of the process, then each new log line. The levels of REQ-087 select the lines, as for the log channel. The output of the commands starts empty at each connect.
 
 ### 6.5 Connection to the LiveKit server
 
@@ -722,10 +716,10 @@ Principles:
 ### UI-03 — Log
 
 - **Purpose:** Follow what the system does, for troubleshooting.
-- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). In the app: the last lines at the connect, then each new line (REQ-186).
+- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines (REQ-167).
 - **Actions:** None. The levels change in UI-02.
 - **Feedback:** —
-- **Realization:** The Discord log channel. In the app: the view Log.
+- **Realization:** The Discord log channel.
 
 ### UI-04 — Command line
 
@@ -796,6 +790,5 @@ Principles:
 | HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
-| LOG_REPLAY_LINES | 200 | lines | livekit_bot `livekit.log_replay_lines` | Log lines that the app gets at each connect |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
 | VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |
