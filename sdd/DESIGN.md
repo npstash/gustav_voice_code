@@ -166,7 +166,7 @@ flowchart TD
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `config` | Reads the default values and the local values (YAML) and merges them. Writes changes only to the local file and keeps its comments. Checks the types and the validators. |
 | `credentials` | Makes the one credential store of maya-auth of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
-| `logs` | Log lines with time, level, component and message. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
+| `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
 | `gitinfo` | Uptime, git commit and free memory for the status. The version for the start line. |
 
 - The client library of the Agent Broker gives the TLS context, the event streams and the check of the messages. voice_client has no own code for them.
@@ -387,11 +387,11 @@ The API of voice_client is the only entry of a front end. It has no Discord depe
 - The front end plays the audio of the output callbacks. It converts the audio to its own format.
 - The API gives one output at a time, as a stream of parts. The front end plays the parts without pauses. When the next part is not there yet, it plays silence until the part comes. It reports the end of the playback when the stream ends and its last part was played.
 
-**Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue) or `sound`. An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output to each channel that accepts it.
+**Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound` or `input` (a spoken command of the user as text). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output to each channel that accepts it.
 
 - Each channel delivers one output at a time, in the order of the outputs.
 - A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
-- The channel `voice` accepts each kind. The text channel of discord_bot (ID `text`) accepts only `reply` and `notice`. The channel `recording` accepts each kind with a text.
+- The channel `voice` accepts each kind but `input`. The text channel of discord_bot (ID `text`) accepts only `reply`, `notice` and `input`; it writes an `input` as a quote block. The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
 - A channel that fails writes a WARNING to the log. The other channels continue.
 
 #### 6.2.2 Internal interfaces

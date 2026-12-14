@@ -189,13 +189,14 @@ def test_log_lines_and_levels(tmp_path: Path) -> None:
     logs.get("transcription").debug("shown")
     logs.set_level("segmenter", "debug")
     logs.get("segmenter").debug("now shown")
+    logs.get("segmenter").info("a reply\nwith two lines")
     for handler in logging.getLogger(logs.ROOT).handlers:
         handler.flush()
     lines = log_file.read_text(encoding="utf-8").splitlines()
     # The file gets all lines, at each level setting.
     assert [line.split(" ", 2)[2] for line in lines] == [
         "DEBUG segmenter hidden", "INFO segmenter start of utterance", "DEBUG transcription shown",
-        "DEBUG segmenter now shown"]
+        "DEBUG segmenter now shown", "INFO segmenter a reply\\nwith two lines"]
     assert logs.levels_now(["segmenter", "transcription"]) == {"segmenter": "DEBUG", "transcription": "DEBUG"}
     with pytest.raises(ValueError):
         logs.set_level("segmenter", "LOUD")

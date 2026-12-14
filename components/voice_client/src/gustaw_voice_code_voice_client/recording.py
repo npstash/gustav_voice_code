@@ -151,7 +151,8 @@ class RecordingChannel:
         self._recorder = recorder
 
     def accepts(self, output: Output) -> bool:
-        return output.kind is not OutputKind.SOUND and bool(output.text.strip())
+        # The pipeline records each input itself, with its audio.
+        return output.kind not in (OutputKind.SOUND, OutputKind.INPUT) and bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
         self._recorder.output(output)          # at once: the time of the line is the time of the output

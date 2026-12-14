@@ -216,9 +216,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The voice client shall write the reply or the notice into the text channel, also when it is not in the voice channel.
 - **Alternative Flow:** The text is longer than DISCORD_MESSAGE_MAX (2000 characters) → the voice client writes it in more than one message.
 
-#### REQ-052 — Only replies and notices in the text channel
+#### REQ-052 — Spoken commands, replies and notices in the text channel
 
-- **Basic Flow:** The voice client shall write only replies and notices into the text channel. It shall not write its own messages, status cues or sounds there.
+- **Basic Flow:** The voice client shall write only spoken commands, replies and notices into the text channel. It shall not write its own messages, status cues or sounds there.
+- The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall also write a spoken command that it does not send because the models give different texts (REQ-161), with the mark "(not sent)" and the text of each model. It shall write no line for an utterance that the segmenter drops.
 
 #### REQ-053 — Always on
 

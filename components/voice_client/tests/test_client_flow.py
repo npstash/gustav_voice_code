@@ -106,7 +106,7 @@ class FakeText:
         self.posted: list[Output] = []
 
     def accepts(self, output: Output) -> bool:
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE)
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT)
 
     async def prepare(self, output: Output) -> Delivery:
         async def post() -> None:
@@ -134,6 +134,11 @@ class FakeFront:
             self.timeline.append(self.spoken[-1])
             self.rates.append(pcm.rate)
             await asyncio.sleep(0.005)
+
+    @property
+    def shown(self) -> list[str]:
+        """The spoken commands that the text channel got."""
+        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:
@@ -293,6 +298,9 @@ def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: 
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
+        # The text channel of a front end gets each spoken command, also the one that was not sent.
+        assert rig.front.shown == ["(not sent) Thanks, bye boy. / Tak, spróbuj.", "Thanks, bye boy.", "Yes."]
+        assert not any(line.endswith(("|Yes.", "Tak, spróbuj.")) for line in rig.front.spoken)   # not spoken back
 
     run(tmp_path, scenario)
 

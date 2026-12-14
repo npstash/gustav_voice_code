@@ -42,7 +42,10 @@ THUMBS_UP = "\N{THUMBS UP SIGN}"
 
 
 class TextOutput:
-    """The output channel ``text``: the replies and the notices go into the text channel of Discord."""
+    """The output channel ``text``: the spoken commands, the replies and the notices go into the text channel.
+
+    A spoken command is a quote block, so that the commands and the replies are easy to tell apart.
+    """
 
     id = "text"
     default_gap_s = 0.0
@@ -51,9 +54,12 @@ class TextOutput:
         self._post = post
 
     def accepts(self, output: Output) -> bool:
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE) and bool(output.text.strip())
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT) and bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
+        if output.kind is OutputKind.INPUT:
+            quote = "\n".join(f"> {line}" for line in output.text.splitlines())
+            return lambda: self._post(quote)
         return lambda: self._post(output.text)
 
 

@@ -44,6 +44,7 @@ log_server = logs.get("server_client")
 
 LISTENING, WORKING, SPEAKING = "Listening", "Working", "Speaking"
 END_NOTICES = ("command_failed", "command_dropped", "lifecycle")
+NOT_SENT = "(not sent)"         # the mark of a spoken command that did not go to the agent
 
 
 class FrontEnd(Protocol):
@@ -364,6 +365,7 @@ class VoiceClient:
             log_transcription.info("Discarded, %d ms of speech and the models do not agree: %s",
                                    job.utterance.speech_ms, json.dumps(models, ensure_ascii=False))
             self._record_input("discarded", "", transcript.language, audio, raw, models)
+            await self._show_input(f"{NOT_SENT} {' / '.join(models.values())}", transcript.language)
             await self.feedback.say_key("too_short")
             return
         text = raw
@@ -379,8 +381,13 @@ class VoiceClient:
         if not text.strip():
             await self.feedback.say_key("no_command")
             return
+        await self._show_input(text, transcript.language)
         if await self._send(text, "voice"):
             await self.feedback.sound(sounds.sent_sound())
+
+    async def _show_input(self, text: str, language: str | None) -> None:
+        """Give a spoken command as text to each channel that shows the conversation, e.g. a text channel."""
+        await self.feedback.say(text, language, kind=OutputKind.INPUT)
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
                       raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:

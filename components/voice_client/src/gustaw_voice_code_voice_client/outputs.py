@@ -30,6 +30,7 @@ class OutputKind(enum.StrEnum):
     MESSAGE = "message"      # a message of the voice client, e.g. "The agent is busy."
     CUE = "cue"              # a status cue while the agent works
     SOUND = "sound"          # a sound of the voice client
+    INPUT = "input"          # a spoken command of the user as text, for a channel that shows the conversation
 
 
 @dataclass(frozen=True)
