@@ -13,7 +13,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Quality attribute:** Performance
 - **Source of stimulus:** The user
 - **Stimulus:** Ends a spoken command of SAMPLE_SPEECH_SHORT (10 s) or SAMPLE_SPEECH_LENGTH (30 s) of speech. The voice client detects the end of the utterance.
-- **Environment:** Normal operation on the target machine. The audio service runs and its models are loaded. The owner check and the guard as in the configuration.
+- **Environment:** Normal operation on the target machine. The audio service runs and its models are loaded. The owner check and the guard as in the configuration. The scenario applies also to the audio through livekit_bot, with the same limits.
 - **Artifact:** Voice client: audio layer and server layer; the audio service
 - **Response:** The voice client sends the utterance to the audio service with TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) (REQ-023). It applies the owner check and the guard, and sends the command to the Agent Broker.
 - **Response measure:** Time from the detection of the end of the utterance to the send of the command ≤ SPEECH_TO_COMMAND_MAX (1 s) for SAMPLE_SPEECH_SHORT (10 s), and ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for SAMPLE_SPEECH_LENGTH (30 s). The time includes the call to the audio service. The silence before the detection, SILENCE_TIMEOUT (2000 ms), does not count.
@@ -25,7 +25,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Quality attribute:** Performance
 - **Source of stimulus:** The current agent, through the Agent Broker
 - **Stimulus:** Sends a reply of SAMPLE_REPLY_WORDS (200) words. Its first sentence has up to SAMPLE_SENTENCE_WORDS (30) words. A second reply has a first sentence with parts in the other language (REQ-154).
-- **Environment:** Normal operation on the target machine. All models are loaded.
+- **Environment:** Normal operation on the target machine. All models are loaded. No other conversation makes speech at the same time. The scenario applies also to the audio through livekit_bot with the speech side `service`, with the same limits.
 - **Artifact:** Voice client: server layer, feedback, speech engine
 - **Response:** The voice client makes the parts of the speech until they give PREBUFFER (1000 ms), and starts to transmit the stream. It makes the speech of the next parts while it transmits (REQ-034).
 - **Response measure:** Time from the receipt of the reply to the start of the speech transmission ≤ REPLY_TO_SPEECH_MAX (0.25 s)
@@ -99,8 +99,8 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Stimulus:** Uses a secret: a token or a password.
 - **Environment:** Normal operation, all log levels.
 - **Artifact:** All containers; common: vault
-- **Response:** The system gets the secret only from the vault. It does not write the secret to the repository, to a log or to Discord.
-- **Response measure:** Secret values in the repository, the logs and the Discord channels = 0
+- **Response:** The system gets the secret only from the vault. Exception: the passwords of the user store come from its file (REQ-168). It does not write the secret to the repository, to a log, to Discord or to a LiveKit room.
+- **Response measure:** Secret values in the repository, the logs, the Discord channels and the room messages = 0
 - **Related ADR:** —
 - **Verification (test):** `test_git_credential_helper`. **MISSING:** a test that checks the log lines for secret values ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
 
@@ -132,6 +132,42 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Related ADR:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md)
 - **Verification (test):** `test_qas_014_silence_detection` (target machine).
 
+## QAS-015 — Outputs of two conversations
+
+- **Quality attribute:** Reliability
+- **Source of stimulus:** The owner in Discord, and a user in the app
+- **Stimulus:** The Discord conversation and an app conversation each run a command at the same time. Status events, replies and notices of both agent sessions come while the other command runs.
+- **Environment:** Normal operation. discord_bot and livekit_bot are on. Both conversations use the same agent.
+- **Artifact:** Voice client: the conversation part (pipeline, agent selection, output channels); discord_bot; livekit_bot
+- **Response:** The voice client gives each output only to the output channels of the conversation that sent the command.
+- **Response measure:** Outputs in the wrong conversation = 0
+- **Related ADR:** [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md)
+- **Verification (test):** **MISSING:** a test with two conversations and the fake of the Agent Broker.
+
+## QAS-017 — Restart of the LiveKit server
+
+- **Quality attribute:** Availability
+- **Source of stimulus:** The LiveKit server
+- **Stimulus:** Stops and starts again, e.g. after an update or a change of the public address.
+- **Environment:** livekit_bot is in the rooms of users with a connection. A command of a conversation can run.
+- **Artifact:** livekit_bot: room link; voice client: the conversations
+- **Response:** livekit_bot connects again every LIVEKIT_REJOIN (5 s), with no limit, and joins again each room. The conversations and their agent sessions stay.
+- **Response measure:** Interval between tries = LIVEKIT_REJOIN (5 s), for each length of the outage. Conversations lost = 0. Agent sessions changed = 0.
+- **Related ADR:** [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md)
+- **Verification (test):** **MISSING:** a test with a real LiveKit server that stops for longer than the reconnect of the SDK.
+
+## QAS-018 — Reply while the app is away
+
+- **Quality attribute:** Reliability
+- **Source of stimulus:** The agent of an app conversation, through the Agent Broker
+- **Stimulus:** Sends a reply while the app has no connection.
+- **Environment:** The history store of the conversation is on. The app connects later.
+- **Artifact:** Voice client: history store; livekit_bot: history reader
+- **Response:** The voice client stores the reply in the history of the conversation. livekit_bot sends it with the history at the next connect.
+- **Response measure:** The reply is in the history at the next connect 1 time, with its original text.
+- **Related ADR:** [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md)
+- **Verification (test):** **MISSING:** a test of the history with a reply while the conversation has no connection.
+
 ## Scenario register
 
 | ID | Attribute | Measure | ADR | Test |
@@ -146,6 +182,9 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | QAS-011 | Security | 0 secret values | — | partial ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
 | QAS-013 | Testability | 0 such tests in CI | ADR-20261003-server_client_split | yes |
 | QAS-014 | Performance | NOISE_SPEECH_MAX (1%), 0 splits, END_TOLERANCE | ADR-20261027-move_to_nuc15 | target machine |
+| QAS-015 | Reliability | 0 outputs in the wrong conversation | ADR-20261214-conversations_livekit_bot | **MISSING** |
+| QAS-017 | Availability | LIVEKIT_REJOIN (5 s), no limit, 0 conversations lost | ADR-20261214-conversations_livekit_bot | **MISSING** |
+| QAS-018 | Reliability | 1 time in the history, with the original text | ADR-20261214-conversations_livekit_bot | **MISSING** |
 
 ## Default values
 
