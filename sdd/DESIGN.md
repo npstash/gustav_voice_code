@@ -103,7 +103,9 @@ flowchart TD
     APP -->|login, HTTPS| CA
     CA -->|POST /v1/login, HTTP| VC
     VC <-->|room participant, WebSocket on 127.0.0.1, UDP media| LK
-    APP <-->|room participant, WSS through Caddy, UDP media| LK
+    APP -->|signalling, WSS| CA
+    CA -->|signalling, WebSocket| LK
+    APP <-->|room participant: audio and room data, UDP| LK
     VC -->|clips, HTTP on 127.0.0.1| AS
     VC -->|commands, HTTPS, basic auth| AB
     AB -->|events, SSE over HTTPS| VC
@@ -167,11 +169,15 @@ flowchart TD
         CLI["cli"]
     end
 
-    FE -->|open a conversation, log, status| API
-    FE -->|utterances, typed commands, commands, connection| CAPI
-    CAPI -->|speech, speech items, sounds, outputs, states| FE
+    FE -->|open a conversation, configuration, status| API
+    FE -->|utterances, typed commands, commands, connection, history| CAPI
+    OUT -->|speech, speech items, sounds, text outputs| FE
+    PIPE -->|states, agent and agent chat| FE
     API --> CAPI
     CAPI --> PIPE
+    CAPI --> CMD
+    CAPI -->|start and end a recording| REC
+    CAPI -->|last entries| HS
     FE --> SEG
     PIPE --> TRN
     TRN -->|HTTP| AS
@@ -183,6 +189,7 @@ flowchart TD
     CMD --> AGS
     CMD --> BL
     AGS --> BL
+    AGS -->|commands, session stream, HTTPS, SSE| AB
     AGS --> STF
     FB --> OUT
     FB --> ENG
@@ -319,15 +326,19 @@ flowchart TD
     VC["voice_client<br/><i>shared API, conversation discord/DISCORD_USER, segmenter</i>"]
     P["process"]
 
-    D -->|audio| CAP
-    CAP --> AUD --> BOT
+    D <-->|voice channel audio, Pycord| CAP
+    CAP -->|audio of each speaker| AUD
+    AUD -->|16 kHz mono| BOT
+    BOT <-->|text, command and log channels, gateway| D
     BOT -->|segmenter of each speaker, utterances, typed commands, connection| VC
     VC -->|speech, sounds, replies, events| BOT
-    BOT --> AUD
-    AUD -->|audio| D
-    D -->|command channel| MEN
+    BOT -->|stream of each output| AUD
+    AUD -->|48 kHz stereo| CAP
+    BOT -->|text of the command channel| MEN
     MEN -->|commands of the conversation| VC
-    LC -->|log channel| D
+    MEN -->|answers| BOT
+    VC -->|log records, logs handler| LC
+    LC -->|batches of log lines| BOT
     P --> FEN --> BOT
 ```
 
@@ -337,7 +348,7 @@ flowchart TD
 | `capture` | Receives the audio of each speaker from Pycord. Plays the stream of each output into the voice channel: Pycord reads a frame of 20 ms each 20 ms; without audio, an open stream gives silence and counts the underrun. |
 | `audio` | Converts 48 kHz stereo to 16 kHz mono with soxr. Converts the stream of parts of voice_client to 48 kHz stereo for the playback, with one resampler for each output. |
 | `menus` | The command channel (UI-02). Shows the list of the commands of the conversation as numbered text, and its menus. Changes a text `[number] [value]` into a command run of the conversation API (REQ-178). Holds no command logic. |
-| `logchannel` | Sends the log lines of the process and the `log` events of the agents to the log channel. The component of an agent line is the name of the agent. Merges similar lines. Drops the lowest level when too many lines wait (REQ-087). |
+| `logchannel` | A log handler of `logs`. It gets the log lines of the process and the `log` events of the agents. It gives them in batches to `bot`. `bot` posts them in the log channel. The component of an agent line is the name of the agent. Merges similar lines. Drops the lowest level when too many lines wait (REQ-087). |
 | `install_pycord` | Installs Pycord from the archive of the pinned commit, with a patch. |
 | `settings` | The configuration keys of discord_bot: validators, keys that apply at once, the allowed users, the vault reference of the bot token (section 8.4). |
 | front end start (`frontend`) | The entry of discord_bot for process: its default file, its secret references and its check of DISCORD_USER. It starts and stops the bot with the shared API of voice_client. |
@@ -377,17 +388,18 @@ flowchart TD
     UP -->|reads| US
     LOG --> RL
     LOG --> TOK
+    RL --> TOK
     RL -->|participant, WebSocket, UDP| LK
     RL --> CON
     CON --> AIN
     CON --> AOUT
     CON --> CS
     CON --> SP
-    CON --> RPC
+    RL -->|RPC calls of the app| RPC
     AIN -->|segmenter, utterances| VC
     VC -->|speech parts| AOUT
     VC -->|speech items| SP
-    VC -->|outputs, states, command output, log| CS
+    VC -->|outputs, states, command output| CS
     HR -->|last entries| VC
     CON --> HR
     HR --> CS
@@ -706,6 +718,8 @@ sequenceDiagram
     U->>D: speaks
     D->>DB: audio packets
     DB->>DB: 16 kHz mono, segmenter of voice_client, end of the utterance
+    DB->>VC: end sound
+    VC->>DB: sound 2
     DB->>D: sound 2
     DB->>VC: utterance (16 kHz mono PCM)
     VC->>AS: POST /v1/audio/transcriptions (WAV, TRANSCRIPTION_MODEL, priority, audio_preprocessing, prompt)
@@ -733,30 +747,38 @@ sequenceDiagram
 sequenceDiagram
     actor U as Owner
     participant D as Discord
+    participant DB as discord_bot
     participant VC as Voice client
     participant AB as Agent Broker
     U->>D: types a message in the text channel
-    D->>VC: message
+    D->>DB: message
+    DB->>VC: typed command (mode TYPED_MODE)
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode TYPED_MODE)
     opt the session is busy
         AB-->>VC: 409 busy, or state working
-        VC->>D: reaction ⏳, the command waits in the queue, no time limit
+        VC-->>DB: delivery event: waits in the queue
+        DB->>D: reaction ⏳, no time limit
         AB-->>VC: state idle
-        VC->>D: remove ⏳
+        VC-->>DB: delivery event: waits no more
+        DB->>D: remove ⏳
         VC->>AB: POST .../commands (the same ID)
     end
     loop other reason, up to DELIVERY_TIMEOUT
         AB-->>VC: no connection, 503 agent_unavailable, or state stopped
-        VC->>D: every DELIVERY_NOTICE_INTERVAL: spoken reason, "please wait, retrying"
+        VC->>DB: every DELIVERY_NOTICE_INTERVAL: speech of the reason and "please wait, retrying"
+        DB->>D: speech in the voice channel
         VC->>AB: POST .../commands (the same ID)
     end
     alt accepted
         AB-->>VC: 202 accepted
-        VC->>D: reaction 👍
+        VC-->>DB: delivery event: accepted
+        DB->>D: reaction 👍
         AB-->>VC: SSE reply
-        VC->>D: reply as text, and as speech in the voice channel
+        VC->>DB: reply as text, and its speech
+        DB->>D: text in the text channel, speech in the voice channel
     else DELIVERY_TIMEOUT ends
-        VC->>D: spoken reason, "command delivery failed", no reaction
+        VC->>DB: speech of the reason and "command delivery failed"
+        DB->>D: speech, no reaction
     end
 ```
 
@@ -802,18 +824,24 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     actor U as Owner
+    participant FE as Front end
     participant VC as Voice client
     participant AB as Agent Broker
-    U->>VC: 9 (server configuration)
+    U->>FE: 9 (server configuration)
+    FE->>VC: run the command Server configuration
     VC->>AB: GET /agents/{agent}/config
     AB-->>VC: ConfigValues
-    VC-->>U: numbered parameters
-    U->>VC: [number] [value]
+    VC-->>FE: numbered parameters
+    FE-->>U: numbered parameters
+    U->>FE: [number] [value]
+    FE->>VC: run the command with the choice and the value
     VC->>AB: PUT /agents/{agent}/config/{key}
     AB-->>VC: ConfigSetResult
-    VC-->>U: answer
+    VC-->>FE: answer
+    FE-->>U: answer
 ```
 
+- The front end is the command channel of discord_bot or the view Commands of the app. Only an administrator gets this command (REQ-167).
 - `{agent}` is the current agent. The server log levels of menu 7 also act on the current agent (REQ-064).
 
 ### 7.6 Change of agent
@@ -862,6 +890,8 @@ sequenceDiagram
 
 ### 7.7 Connect of the app and first load
 
+Login and join:
+
 ```mermaid
 sequenceDiagram
     actor U as App user
@@ -878,99 +908,158 @@ sequenceDiagram
         LB->>LK: join the room voice_code.user as LIVEKIT_IDENTITY
         LK-->>LB: joined
     end
-    LB-->>APP: 200 LoginResult (public URL, room, identity, token)
-    APP->>LK: join the room with the token, publish the track microphone
+    LB-->>CA: 200 LoginResult (public URL, room, identity, token)
+    CA-->>APP: 200 LoginResult
+    APP->>CA: join the room with the token, WSS
+    CA->>LK: signalling, WebSocket
+    APP->>LK: publish the track microphone, UDP
     LK-->>LB: participant connected, track subscribed
     LB->>VC: open the conversation livekit/user (history store on)
-    APP->>LB: RPC voice_code.hello (protocol, speech side)
+```
+
+First load:
+
+```mermaid
+sequenceDiagram
+    participant APP as App
+    participant LK as LiveKit server
+    participant LB as livekit_bot
+    participant VC as Voice client
+    APP->>LK: RPC voice_code.hello (protocol, speech side)
+    LK->>LB: RPC voice_code.hello
     LB->>VC: start the connection with the speech side
-    LB-->>APP: Welcome (conversation, administrator, speech side)
-    LB->>APP: catalog, then state
+    LB-->>LK: Welcome (conversation, administrator, speech side)
+    LK-->>APP: Welcome
+    LB->>LK: text streams: catalog, then state
     LB->>VC: last HISTORY_LOAD entries
     VC-->>LB: entries, oldest first
-    LB->>APP: one entry item for each entry, then history_end
+    LB->>LK: one entry item for each entry, then history_end
     opt speech side app
-        LB->>APP: speech item sounds (sounds 1, 2 and 3)
+        LB->>LK: speech item sounds (sounds 1, 2 and 3)
     end
     opt speech side service
         LB->>LK: publish the track speech
     end
     VC->>LB: sound 1, state Listening
-    LB->>APP: sound 1 (audio or speech item), state
+    LB->>LK: sound 1 (audio or speech item), state
+    LK->>APP: each text stream and the track speech, in their order
 ```
 
+- The LiveKit server carries each message between the app and livekit_bot. Caddy carries the login and the signalling of the app.
 - The app sends Hello after each join, also after a rejoin. Each Hello sends the start items again. The app replaces its content with them (flow 7.10).
 - The content items of one connection have an increasing `seq`, from 1 after each Hello.
 - A login gives a new token. The SDK of the app resumes a short break with the same connection, without a login (QAS-003 of the app).
 
 ### 7.8 Spoken command through the room, speech on the service
 
+From the utterance to the command:
+
 ```mermaid
 sequenceDiagram
     actor U as App user
     participant APP as App
+    participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client, conversation
     participant AS as Audio service
     participant AB as Agent Broker
     U->>APP: speaks
-    APP->>LB: audio of the track microphone, Opus over UDP
+    APP->>LK: audio of the track microphone, Opus over UDP
+    LK->>LB: audio of the track microphone
     LB->>LB: AudioStream 16 kHz mono, segmenter of the user, end of the utterance
     LB->>VC: end sound, then the utterance
     VC->>LB: sound 2
-    LB->>APP: sound 2 on the track speech
+    LB->>LK: sound 2 on the track speech
+    LK->>APP: sound 2
     VC->>AS: POST /v1/audio/transcriptions
     AS-->>VC: result
     VC->>VC: owner check, guard
     VC->>LB: output input (mode voice)
-    LB->>APP: content item entry (spoken)
+    LB->>LK: content item entry (spoken)
+    LK->>APP: content item entry (spoken)
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
     VC->>LB: sound 3, state Working
-    LB->>APP: sound 3, content item state
-    AB-->>VC: SSE reply
-    VC->>LB: output reply
-    LB->>APP: content item entry (reply)
-    VC->>VC: history entry of the reply
-    VC->>LB: speech parts of the reply
-    LB->>APP: speech on the track speech
-    LB->>VC: end of the playback
-    VC->>LB: sound 1, state Listening
-    LB->>APP: sound 1, content item state
+    LB->>LK: sound 3, content item state
+    LK->>APP: sound 3, content item state
 ```
 
-- The status cues and the messages go the same way as the speech of the reply. They are no content entries. The latest status is a field of the state item.
-- The history channel writes the input and the reply also when the connection ends before them (QAS-018).
-
-### 7.9 Spoken command through the room, speech on the app
+From the reply to the speech:
 
 ```mermaid
 sequenceDiagram
     participant APP as App
+    participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client, conversation
     participant AB as Agent Broker
-    Note over APP,LB: the utterance and the command as in flow 7.8
+    AB-->>VC: SSE reply
+    VC->>VC: history entry of the reply
+    VC->>LB: output reply
+    LB->>LK: content item entry (reply)
+    LK->>APP: content item entry (reply)
+    VC->>LB: speech parts of the reply
+    LB->>LK: speech on the track speech
+    LK->>APP: speech
+    LB->>VC: end of the playback
+    VC->>LB: sound 1, state Listening
+    LB->>LK: sound 1, content item state
+    LK->>APP: sound 1, content item state
+```
+
+- The status cues and the messages go the same way as the speech of the reply. They are no content entries. The latest status is a field of the state item.
+- The history channel writes the input and the reply also when the connection ends before them (QAS-018).
+- The end of the playback is an estimate of the SDK of livekit_bot (`wait_for_playout`), not a report of the app.
+
+### 7.9 Spoken command through the room, speech on the app
+
+The speech items:
+
+```mermaid
+sequenceDiagram
+    participant APP as App
+    participant LK as LiveKit server
+    participant LB as livekit_bot
+    participant VC as Voice client, conversation
+    participant AB as Agent Broker
+    Note over APP,VC: the utterance and the command as in flow 7.8
     AB-->>VC: SSE reply
     VC->>LB: output reply
-    LB->>APP: content item entry (reply)
+    LB->>LK: content item entry (reply)
+    LK->>APP: content item entry (reply)
     VC->>VC: cut into sentences, parts in another language
     VC->>LB: speech items of the output
-    LB->>APP: speech item 0 of the output
-    LB->>APP: speech item 1 of the output, last
+    LB->>LK: speech item 0, then speech item 1 (last)
+    LK->>APP: speech items 0 and 1, in their order
+```
+
+The playback reports:
+
+```mermaid
+sequenceDiagram
+    participant APP as App
+    participant LK as LiveKit server
+    participant LB as livekit_bot
+    participant VC as Voice client, conversation
     APP->>APP: speech engine of the app speaks item 0
-    APP->>LB: RPC voice_code.playback (item 0, started)
+    APP->>LK: RPC voice_code.playback (item 0, started)
+    LK->>LB: playback report
     LB->>VC: start of the playback, state Speaking
-    APP->>LB: RPC voice_code.playback (item 0, ended)
+    APP->>LK: RPC voice_code.playback (item 0, ended)
+    LK->>LB: playback report
     APP->>APP: speech engine of the app speaks item 1
-    APP->>LB: RPC voice_code.playback (item 1, ended)
+    APP->>LK: RPC voice_code.playback (item 1, started), then (item 1, ended)
+    LK->>LB: playback reports
     LB->>VC: end of the playback
     VC->>VC: wait OUTPUT_GAP
     VC->>LB: sound 1 as a speech item
-    LB->>APP: speech item sound 1
-    APP->>LB: RPC voice_code.playback (started, then ended)
+    LB->>LK: speech item sound 1
+    LK->>APP: speech item sound 1
+    APP->>LK: RPC voice_code.playback (started, then ended)
+    LK->>LB: playback reports
 ```
 
+- The app reports the start and the end of each speech item. The start of the first item and the end of the last item go to the conversation.
 - The voice client makes no audio for the conversation. livekit_bot publishes no track `speech`.
 - The app plays a sound from the audio that it got at the connect (REQ-182).
 - No report of the end in PLAYBACK_REPORT_TIMEOUT (300 s) ends the output with a WARNING (REQ-180).
@@ -981,21 +1070,26 @@ sequenceDiagram
 sequenceDiagram
     participant A1 as App on device 1
     participant A2 as App on device 2
+    participant CA as Caddy
     participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client, conversation
     Note over A1,VC: device 1 is connected, a command of the conversation runs
-    A2->>LB: POST /v1/login through Caddy
-    LB-->>A2: 200 LoginResult
-    A2->>LK: join with the same identity
+    A2->>CA: POST /v1/login
+    CA->>LB: POST /v1/login
+    LB-->>CA: 200 LoginResult
+    CA-->>A2: 200 LoginResult
+    A2->>LK: join with the same identity, signalling through Caddy
     LK-->>A1: disconnected, reason duplicate identity
     LK-->>LB: participant of device 1 left, participant of device 2 joined
     LB->>VC: end the connection of device 1
     VC->>VC: end a waiting output of device 1, end the recording
     A1->>A1: show replaced by another device, no rejoin
-    A2->>LB: RPC voice_code.hello
+    A2->>LK: RPC voice_code.hello
+    LK->>LB: RPC voice_code.hello
     LB->>VC: start the connection of device 2
-    LB-->>A2: Welcome, then the start items of flow 7.7
+    LB-->>LK: Welcome, then the start items of flow 7.7
+    LK-->>A2: Welcome and the start items
     Note over VC,A2: the running command continues, its reply goes to device 2
 ```
 
@@ -1019,7 +1113,8 @@ sequenceDiagram
     end
     LB->>LK: join each room of the list
     LK-->>LB: joined, new track IDs
-    APP->>LB: POST /v1/login, then join and Hello as in flow 7.7
+    APP->>LK: login through Caddy, then join and Hello as in flow 7.7
+    LK-->>LB: participant joined, Hello
     LB->>LB: attach the audio stream of the new track
     LB->>VC: start the connection of the conversation
 ```
@@ -1061,25 +1156,33 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant APP as App
+    participant CA as Caddy
     participant LB as livekit_bot, login endpoint
     participant US as User store
-    APP->>LB: POST /v1/login (user, wrong password)
+    APP->>CA: POST /v1/login (user, wrong password)
+    CA->>LB: POST /v1/login
     LB->>LB: the user ID is not blocked
     LB->>US: check the user ID and the password
     US-->>LB: no
     LB->>LB: count a failed login of the user ID
-    LB-->>APP: 401 invalid_login
+    LB-->>CA: 401 invalid_login
+    CA-->>APP: 401 invalid_login
     Note over APP,LB: the failed login number LOGIN_ATTEMPTS_MAX in LOGIN_WINDOW
     LB->>LB: block the user ID for LOGIN_BLOCK, WARNING in the log
-    LB-->>APP: 401 invalid_login
-    APP->>LB: POST /v1/login (user, right password)
-    LB-->>APP: 429 blocked, Retry-After
+    LB-->>CA: 401 invalid_login
+    CA-->>APP: 401 invalid_login
+    APP->>CA: POST /v1/login (user, right password)
+    CA->>LB: POST /v1/login
+    LB-->>CA: 429 blocked, Retry-After
+    CA-->>APP: 429 blocked, Retry-After
     Note over APP,LB: after LOGIN_BLOCK
-    APP->>LB: POST /v1/login (user, right password)
+    APP->>CA: POST /v1/login (user, right password)
+    CA->>LB: POST /v1/login
     LB->>US: check
     US-->>LB: yes
     LB->>LB: the count of the user ID starts again at 0
-    LB-->>APP: 200 LoginResult
+    LB-->>CA: 200 LoginResult
+    CA-->>APP: 200 LoginResult
 ```
 
 - The block lives in the memory of the process. A restart of the process ends each block.
