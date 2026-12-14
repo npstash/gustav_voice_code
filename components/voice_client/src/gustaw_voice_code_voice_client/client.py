@@ -9,10 +9,11 @@ its own output channels, e.g. a text channel. The replies and the notices go to 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sys
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
@@ -355,16 +356,26 @@ class VoiceClient:
             return
         raw = transcript.text
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
+        models = {item.model: item.text for item in transcript.models}
+        if job.utterance.speech_ms < self.values.get_int("transcription.agree_below_ms") \
+                and not transcript.models_agree():
+            # A short utterance for which the models write different texts is not reliable: nothing goes
+            # to the agent.
+            log_transcription.info("Discarded, %d ms of speech and the models do not agree: %s",
+                                   job.utterance.speech_ms, json.dumps(models, ensure_ascii=False))
+            self._record_input("discarded", "", transcript.language, audio, raw, models)
+            await self.feedback.say_key("too_short")
+            return
         text = raw
         if self.values.get_bool("guard.enabled"):
             guarded = guard.apply(raw, self.values.get_str("guard.phrase"))
             if guarded is None:
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)
-                self._record_input("discarded", "", transcript.language, audio, raw)
+                self._record_input("discarded", "", transcript.language, audio, raw, models)
                 await self.feedback.say_key("incomplete")
                 return
             text = guarded
-        self._record_input("input", text, transcript.language, audio, raw)
+        self._record_input("input", text, transcript.language, audio, raw, models)
         if not text.strip():
             await self.feedback.say_key("no_command")
             return
@@ -372,10 +383,10 @@ class VoiceClient:
             await self.feedback.sound(sounds.sent_sound())
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
-                      raw_text: str | None = None) -> None:
+                      raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
         """Record an input of the current session. A failure of the recording does not stop the command."""
         try:
-            self.recorder.input(kind, text, language, audio=audio, raw_text=raw_text)
+            self.recorder.input(kind, text, language, audio=audio, raw_text=raw_text, models=models)
         except OSError as exc:
             log_watchdog.warning("Session recording: %s", exc)
 

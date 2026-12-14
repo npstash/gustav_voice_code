@@ -83,6 +83,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall send each utterance with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), as a priority request, with the audio preprocessing of the audio service. It shall not select the model by the length of the utterance.
 
+#### REQ-161 — Short utterance with different texts
+
+- **Pre-condition:** The audio service gives the text of each model of TRANSCRIPTION_MODEL.
+- **Trigger:** An utterance has less than AGREE_BELOW (1000 ms) of speech.
+- **Basic Flow:** The voice client shall send the command to the agent only if each model gives the same words. Letter case and punctuation do not count.
+- **Exception Flow:** The models give different words → the voice client sends nothing to the agent and speaks the message "too short" (DESIGN, section 8.3).
+- The audio service gives the text of only one model → the voice client sends the command.
+
 #### REQ-143 — Owner check
 
 - **Pre-condition:** OWNER_IDENTITY (empty) is set and OWNER_FILTER_ENABLED (false) is true.
@@ -399,7 +407,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The voice client joins the voice channel. The session ends when it leaves the voice channel.
 - **Basic Flow:** The voice client shall record the session for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, short utterances for which the models give different texts (REQ-161), utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
 
 #### REQ-156 — Recording on and off
 
@@ -537,6 +545,7 @@ Principles:
 | PRE_SPEECH_AUDIO | 300 | ms | — | Audio kept before the first speech |
 | POST_SPEECH_AUDIO | 150 | ms | client `segmenter.post_speech_ms` | Audio kept after the last speech |
 | TRANSCRIPTION_MODEL | `whisper-turbo-parakeet-combo` | — | client `transcription.model` | Configuration ID or alias of the audio service for each utterance |
+| AGREE_BELOW | 1000 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
 | VOCABULARY_PROMPT | `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.` | — | client `transcription.vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |

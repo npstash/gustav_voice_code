@@ -317,3 +317,5 @@
 - 20261213-01 Nestor dfa0aa5d31f6 Each language has a list of voices; each sentence language names its multilingual method and its voice for each language; only the named voices load
 - 20261213-02 Nestor 7bf716e535f6 The voice client gives the agent instructions for each session: a fixed text and the steps to clone each agent kit of the configuration and to read its AGENTS.md; maya-agent-kit is the default kit
 - 20261213-03 Nestor 7bf716e535f6 The command channel has the command New session; the earlier session stays at the agent
+- 20261214-01 Nestor f8d05226f7db An utterance with less than AGREE_BELOW of speech goes to the agent only if each model of the audio service gives the same words; else the voice client says that the utterance is too short
+- 20261214-02 Nestor f8d05226f7db MIN_UTTERANCE is 250 ms; the session recording keeps the audio of each dropped utterance and the text of each model

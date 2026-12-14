@@ -14,7 +14,7 @@ import secrets
 import shutil
 import time
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -64,14 +64,19 @@ class SessionRecorder:
     # --- entries ------------------------------------------------------------------------
 
     def input(self, kind: str, text: str, language: str | None, *, audio: bytes | None = None,
-              raw_text: str | None = None) -> None:
-        """An input: ``input`` (also a typed command) or ``discarded`` (the guard discarded it)."""
+              raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
+        """An input: ``input`` (also a typed command) or ``discarded``.
+
+        ``models``: the text of each model of the audio service for the utterance, by the name of the model.
+        """
         folder = self._folder()
         if folder is None:
             return
         entry: JsonObject = {"kind": kind, "text": text}
         if raw_text is not None:
             entry["raw_text"] = raw_text
+        if models:
+            entry["models"] = dict(models)
         entry["language"] = language
         if audio is not None:
             self._audio_count += 1

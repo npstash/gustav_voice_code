@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import time
 import wave
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from typing import Protocol
 import aiohttp
 
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.jsontypes import JsonValue
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustaw_voice_code_voice_client.pcm import MODEL_RATE
 
 log = logs.get("transcription")
@@ -28,9 +29,25 @@ RETRY_AFTER_S = 1.0        # the wait after 429 without the header Retry-After
 
 
 @dataclass(frozen=True)
+class ModelText:
+    """The text of one model of the audio service for an utterance."""
+
+    model: str
+    text: str
+
+
+@dataclass(frozen=True)
 class Transcript:
     text: str
     language: str | None       # the detected language (ISO 639-1), or None
+    models: tuple[ModelText, ...] = ()      # the text of each model, if the audio service gives them
+
+    def models_agree(self) -> bool:
+        """True if each model gave the same words. Letter case and punctuation do not count."""
+        return len({tuple(_WORD.findall(item.text.lower())) for item in self.models}) <= 1
+
+
+_WORD = re.compile(r"\w+")
 
 
 class TranscriptionError(RuntimeError):
@@ -147,4 +164,13 @@ class AudioServiceTranscriber:
         warnings = answer.get("warnings")
         if isinstance(warnings, list) and warnings:
             log.debug("Warnings of the audio service: %s", json.dumps(warnings, ensure_ascii=False))
-        return Transcript(str(answer["text"]), language if isinstance(language, str) and language else None)
+        models = tuple(
+            ModelText(model=str(item["model"]), text=str(item["text"]))
+            for item in _items(answer.get("transcriptions"))
+            if isinstance(item.get("model"), str) and isinstance(item.get("text"), str))
+        return Transcript(str(answer["text"]), language if isinstance(language, str) and language else None, models)
+
+
+def _items(value: JsonValue) -> list[JsonObject]:
+    """The objects of a list of the answer; an answer of an older audio service has no such list."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []

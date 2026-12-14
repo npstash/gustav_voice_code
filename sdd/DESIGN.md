@@ -200,7 +200,7 @@ Session recording (REQ-155 to REQ-158):
 - A session is the folder `sessions/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound.
-- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `language`, `audio` (inputs from speech only) and `agent_session` (the session ID of the current agent).
+- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only) and `agent_session` (the session ID of the current agent).
 - SESSION_RECORDING (true), SESSION_RETENTION (30 days) and SESSION_STORAGE_MAX (500 MB) are read at each use: a change applies at once.
 - The cleanup runs at the start and then each SESSION_CLEANUP_INTERVAL (24 h). It deletes whole sessions, oldest first, and never the current session. A failure of the recording or of the cleanup is a WARNING; the command continues.
 
@@ -309,6 +309,7 @@ Use of the audio service:
 - Each request is a priority request. With `audio_preprocessing`, the workers of the audio service get only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
 - The voice client always asks for `verbose_json`. It uses the `text` of the result. It writes the detected language to the log at DEBUG.
+- The voice client reads the field `transcriptions` of the result: the text of each model. For an utterance with less than AGREE_BELOW (1000 ms) of speech, by the count of its own segmenter, it compares the words of these texts (REQ-161). An audio service that gives no such field gives no check.
 - The audio service is not reachable or answers with an error: the voice client speaks the message "error", drops the utterance and logs an ERROR (REQ-020).
 - The audio service answers `429`: the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
 
@@ -625,6 +626,7 @@ Each notice has the `language` that the Agent Broker gives. A notice of the curr
 | `session_gone` | The session was gone. Say the command again. | Sesji już nie było. Powtórz polecenie. |
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
+| `too_short` | Cannot understand, utterance too short. | Nie rozumiem, wypowiedź za krótka. |
 
 The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustaw_voice_code/issues/16)).
 
@@ -644,7 +646,7 @@ At start, the process merges the default files of both components. The local val
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
 | `language` | voice_client | SUPPORTED_LANGUAGES (`en`, `pl`), DEFAULT_LANGUAGE (`en`) |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1000 ms) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |

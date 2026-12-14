@@ -32,6 +32,7 @@ MESSAGES = {
         "session_gone": "The session was gone. Say the command again.",
         "empty_reply": "The agent gave no answer.",
         "error": "Error.",
+        "too_short": "Cannot understand, utterance too short.",
     },
     "pl": {
         "incomplete": "Polecenie było niepełne. Powtórz je.",
@@ -45,6 +46,7 @@ MESSAGES = {
         "session_gone": "Sesji już nie było. Powtórz polecenie.",
         "empty_reply": "Agent nie dał odpowiedzi.",
         "error": "Błąd.",
+        "too_short": "Nie rozumiem, wypowiedź za krótka.",
     },
 }
 

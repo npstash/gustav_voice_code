@@ -38,6 +38,7 @@ LANGUAGES = ("en", "pl")
 LIVE_PREFIXES = (
     "server.reconnect_s",
     "guard.",
+    "transcription.agree_below_ms",
     "feedback.narration_first_s",
     "feedback.narration_interval_s",
     "outputs.",
@@ -137,6 +138,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "transcription.service_url": _url,
     "transcription.model": _name,
     "transcription.vocabulary_prompt": _text,
+    "transcription.agree_below_ms": cfg.number_range(0),
     "vad.model": _model_name,
     **{f"feedback.voices.{lang}": _model_names for lang in LANGUAGES},
     "feedback.speech_threads": cfg.number_range(1, 64),

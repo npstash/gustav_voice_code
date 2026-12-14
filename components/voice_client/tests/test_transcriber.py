@@ -10,7 +10,8 @@ import pytest
 from aiohttp import web
 
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
-from gustaw_voice_code_voice_client.transcriber import (PATH, AudioServiceTranscriber, Transcript, TranscriptionError,
+from gustaw_voice_code_voice_client.transcriber import (PATH, AudioServiceTranscriber, ModelText, Transcript,
+                                                        TranscriptionError,
                                                        wav)
 
 PCM = b"\x01\x00" * 16000          # 1 s of 16 kHz mono audio
@@ -84,10 +85,18 @@ def test_request_fields_and_result() -> None:
             result = await transcriber.transcribe(PCM)
         finally:
             await transcriber.close()
-        assert result == Transcript("git push the branch", "en")
+        assert result == Transcript("git push the branch", "en", (ModelText("a", "git push the branch"),
+                                                                 ModelText("b", "Git push, the branch.")))
+        assert result.models_agree()                     # letter case and punctuation do not count
+        assert not Transcript("Thanks, bye boy.", "en", (ModelText("a", "Thanks, bye boy."),
+                                                         ModelText("b", "Tak, spróbuj."))).models_agree()
+        assert Transcript("x", "en").models_agree()      # an older audio service: no text of each model
 
     service = run(scenario, (200, {"text": "git push the branch", "language": "en", "duration": 1.0,
-                                   "segments": [], "warnings": [{"code": "prompt_ignored", "message": "x"}]}, {}))
+                                   "segments": [], "warnings": [{"code": "prompt_ignored", "message": "x"}],
+                                   "transcriptions": [{"model": "a", "text": "git push the branch", "language": "en"},
+                                                      {"model": "b", "text": "Git push, the branch.",
+                                                       "language": None}]}, {}))
     form = service.forms[0]
     assert form["file"] == wav(PCM)
     assert {k: v for k, v in form.items() if k != "file"} == {

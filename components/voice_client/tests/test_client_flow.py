@@ -27,7 +27,7 @@ from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputChannel, OutputKind  # noqa: E402
 from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
-from gustaw_voice_code_voice_client.transcriber import Transcript, TranscriptionError  # noqa: E402
+from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 RIG_STORE: list[CredentialStore] = []
@@ -81,6 +81,7 @@ class FakeTranscriber:
     def __init__(self) -> None:
         self.raw_text = "git push the branch"
         self.fail = False
+        self.guard_text: str | None = None      # the text of the second model, if it differs
 
     def load(self) -> None:
         pass
@@ -88,7 +89,8 @@ class FakeTranscriber:
     async def transcribe(self, pcm16k: bytes) -> Transcript:
         if self.fail:
             raise TranscriptionError("the audio service answered 500")
-        return Transcript(self.raw_text, "en")
+        models = (ModelText("primary", self.raw_text), ModelText("guard", self.guard_text or self.raw_text))
+        return Transcript(self.raw_text, "en", models)
 
     async def close(self) -> None:
         pass
@@ -267,6 +269,30 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
         assert rig.front.spoken[-4:] == ["pl|split|pl:Testy w", "pl|split|en:GitHub Actions", "en|Push to GitHub.",
                                          "pl|Nothing foreign here."]
+
+    run(tmp_path, scenario)
+
+
+def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: Path) -> None:
+    short = Utterance(b"\x00" * 32000, 736, "pause")
+
+    async def scenario(rig: Rig) -> None:
+        rig.voice.start_session()
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
+        rig.voice.utterance("7", short)
+        await wait_listening(rig.voice)
+        assert rig.broker.commands == []                                  # nothing goes to the agent
+        assert "en|Cannot understand, utterance too short." in rig.front.spoken
+        rig.voice.utterance("7", UTTERANCE)                                 # 1000 ms of speech: the rule does not apply
+        await wait_listening(rig.voice)
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Yes.", "yes"
+        rig.voice.utterance("7", short)                                     # short, and the models agree
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["Thanks, bye boy.", "Yes."]
+        folder = next((tmp_path / "sessions").iterdir())
+        first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
+        assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
 
     run(tmp_path, scenario)
 
