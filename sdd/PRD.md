@@ -10,8 +10,8 @@ Change the stable core of this document only through a pull request. User storie
 
 ## 2. Target group
 
-- **Main users:** The owner: one developer who works with coding agents.
-- **Personas / segments:** The developer in a car, with the Discord app on the phone. The same developer at a desk, for maintenance.
+- **Main users:** The owner: one developer who works with coding agents. Other users of the user store, with the Android app.
+- **Personas / segments:** The developer in a car, with the Discord app or the Android app on the phone. The same developer at a desk, for maintenance.
 - **Key needs:** Give commands and hear replies without hands and without a screen. Know what the agent does while it works. Maintain the system remotely.
 
 ## 3. Success criteria (metrics)
@@ -27,13 +27,16 @@ Change the stable core of this document only through a pull request. User storie
 ### In scope
 
 - A voice conversation with a coding agent through a Discord voice channel. The agents are the agents of the Agent Broker.
+- A voice conversation through an own Android app (the project gustaw_voice_code_android), over WebRTC with a self-hosted LiveKit server. Both front ends at the same time.
+- Several users. Each user has an own login, an own conversation for each front end and an own history in the app.
+- The list and the switch of the agent chats of a user.
 - Typed commands in a Discord text channel.
 - Replies in voice and in text.
 - Status cues while the agent works.
 - Maintenance through Discord text channels: status, start and stop, restarts, log levels, configuration.
 - English and Polish.
 - A command-line client for tests.
-- Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote service of Voice Code is Discord.
+- Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.
 
 ### Out of scope (non-goals)
 
@@ -47,11 +50,11 @@ Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
 
 Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
 
-- **Performance:** QAS-001, QAS-002, QAS-003, QAS-014
+- **Performance:** QAS-001, QAS-002, QAS-003, QAS-014, QAS-016
 - **Security:** QAS-010, QAS-011
-- **Scalability:** Not applicable. The system has one user.
-- **Availability:** QAS-007, QAS-008
-- **Reliability:** QAS-004
+- **Scalability:** A few users, each with own conversations: QAS-015, QAS-016
+- **Availability:** QAS-007, QAS-008, QAS-017
+- **Reliability:** QAS-004, QAS-015, QAS-018
 - **Testability:** QAS-013
 
 ## 7. User stories (living layer — GitHub Issues)
@@ -62,3 +65,4 @@ Add them progressively. Each entry links to its issue.
 | :-: | :-: | :-: | :-: |
 | 1 | As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive. | REQ-001 to REQ-053, REQ-138 to REQ-145 | [#16](https://github.com/npstash/gustaw_voice_code/issues/16) |
 | 2 | As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine. | REQ-054 to REQ-105, REQ-152 | — |
+| 3 | As a user, I talk with a coding agent through an own Android app, so that I have my own conversation and history. | REQ-162 to REQ-189 | — |

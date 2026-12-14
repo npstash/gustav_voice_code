@@ -1,6 +1,16 @@
 # Software Requirements Specification (SRS) — Voice Code
 
-The required behaviour of Voice Code. The container is the **voice client** (the Discord bot). See [DESIGN.md](DESIGN.md), section 4. The agents are behind the Agent Broker. Their own designs give their behaviour. The voice client uses the agents through the Agent Broker and the speech to text of the audio service ([DESIGN.md](DESIGN.md), section 3). The current agent is the agent that the voice client uses (REQ-140).
+The required behaviour of Voice Code. The container is the **voice client** with two front ends: the Discord bot (discord_bot) and the LiveKit front end of the Android app (livekit_bot). See [DESIGN.md](DESIGN.md), section 4. The agents are behind the Agent Broker. Their own designs give their behaviour. The voice client uses the agents through the Agent Broker and the speech to text of the audio service ([DESIGN.md](DESIGN.md), section 3). The app is the project gustaw_voice_code_android. Its own SRS gives its views.
+
+Terms:
+
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user (REQ-162).
+- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
+- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
+- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation (REQ-155).
+- **User:** a person or a client program that voice code knows by a user ID (REQ-168).
+- **Current agent:** the agent that a conversation uses (REQ-140).
 
 **Requirement format:** Structured
 
@@ -23,7 +33,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-006 — Models in memory
 
 - **Trigger:** The voice client starts.
-- **Basic Flow:** The voice client shall load all its models before it joins the voice channel: each voice that a sentence language uses (REQ-154), the word frequencies of each language (REQ-154) and the voice activity detection model. It shall keep them in memory and never load a model on demand.
+- **Basic Flow:** The voice client shall load all its models one time, before a front end opens a conversation: each voice that a sentence language uses (REQ-154), the word frequencies of each language (REQ-154) and the voice activity detection model. It shall keep them in memory and never load a model on demand.
 
 #### REQ-007 — Language of speech
 
@@ -31,28 +41,28 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-010 — Language at start
 
-- **Trigger:** The voice client starts.
-- **Basic Flow:** The voice client shall set the current language to DEFAULT_LANGUAGE (`en`).
+- **Trigger:** A conversation opens.
+- **Basic Flow:** The voice client shall set the current language of the conversation to DEFAULT_LANGUAGE (`en`).
 
 ### 1.2 Audio input
 
 #### REQ-011 — Join the voice channel
 
-- **Trigger:** An allowed user enters the voice channel.
-- **Basic Flow:** The voice client shall join the voice channel.
+- **Trigger:** An allowed user enters the Discord voice channel.
+- **Basic Flow:** discord_bot shall join the voice channel.
 
 #### REQ-012 — Leave the voice channel
 
-- **Trigger:** No user is in the voice channel.
-- **Basic Flow:** The voice client shall leave the voice channel. Other bots do not count as users.
+- **Trigger:** No user is in the Discord voice channel.
+- **Basic Flow:** discord_bot shall leave the voice channel. Other bots do not count as users.
 
 #### REQ-013 — Allowed users
 
-- **Basic Flow:** The voice client shall accept speech and commands only from the users in ALLOWED_USERS (the owner). The value `*` allows all users.
+- **Basic Flow:** discord_bot shall accept speech and commands only from the Discord users in ALLOWED_USERS (the owner). The value `*` allows all Discord users. livekit_bot accepts only users that log in (REQ-169).
 
 #### REQ-014 — Recording state
 
-- **Basic Flow:** The voice client shall record speech only in the Listening state. It shall not record speech while the agent works on a command. The session recording (REQ-155) keeps only this speech.
+- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
 
 #### REQ-015 — Utterances
 
@@ -117,16 +127,16 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-025 — Send a spoken command
 
 - **Trigger:** The processing of an utterance ends.
-- **Basic Flow:** The voice client shall send the command text to the session of the current agent (REQ-142) with the mode `voice`.
+- **Basic Flow:** The voice client shall send the command text with the mode `voice`. It goes to the agent session of the current agent of the conversation (REQ-142).
 - **Exception Flow:** The text is empty after processing → the voice client speaks the message "no command" and listens again.
 
 #### REQ-027 — Command delivery
 
-- **Basic Flow:** The voice client shall send a command only when the session of the current agent reports the state `idle` or `stopped`. In `stopped`, the Agent Broker tries the session again with the command. It shall try again until the current agent accepts the command, for a maximum of DELIVERY_TIMEOUT (30 s). A retry sends the same command with the same ID. The reason of a wait is "unreachable", "busy" or "stopped", from the last state that the voice client knows.
+- **Basic Flow:** The voice client shall send a command only in the states `idle` and `stopped` of the agent session of the current agent. In `stopped`, the Agent Broker tries the session again with the command. It shall try again until the current agent accepts the command, for a maximum of DELIVERY_TIMEOUT (30 s). A retry sends the same command with the same ID. The reason of a wait is "unreachable", "busy" or "stopped", from the last state that the voice client knows.
 - **Alternative Flow:**
   - The command waits for DELIVERY_NOTICE_INTERVAL (5 s) → the voice client speaks the reason and "please wait, retrying". It does this again after each DELIVERY_NOTICE_INTERVAL (5 s).
   - The Agent Broker answers `503` `agent_unavailable` → the reason is "unreachable". The voice client waits and tries again.
-  - The Agent Broker answers `404` → the session is gone (REQ-142).
+  - The Agent Broker answers `404` → the agent session is gone (REQ-142).
 - **Exception Flow:**
   - DELIVERY_TIMEOUT (30 s) ends → the voice client speaks the reason and "command delivery failed".
   - The Agent Broker refuses the command with another error than busy, `503` `agent_unavailable` or `404` → the voice client speaks "refused" and "command delivery failed" at once.
@@ -155,11 +165,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-033 — Speak replies and notices
 
 - **Trigger:** A reply or a notice comes. A notice can be a background result: the result of work that the agent did after the end of a command, e.g. a background task.
-- **Basic Flow:** The voice client shall speak the full reply or notice in the language that the Agent Broker gives. It shall not shorten a reply. This applies also to commands from other clients. The language of a reply or a background result becomes the current language.
+- **Basic Flow:** The voice client shall speak the full reply or notice in the language that the Agent Broker gives. It shall not shorten a reply. This applies also to commands from other clients in the same agent session. The language of a reply or a background result becomes the current language of the conversation.
 - **Alternative Flow:**
   - A status cue plays when a reply comes → the voice client speaks the reply after the cue ends.
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
-  - The voice client is not in the voice channel → the voice client speaks nothing and keeps no replies or notices for later.
+  - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
+  - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
 
 #### REQ-034 — Speech of a long text
 
@@ -190,12 +201,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall tell the user about each failure with a spoken message.
 - **Exception Flow:**
-  - The Agent Broker or the session stream becomes not reachable → the voice client speaks the message "unreachable" one time. If a command is in delivery at that time, the voice client does not speak this message: the notices of REQ-027 give the reason.
+  - The Agent Broker or the session stream of the conversation becomes not reachable → the voice client speaks the message "unreachable" one time in the conversation. If a command is in delivery at that time, the voice client does not speak this message: the notices of REQ-027 give the reason.
   - The agent gives an empty reply → the voice client speaks "empty reply".
 
 #### REQ-044 — Language of the messages
 
-- **Basic Flow:** The voice client shall speak its own messages in the current language. The texts are in [DESIGN.md](DESIGN.md), section 8.3.
+- **Basic Flow:** The voice client shall speak its own messages in the current language of the conversation. The texts are in [DESIGN.md](DESIGN.md), section 8.3.
 
 ## 2. Text interaction
 
@@ -205,15 +216,15 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** An allowed user writes a message in the text channel.
 - **Basic Flow:**
-  1. The voice client shall send the message to the session of the current agent as a command, with the mode TYPED_MODE (`text`). Audio processing does not apply. A change of TYPED_MODE (`text`) applies to the next command.
+  1. The voice client shall send the message as a command to the agent session of the Discord conversation, with the mode TYPED_MODE (`text`). Audio processing does not apply. A change of TYPED_MODE (`text`) applies to the next command.
   2. When the current agent accepts the command, the voice client shall add the reaction 👍 to the message.
-- **Alternative Flow:** The session is busy → the voice client adds the reaction ⏳ and keeps the command in a queue. It sends the command when the session is no longer busy, then removes ⏳. The wait in the queue has no time limit and no spoken notices. Queued commands go out in the order that they came.
+- **Alternative Flow:** The agent session is busy → the voice client adds the reaction ⏳ and keeps the command in a queue. It sends the command when the agent session is no longer busy, then removes ⏳. The wait in the queue has no time limit and no spoken notices. Queued commands go out in the order that they came.
 - **Exception Flow:** Another reason stops the delivery → the voice client removes ⏳ and delivers as REQ-027 says, with a new DELIVERY_TIMEOUT (30 s). The delivery fails → the voice client adds no reaction.
 
 #### REQ-050 — Reply and notice as text
 
-- **Trigger:** A reply or a notice of the current session comes.
-- **Basic Flow:** The voice client shall write the reply or the notice into the text channel, also when it is not in the voice channel.
+- **Trigger:** A reply or a notice of the agent session of the Discord conversation comes.
+- **Basic Flow:** The voice client shall write the reply or the notice into the text channel. This applies also without discord_bot in the voice channel.
 - **Alternative Flow:** The text is longer than DISCORD_MESSAGE_MAX (2000 characters) → the voice client writes it in more than one message.
 
 #### REQ-052 — Spoken commands, replies and notices in the text channel
@@ -242,7 +253,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-057 — Status
 
 - **Trigger:** The user selects Status.
-- **Basic Flow:** The voice client shall show the status of the voice client and of the current agent. The agent part shows the name of the current agent, the container state, the agent state, the version, the session ID and the session state. See UI-02.
+- **Basic Flow:** The voice client shall show the status of the voice client and of the current agent. The agent part shows the current agent of the conversation: its name, container state, agent state and version. It shows also the agent session ID, its state and the current agent chat. See UI-02.
 
 #### REQ-061 — Restart bot
 
@@ -353,13 +364,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-093 — Health line
 
-- **Basic Flow:** The system shall write a health line at DEBUG every HEARTBEAT (60 s). The voice client line shows the voice connection, the connection to the Agent Broker, the state and the free memory.
+- **Basic Flow:** The system shall write a health line at DEBUG every HEARTBEAT (60 s). The voice client line shows the connection to the Agent Broker and the free memory. It shows the voice connection and the state of each conversation. The livekit_bot line shows the connection to the LiveKit server and the number of connections.
 
 ### 4.3 Command-line mode
 
 #### REQ-095 — Command-line mode
 
-- **Basic Flow:** The voice client shall have a command-line mode that loads no Discord library, no audio library and no model. In this mode, it shall give no maintenance channels, no configuration changes and no log output.
+- **Basic Flow:** The voice client shall have a command-line mode. It loads no Discord library, no LiveKit library, no audio library and no model. It opens its own conversation for DISCORD_USER. In this mode, it shall give no maintenance channels, no configuration changes and no log output.
 
 #### REQ-096 — Commands from standard input
 
@@ -372,7 +383,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-100 — Live Agent Broker
 
 - **Pre-condition:** The voice client is in the command-line mode.
-- **Basic Flow:** The voice client shall connect to a live Agent Broker with its own configuration and credentials. It shall use the certificate of the Agent Broker. It shall select the agent and the session as REQ-140 and REQ-142 say.
+- **Basic Flow:** The voice client shall connect to a live Agent Broker with its own configuration and credentials. It shall use the certificate of the Agent Broker. It shall select the agent and the agent session as REQ-140 and REQ-142 say.
 
 ### 4.4 Configuration
 
@@ -397,27 +408,28 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-104 — Secrets
 
-- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. The system shall read each secret one time at the start, from the credential store of maya-auth: the credential daemon of the host, the vault, or the environment variable of the secret.
+- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. Exception: the file of the user store holds the passwords of the users (REQ-168). The system shall read each secret one time at the start, from the credential store of maya-auth: the credential daemon of the host, the vault, or the environment variable of the secret.
 - **Exception Flow:** A secret is missing → the start fails, and the log tells which secret.
 
-### 4.5 Session recording
+### 4.5 Recording
 
-#### REQ-155 — Record each voice session
+#### REQ-155 — Record each voice connection
 
-- **Pre-condition:** SESSION_RECORDING (true).
-- **Trigger:** The voice client joins the voice channel. The session ends when it leaves the voice channel.
-- **Basic Flow:** The voice client shall record the session for debugging:
+- **Pre-condition:** RECORDING_ENABLED (true).
+- **Trigger:** A conversation gets a voice connection: discord_bot joins the voice channel, or the app joins its room. The recording ends when the voice connection ends.
+- **Basic Flow:** The voice client shall make a recording of the conversation for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
   2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, short utterances for which the models give different texts (REQ-161), utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
 
 #### REQ-156 — Recording on and off
 
-- **Basic Flow:** The voice client shall record nothing when SESSION_RECORDING is false. A change of SESSION_RECORDING applies at once.
+- **Basic Flow:** The voice client shall record nothing when RECORDING_ENABLED is false. A change of RECORDING_ENABLED applies at once.
 
 #### REQ-157 — Storage of the recordings
 
-- **Trigger:** The voice client starts, and then each SESSION_CLEANUP_INTERVAL (24 h).
-- **Basic Flow:** The voice client shall delete the recorded sessions that are older than SESSION_RETENTION (30 days). Then it shall delete the oldest sessions while all sessions together are larger than SESSION_STORAGE_MAX (500 MB). It shall never delete the current session.
+- **Trigger:** The voice client starts, and then each RECORDING_CLEANUP_INTERVAL (24 h).
+- **Basic Flow:** The voice client shall delete the recordings that are older than RECORDING_RETENTION (30 days). Then it shall delete the oldest recordings while all recordings together are larger than RECORDING_STORAGE_MAX (500 MB). It shall never delete a current recording of a conversation.
+- **Alternative Flow:** A folder of an earlier version is in `sessions/` of the state folder → the voice client deletes it when it is older than RECORDING_RETENTION (30 days). It does not count it for RECORDING_STORAGE_MAX.
 
 #### REQ-158 — Access to the recordings
 
@@ -435,50 +447,234 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-140 — Default agent
 
-- **Trigger:** The voice client starts.
-- **Basic Flow:** The voice client shall use the current agent from its state folder. Without a stored agent, it shall use AGENT (`claude`).
+- **Trigger:** A conversation opens.
+- **Basic Flow:** The voice client shall use the current agent that the state file holds for the conversation. Without a stored agent, it shall use AGENT (`claude`). AGENT is one default for all conversations.
 
 #### REQ-141 — Change of agent
 
-- **Trigger:** The user selects the Agent command in the command channel (UI-02).
+- **Trigger:** The user selects the command Agent in a conversation (UI-02, REQ-178).
 - **Basic Flow:**
   1. The voice client shall list the agents of the Agent Broker.
-  2. The user sends `[number] [name]`. The voice client shall make the named agent the current agent and store it in its state folder.
-  3. The voice client shall take the session of the new agent (REQ-142).
+  2. The user selects an agent by its number and its name. The voice client shall make it the current agent of the conversation. It shall store it in the state file.
+  3. The voice client shall take the agent session of the new agent for the conversation (REQ-142).
   4. The voice client shall keep the session client of the old agent until it expects no more events. Then it shall close it.
+  5. The current agent of each other conversation shall not change.
 - **Exception Flow:** The name is not the name of an agent → the voice client shows an error line and does not change the current agent.
 
-#### REQ-142 — Session of the current agent
+#### REQ-142 — Agent session of the current agent
 
-- **Trigger:** The voice client starts, or the current agent changes.
-- **Basic Flow:** The voice client shall use the session ID that its state folder holds for the current agent. It shall send all commands to this session. It shall keep one session ID for each agent. A session has one current chat. A change to another session of the same agent is out of scope. A change to an earlier chat of the same agent is out of scope.
+- **Trigger:** A conversation opens, or its current agent changes.
+- **Basic Flow:** The voice client shall use the stored agent session ID of the conversation and its current agent. It shall send all commands of the conversation to this agent session. It shall keep one agent session ID for each agent that the conversation used. Two conversations shall never share an agent session. An agent session has one current agent chat. A change to another agent session of the same agent is out of scope.
 - **Alternative Flow:**
-  - The state folder holds no session ID for the agent, or the session is gone → the voice client creates a session. The session gets a new chat. The session is gone when the Agent Broker answers `404` for the session stream or for a command. The session gets the client ID CLIENT_ID (`voice_code`) and the user DISCORD_USER (empty). The new chat gets the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new session ID for the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new session.
-  - The new chat uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
-  - The session stream gives a new current chat, e.g. after `/clear` of the agent → the voice client uses the new chat. It writes the ID and the workspace of the chat to the log at INFO. It gives no output.
-- **Exception Flow:** DISCORD_USER is empty, or it is not a user ID of the Agent Broker → the start fails. The log tells the reason.
+  - The conversation has no stored agent session ID for the agent, or the agent session is gone → the voice client creates an agent session. The agent session gets a new agent chat. The agent session is gone when the Agent Broker answers `404` for the session stream or for a command. The agent session gets the client ID CLIENT_ID (`voice_code`) and the user of the conversation. The new agent chat gets the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new agent session ID for the conversation and the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new agent session.
+  - The new agent chat uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
+  - The session stream gives a new current agent chat, e.g. after `/clear` of the agent → the voice client uses the new agent chat. It writes the ID and the workspace of the agent chat to the log at INFO. It gives no output.
+  - The stored agent session belongs to another user than the user of the conversation → the voice client treats it as gone. It deletes that agent session at the agent; its agent chat stays there. It creates a new agent session for the user of the conversation, as above. It writes a WARNING with both users.
+- **Exception Flow:**
+  - The user of the conversation is not a user ID of the Agent Broker → the conversation does not open. The log tells the reason.
+  - DISCORD_USER is empty, or it is not a user ID of the Agent Broker → the start of discord_bot fails. The log tells the reason.
 
-#### REQ-159 — Instructions of a session
+#### REQ-159 — Instructions of an agent session
 
-- **Trigger:** The voice client creates a session, or opens a stored session.
-- **Basic Flow:** The voice client shall give the agent its instructions for the session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
-- **Alternative Flow:** The session is a stored session → the voice client sends the instructions as a setting of the session. The agent applies them only when they differ from the instructions of the session.
-- **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the session.
+- **Trigger:** The voice client creates an agent session, or opens a stored agent session.
+- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+- **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
+- **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
 
 #### REQ-160 — New chat
 
-- **Trigger:** The owner sends the command "New chat" in the command channel (UI-02).
-- **Basic Flow:** The voice client shall make a new chat the current chat of the current session. The current session is the session of the current agent. The new chat gets the workspace and the model as in REQ-142. The voice client shall keep the session, its ID and its session stream. It shall send all later commands to this session. It shall not delete the earlier chat at the agent.
+- **Trigger:** The user selects the command New chat in a conversation (UI-02, REQ-178).
+- **Basic Flow:** The voice client shall make a new agent chat the current agent chat. This changes the agent session of the current agent of the conversation. The new agent chat gets the workspace and the model as in REQ-142. The voice client shall keep the agent session, its ID and its session stream. It shall send all later commands of the conversation to this agent session. It shall not delete the earlier agent chat at the agent.
 - **Alternative Flow:**
-  - The session is gone → the voice client creates a session with a new chat as in REQ-142.
-  - The voice client has no open session and no stored session ID → it creates a session as in REQ-142. The session has a new chat. The voice client makes no second chat.
-- **Exception Flow:** A command of the session runs. The Agent Broker answers `409` `busy` → the voice client shows a line that tells it. It changes nothing.
+  - The agent session is gone → the voice client creates an agent session with a new agent chat as in REQ-142.
+  - The conversation has no open agent session and no stored agent session ID → the voice client creates an agent session as in REQ-142. The agent session has a new agent chat. The voice client makes no second agent chat.
+- **Exception Flow:** A command of the agent session runs. The Agent Broker answers `409` `busy` → the voice client shows a line that tells it. It changes nothing.
+
+#### REQ-188 — List of the agent chats
+
+- **Trigger:** The user selects the command Chats in a conversation (UI-02, REQ-178).
+- **Basic Flow:** The voice client shall list the agent chats of the user at the current agent of the conversation. The last changed comes first. It shall show at most CHAT_LIST_MAX (20) agent chats. Each line shows a number, the title, the workspace and the time of the last change. A mark shows the current agent chat of the conversation.
+- **Exception Flow:** The Agent Broker answers with an error → the voice client shows a line with the error.
+
+#### REQ-189 — Switch of the agent chat
+
+- **Trigger:** The user selects an agent chat of the list (REQ-188).
+- **Basic Flow:** The voice client shall make the selected agent chat the current agent chat of the conversation. It shall keep the agent session, its ID and its session stream. The next command of the conversation goes to the selected agent chat.
+- **Alternative Flow:** The selected agent chat is the current agent chat → the voice client changes nothing and shows a line that tells it.
+- **Exception Flow:**
+  - A command of the agent session runs. The Agent Broker answers `409` `busy` → the voice client shows a line that tells it. It changes nothing.
+  - The selected agent chat is the current agent chat of another agent session (`409` `chat_in_use`) → the voice client shows a line. The line tells that another conversation or client uses it. It changes nothing.
+  - The selected agent chat is gone (`404`) → the voice client shows a line that tells it. It changes nothing.
+
+## 6. Conversations and front ends
+
+### 6.1 Conversations
+
+#### REQ-162 — Several conversations
+
+- **Basic Flow:** The voice client shall serve several conversations at the same time. Each conversation shall have its own state (Listening, Working or Speaking), command queue, outputs, current language, current agent, agent sessions, history and recordings. The voice client shall give a command and its outputs only to the conversation that received the command. It shall mirror nothing between conversations.
+
+#### REQ-163 — Open a conversation
+
+- **Trigger:** A front end opens a conversation for itself and a user.
+- **Basic Flow:** The voice client shall give the conversation of this front end and this user. The same front end and the same user shall always get the same conversation. The conversation shall stay when its connection ends. The voice client shall keep the current agent and the agent session IDs of the conversation in the state file.
+- **Alternative Flow:** Two front ends open a conversation for the same user → the voice client gives two conversations. Both run at the same time.
+
+#### REQ-164 — Options of a conversation
+
+- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection the speech side `service` or `app` (REQ-179).
+
+#### REQ-165 — The Discord conversation
+
+- **Basic Flow:** discord_bot shall open one conversation for DISCORD_USER at its start. It shall give this conversation the speech and the commands of each user in ALLOWED_USERS (the owner). The conversation has no history store. Its speech side is always `service`.
+
+#### REQ-166 — Front ends of the process
+
+- **Trigger:** The process starts.
+- **Basic Flow:** The process shall load the models one time (REQ-006). It shall start each front end that the configuration turns on: discord_bot with DISCORD_ENABLED (true), livekit_bot with LIVEKIT_ENABLED (false). Both front ends shall run at the same time.
+- **Exception Flow:** No front end is on → the start fails. The log tells the reason.
+
+#### REQ-167 — Global commands
+
+- **Basic Flow:** The voice client shall apply these commands to the process or to an agent, for all conversations: Restart bot, Start agent, Stop agent, Restart agent, Log levels, Edit configuration and Server configuration. The process has one log for all conversations.
+- **Alternative Flow:** The user of a conversation of livekit_bot is not an administrator → the command list has no global command. The conversation gets no log lines (REQ-186).
+
+### 6.2 Users and login
+
+#### REQ-168 — Users
+
+- **Basic Flow:** The voice client shall know its users from a user store. USER_STORE_PROVIDER (`file`) selects the provider of the user store. A user has a user ID, a password and an administrator flag. A user ID has 1 to 32 characters of `a-z`, `0-9`, `_` and `-`. The provider `file` reads the file USERS_FILE (`users.yaml`) of the configuration folder. The passwords are plain text in this file.
+- **Alternative Flow:** The file changed since the last read → the next login reads the new content.
+- **Exception Flow:** The file is missing or not valid → livekit_bot refuses each login and logs an ERROR. discord_bot does not use the user store.
+
+#### REQ-169 — Login
+
+- **Trigger:** The app sends a login with a user ID and a password to the login endpoint of livekit_bot.
+- **Basic Flow:**
+  1. livekit_bot shall check the user ID and the password with the user store.
+  2. livekit_bot shall join the room of the user (REQ-171), if it is not in the room.
+  3. livekit_bot shall answer with the address of the LiveKit server, the name of the room and a token.
+- The token allows only the room of the user, with the user ID as identity: publish audio, publish data and subscribe. A join with it is possible during TOKEN_TTL (60 s).
+- **Exception Flow:**
+  - The user ID is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
+  - The user ID is blocked (REQ-170) → the answer tells the block and the time until its end.
+  - livekit_bot has no connection to the LiveKit server, or it cannot join the room → the answer tells that the service is not available.
+
+#### REQ-170 — Limit of failed logins
+
+- **Trigger:** A login fails for a user ID.
+- **Basic Flow:** livekit_bot shall count the failed logins of each user ID, also of an unknown user ID. After LOGIN_ATTEMPTS_MAX (5) failed logins in LOGIN_WINDOW (60 s), it shall refuse each login of that user ID for LOGIN_BLOCK (30 min). This applies also to a login with the right password. livekit_bot shall log a WARNING with the user ID at the start of a block.
+- **Alternative Flow:** A login of the user ID succeeds → the count of its failed logins starts again at 0.
+
+### 6.3 Front end of the app
+
+#### REQ-171 — Room of each user
+
+- **Basic Flow:** Each user shall have one LiveKit room. The app joins it with the user ID as identity. livekit_bot shall stay in the room of each user that has a connection.
+- **Alternative Flow:** The app left the room, or a login gave no join → livekit_bot leaves the room ROOM_KEEP (60 s) later. It stays when a connection of the user comes back.
+
+#### REQ-172 — Replace an earlier connection
+
+- **Trigger:** The app of a user joins the room. An earlier connection of the same user is in the room.
+- **Basic Flow:** The earlier connection shall end. The LiveKit server ends it because the identity is the same. The new connection gets the conversation of the user. A command that runs shall continue. Each output after the change goes to the new connection.
+- **Alternative Flow:** An output of the earlier connection waits for a playback report (REQ-181) → the voice client ends the output and does not send it again.
+
+#### REQ-173 — Audio from the app
+
+- **Basic Flow:** livekit_bot shall give the audio track of the app to the segmenter of the user, as 16 kHz mono. The user ID is the speaker. livekit_bot shall end the utterances and play sound 2 as REQ-015 and REQ-030 say. Time without audio frames counts as time without speech.
+- **Alternative Flow:** The user speaks while the agent works → the voice client speaks the latest status (REQ-037).
+
+#### REQ-174 — Audio to the app
+
+- **Pre-condition:** The speech side of the connection is `service`.
+- **Basic Flow:** livekit_bot shall play the speech and the sounds of the conversation as one audio track in the room. It shall report the end of the playback of each output to the conversation, as discord_bot does.
+
+#### REQ-175 — Mute
+
+- **Trigger:** The app mutes or unmutes its audio track.
+- **Basic Flow:** While the track is muted, livekit_bot shall give no audio to the conversation. An open utterance ends as REQ-015 says. The connection and the conversation shall stay. The state of the conversation (REQ-176) shows the mute.
+
+#### REQ-176 — Content to the app
+
+- **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
+  - each conversation entry: a spoken command, a typed command, a reply and a notice;
+  - each change of the state: Listening, Working or Speaking, the mute, the current agent and its state, the current agent chat and the latest status;
+  - the output of each command of the conversation (REQ-178);
+  - the log lines (REQ-186).
+- **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
+
+#### REQ-177 — Typed command from the app
+
+- **Trigger:** The app sends a typed command.
+- **Basic Flow:** The voice client shall send the text to the agent session of the conversation with the mode `text` (REQ-045). It shall tell the app each result of the delivery: waits, accepted or failed. The typed command is a conversation entry (REQ-176).
+- **Alternative Flow:** The agent session is busy → the command waits in the queue, as REQ-045 says. The app gets the result "waits".
+
+#### REQ-178 — Commands of each front end
+
+- **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it.
+
+#### REQ-179 — Speech side
+
+- **Trigger:** The app connects.
+- **Basic Flow:** The app shall select the speech side of the connection: `service` or `app`. With `service`, the voice client makes the speech and livekit_bot plays it in the room (REQ-174). With `app`, the voice client makes no audio for the conversation and sends speech items (REQ-180).
+- **Alternative Flow:** The app gives no speech side → the speech side is `service`.
+
+#### REQ-180 — Speech items
+
+- **Pre-condition:** The speech side of the connection is `app`.
+- **Basic Flow:** The voice client shall send one speech item for each sentence of a spoken output: the text, its language, and each part in another language with its language (REQ-154). For a sound, it shall send a speech item with the number of the sound. It shall send the items of one output in order. It shall start the next output only after the report of the end of the earlier output, and after OUTPUT_GAP (1 s).
+- **Exception Flow:**
+  - No report of the end of an output comes in PLAYBACK_REPORT_TIMEOUT (300 s) → the voice client treats the output as ended and logs a WARNING.
+  - The connection ends → the voice client treats the output as ended.
+
+#### REQ-181 — Playback reports
+
+- **Pre-condition:** The speech side of the connection is `app`.
+- **Basic Flow:** The voice client shall accept the reports of the app for the playback of each speech item: its start and its end. The start of the first item of an output is the start of the playback. The end of the last item is the end of the playback. Then the states change as with the speech side `service` (REQ-029, REQ-033).
+
+#### REQ-182 — Sounds at the connect
+
+- **Pre-condition:** The speech side of the connection is `app`.
+- **Trigger:** The app connects.
+- **Basic Flow:** livekit_bot shall send the audio of sounds 1, 2 and 3 at the connect, one time. Later, a speech item names the sound to play (REQ-180).
+
+### 6.4 History
+
+#### REQ-183 — History store
+
+- **Pre-condition:** The history store of the conversation is on. livekit_bot turns it on. discord_bot does not.
+- **Basic Flow:** The voice client shall store each conversation entry of the conversation when it occurs, also without a connection: spoken and typed commands, replies and notices. An entry keeps the original text: the text that the agent gave, and for a spoken command also the text of the transcription before the guard.
+- **Exception Flow:** The store fails → the voice client writes a WARNING. The command continues.
+
+#### REQ-184 — History at the connect
+
+- **Trigger:** The app connects.
+- **Basic Flow:** livekit_bot shall send the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first. They come before each new entry. Each entry shall come one time.
+
+#### REQ-185 — Retention of the history
+
+- **Trigger:** The voice client starts, and then each HISTORY_CLEANUP_INTERVAL (24 h).
+- **Basic Flow:** The voice client shall delete the history entries that are older than HISTORY_RETENTION (30 days).
+
+#### REQ-186 — Log at the connect
+
+- **Pre-condition:** The user of the conversation is an administrator in the user store (REQ-167).
+- **Trigger:** The app connects.
+- **Basic Flow:** livekit_bot shall send the last LOG_REPLAY_LINES (200) lines of the log of the process, then each new log line. The levels of REQ-087 select the lines, as for the log channel. The output of the commands starts empty at each connect.
+
+### 6.5 Connection to the LiveKit server
+
+#### REQ-187 — Reconnect to the LiveKit server
+
+- **Trigger:** The connection of livekit_bot to the LiveKit server, or to a room, ends without a request.
+- **Basic Flow:** livekit_bot shall connect again every LIVEKIT_REJOIN (5 s), with no limit. It shall join again each room in which it was. It shall attach the audio streams again. The conversations and their agent sessions shall stay.
+- **Alternative Flow:** A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
 
 ---
 
 ## User interface
 
-The same views apply to the Discord realization and to a future app on a desktop or a phone.
+The same views apply to the Discord realization and to the Android app. The SRS of the project gustaw_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187).
 
 Principles:
 
@@ -491,43 +687,45 @@ Principles:
 ### UI-01 — Conversation
 
 - **Purpose:** Give commands to the agent and get the replies, by voice or by text.
-- **Shows:** The replies as text (REQ-050).
+- **Shows:** The replies as text (REQ-050). In the app: the conversation entries, the state and the history (REQ-176, REQ-184).
 - **Actions:**
   - Speak a command → sounds 2 and 3, status cues, spoken reply (REQ-025 to REQ-037).
-  - Type a command → reaction, spoken and written reply (REQ-045).
+  - Type a command → reaction, spoken and written reply (REQ-045). In the app: the result of the delivery (REQ-177).
+  - In the app: mute the microphone (REQ-175).
   - Speak while the agent works → the latest status (REQ-037).
-- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
-- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In an app: a conversation screen with a microphone button and a reply list.
+- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031, REQ-182), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
+- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174) or the speech of the app (REQ-180).
 
 ### UI-02 — Commands
 
 - **Purpose:** Control and maintain the system.
-- **Shows:** The output of the last command, then the numbered list of commands (REQ-055). No status header (REQ-055).
+- **Shows:** The output of the last command, then the numbered list of commands (REQ-055). No status header (REQ-055). Each front end gets the same list (REQ-178). A conversation of a user that is not an administrator has only the commands 1, 6, 10 and 11 (REQ-167).
 - **Actions:**
 
   | No. | Command | Requirements |
   | --- | --- | --- |
-  | 1 | Status: voice client (uptime, commit, voice connection, state, free memory, model files, log levels) and the current agent (name, container state, agent state, version, session ID, session state) | REQ-057 |
+  | 1 | Status: voice client (uptime, commit, voice connection, state, free memory, model files, log levels) and the current agent of the conversation (name, container state, agent state, version, agent session ID, state of the agent session, current agent chat) | REQ-057 |
   | 2 | Start agent: starts the current agent through the Agent Broker | REQ-153 |
   | 3 | Stop agent: stops the current agent through the Agent Broker | REQ-153 |
   | 4 | Restart agent: restarts the current agent through the Agent Broker | REQ-153 |
   | 5 | Restart bot | REQ-061 |
-  | 6 | Agent: lists the agents; send `[number] [name]` to select one; an unknown name gives an error line | REQ-141 |
+  | 6 | Agent: lists the agents; send `[number] [name]` to select the current agent of the conversation; an unknown name gives an error line | REQ-141 |
   | 7 | Log levels: send `[number] [level]`; one entry for all voice client components, one for all server components of the current agent | REQ-064 |
   | 8 | Edit configuration: send `[number] [value]`; a list is comma-separated; `0` goes back; each entry shows `(now)` or `(restart)` | REQ-065 |
   | 9 | Server configuration of the current agent: send `[number] [value]` | REQ-066 |
-  | 10 | New chat: makes a new chat the current chat of the session of the current agent; the earlier chat stays at the agent | REQ-160 |
+  | 10 | New chat: makes a new agent chat the current agent chat of the agent session of the current agent; the earlier agent chat stays at the agent | REQ-160 |
+  | 11 | Chats: lists the agent chats of the user at the current agent; send `[number]` to make one the current agent chat | REQ-188, REQ-189 |
 
 - **Feedback:** The answer of the command in text. For a changed value: "applies now", or "applies after Restart bot" or "applies at restart" for a value that needs a restart.
-- **Realization:** The Discord command channel. In an app: a maintenance screen with a list of actions and a form for each value.
+- **Realization:** The Discord command channel. In the app: the view Commands, with a button for each command and a form for each parameter.
 
 ### UI-03 — Log
 
 - **Purpose:** Follow what the system does, for troubleshooting.
-- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087).
+- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). In the app: the last lines at the connect, then each new line (REQ-186).
 - **Actions:** None. The levels change in UI-02.
 - **Feedback:** —
-- **Realization:** The Discord log channel. In an app: a log screen with a level filter.
+- **Realization:** The Discord log channel. In the app: the view Log.
 
 ### UI-04 — Command line
 
@@ -581,7 +779,23 @@ Principles:
 | LOG_FILE_SIZE | 5 | MB | — | Size of a log file before a new file starts |
 | LOG_FILE_COUNT | 5 | files | — | Old log files kept |
 | HEARTBEAT | 60 | s | client `watchdog.heartbeat_s` | Interval of the health line |
-| SESSION_RECORDING | true | — | client `debug.recording.enabled` | Recording of each voice session on or off |
-| SESSION_RETENTION | 30 | days | client `debug.recording.retention_days` | Age of a recorded session before it is deleted |
-| SESSION_STORAGE_MAX | 500 | MB | client `debug.recording.storage_max_mb` | Maximum size of all recorded sessions |
+| RECORDING_ENABLED | true | — | client `debug.recording.enabled` | Recording of each voice connection on or off |
+| RECORDING_RETENTION | 30 | days | client `debug.recording.retention_days` | Age of a recording before it is deleted |
+| RECORDING_STORAGE_MAX | 500 | MB | client `debug.recording.storage_max_mb` | Maximum size of all recordings |
+| DISCORD_ENABLED | true | — | process `frontends.discord` | discord_bot on or off |
+| LIVEKIT_ENABLED | false | — | process `frontends.livekit` | livekit_bot on or off |
+| CHAT_LIST_MAX | 20 | agent chats | client `agents.chat_list_max` | Maximum agent chats in the list of the command Chats |
+| USER_STORE_PROVIDER | `file` | — | livekit_bot `users.provider` | Provider of the user store |
+| USERS_FILE | `users.yaml` | — | livekit_bot `users.file` | The file of the provider `file`, in the configuration folder |
+| TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
+| LOGIN_ATTEMPTS_MAX | 5 | logins | livekit_bot `login.attempts_max` | Failed logins of one user ID in LOGIN_WINDOW that start a block |
+| LOGIN_WINDOW | 60 | s | — | Time in which the failed logins count |
+| LOGIN_BLOCK | 30 | min | livekit_bot `login.block_min` | Time in which livekit_bot refuses each login of a blocked user ID |
+| ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
+| PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
+| HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
+| HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
+| HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
+| LOG_REPLAY_LINES | 200 | lines | livekit_bot `livekit.log_replay_lines` | Log lines that the app gets at each connect |
+| LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
 | VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |

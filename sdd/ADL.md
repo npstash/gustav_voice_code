@@ -330,3 +330,30 @@
 - 20261214-11 Opus-5.5 c49634a32708 A front end gives its user to the voice client as a parameter at the creation of VoiceClient
 - 20261214-12 Opus-5.5 fc9dfe90ce5a The voice client reads the current chat with a read of the session at each connect of the session stream, and when the setting of the instructions of a stored session fails
 - 20261214-13 Opus-5.5 fc9dfe90ce5a New chat without an open session and without a stored session ID creates one session with its new chat and selects no second chat
+- 20261214-14 Nestor c718619be270 A second front end livekit_bot, package gustaw_voice_code_livekit_bot, connects an Android app over WebRTC through a self-hosted LiveKit server; discord_bot and livekit_bot run at the same time
+- 20261214-15 Nestor c718619be270 One process serves both front ends and loads the models one time; the start of the process moves out of discord_bot into a neutral place; the configuration turns each front end on or off
+- 20261214-16 Nestor c718619be270 The voice client serves several conversations at the same time; a conversation belongs to one front end and one user, stays when its connection ends, and keeps its commands and their outputs; nothing is mirrored between conversations
+- 20261214-17 Nestor c718619be270 A new connection of the same user through livekit_bot replaces the earlier connection
+- 20261214-18 Nestor c718619be270 No part of the voice_client API exists for one front end only; a need of one front end is a generic option of a conversation: the history store and the speech side
+- 20261214-19 Nestor c718619be270 discord_bot opens one conversation with a fixed key and gives it the commands of each allowed Discord user
+- 20261214-20 Nestor c718619be270 The API of voice_client splits into a shared part (models, speech engine, configuration, logs, broker connection, downloads) and a part for each conversation (pipeline, agent selection, agent session IDs, output channels, history, recordings)
+- 20261214-21 Nestor c718619be270 The state file has one entry for each conversation; its present content becomes the entry of the Discord conversation
+- 20261214-22 Nestor c718619be270 The process log, the configuration commands and the agent control stay global
+- 20261214-23 Nestor c718619be270 The current agent is a setting of each conversation and AGENT is one default for all; each conversation has one agent session for each agent that it used; two conversations never share an agent session; workspace and model belong to the agent chat
+- 20261214-24 Nestor c718619be270 A stored agent session whose user differs from the user of the conversation is deleted at the agent, its agent chat stays, and a new agent session of the right user replaces it
+- 20261214-25 Nestor c718619be270 The list and the switch of agent chats are commands of the voice_client API for each front end
+- 20261214-26 Nestor c718619be270 All content between livekit_bot and the app goes through the LiveKit room with schemas that do not depend on LiveKit; one HTTPS call before the join gives the token
+- 20261214-27 Nestor c718619be270 Content uses text streams and RPC of LiveKit, not data packets
+- 20261214-28 Nestor c718619be270 Each conversation can keep a history on the service side with spoken and typed commands, replies, notices and original texts; the app loads the last entries at each connect; the Discord conversation keeps no history
+- 20261214-29 Nestor c718619be270 The history store is one SQLite file in the state folder
+- 20261214-30 Nestor c718619be270 The app selects the speech side at the connect: on the service with audio through the room, or on the app with a speech item for each sentence and playback reports of the app; with the speech side app, the sounds go as audio one time at the connect
+- 20261214-31 Nestor c718619be270 A recording is the audio and the transcript of one period with a voice connection of a conversation; the folder sessions becomes recordings, and the cleanup deletes the old folders by age
+- 20261214-32 Nestor c718619be270 The users of voice code come from a user store behind a provider interface; the default provider reads users.yaml of the configuration folder with plain-text passwords, an accepted exception to the rule that secrets come only from the vault
+- 20261214-33 Nestor c718619be270 The app proves its user with a user ID and a password at an HTTPS endpoint of livekit_bot
+- 20261214-34 Nestor c718619be270 After LOGIN_ATTEMPTS_MAX failed logins in one minute for a user, the login endpoint refuses that user for LOGIN_BLOCK
+- 20261214-35 Nestor c718619be270 Each user has one LiveKit room; the app joins with its user ID as identity; livekit_bot stays in the room of each user with a connection; a token allows only that room, audio, data and subscribe, for TOKEN_TTL
+- 20261214-36 Nestor c718619be270 voice code reads the API key and the API secret of the LiveKit server from its vault through the credential daemon
+- 20261214-37 Nestor c718619be270 livekit_bot has its own reconnect loop to the LiveKit server and attaches the streams again after each reconnect
+- 20261214-38 Nestor c718619be270 The media path of the rooms is UDP only; the TCP media port is not published
+- 20261214-39 Nestor c718619be270 Caddy gives two new public host names: one for the signalling of the LiveKit server and one for the login endpoint of livekit_bot
+- 20261214-40 Nestor c718619be270 The boundary between users is voice code; the Agent Broker trusts its clients for the user, and nothing separates the users at the agents until gustaw_agent_broker issue 16
