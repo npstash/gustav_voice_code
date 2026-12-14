@@ -200,7 +200,7 @@ Session recording (REQ-155 to REQ-158):
 - A session is the folder `sessions/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound.
-- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `agent_session` (the session ID of the current agent) and `agent_chat` (the ID of the current chat of that session).
+- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `agent_session` (the session ID of the current agent) and `agent_chat` (the ID of the current chat of that session; `null` while the chat is not known).
 - SESSION_RECORDING (true), SESSION_RETENTION (30 days) and SESSION_STORAGE_MAX (500 MB) are read at each use: a change applies at once.
 - The cleanup runs at the start and then each SESSION_CLEANUP_INTERVAL (24 h). It deletes whole sessions, oldest first, and never the current session. A failure of the recording or of the cleanup is a WARNING; the command continues.
 
@@ -287,6 +287,7 @@ Use of the Agent Broker:
   - the answer to a new session, and the answer to a new chat;
   - the answer to the instructions of a stored session; if the setting fails and the session is not gone, `GET /agents/{agent}/sessions/{id}`;
   - `GET /agents/{agent}/sessions/{id}` at each connect of the session stream: a connect gives no event `chat`;
+    a newer chat from another source wins over this answer;
   - the event `chat`.
 - The workspace of a new chat is WORKSPACE (`voice_code_workspace`), one value for each agent. Its folder is below the folder of DISCORD_USER at the agent (API of the Agent Broker, section 6.1.1). For the default value only, the voice client sends `force`.
 - The model of a new chat is AGENT_MODEL (`default`), one value for each agent. With `default`, the voice client reads DEFAULT_MODEL of the agent from `GET /agents/{agent}/models` and sends it. The voice client stores no model.

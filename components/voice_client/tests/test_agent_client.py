@@ -7,14 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import ChatEvent, LogEvent, ReplyEvent, SessionState
+from gustaw_agent_broker_client import ChatEvent, HttpBrokerClient, LogEvent, ReplyEvent, Session, SessionState
 from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustaw_voice_code_voice_client import cli, logs, settings
 from gustaw_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
-                                                        DeliveryFailed, Event, event_body, event_name)
+                                                        DeliveryFailed, Event, StateFile, event_body,
+                                                        event_name)
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 
 WAIT_S = 5.0
@@ -319,6 +320,59 @@ def test_chat_is_read_again_at_each_connect_of_the_session_stream(tmp_path: Path
         setup.broker.close_streams(session_id)
         await until(lambda: client.chat_id == new)
         assert client.session_id == session_id and not any(isinstance(e, ChatEvent) for e in setup.events)
+
+    run(tmp_path, scenario)
+
+
+class HeldBroker(HttpBrokerClient):
+    """The broker client; while ``hold`` is set and not done, each answer of a session read waits for it."""
+
+    hold: asyncio.Event | None = None
+
+    async def get_session(self, agent: str, session_id: str) -> Session:
+        info = await super().get_session(agent=agent, session_id=session_id)
+        if self.hold is not None:
+            await self.hold.wait()
+        return info
+
+
+def test_an_older_read_of_the_session_does_not_overwrite_a_newer_chat(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code", cert_file=setup.broker.tls.cert,
+                            reconnect_interval=0.2)
+        client = AgentClient(broker, StateFile(setup.state_path), "claude", lambda: setup.agent_settings, user=USER)
+        setup.client = client
+        await client.start()
+        await client.wait_state(lambda s: s is not None, WAIT_S)
+        session_id = client.session_id
+        assert session_id is not None
+        path = f"/agents/claude/sessions/{session_id}"
+        await until(lambda: any(r.method == "GET" and r.path == path for r in setup.broker.requests))
+        broker.hold = asyncio.Event()
+        setup.broker.close_streams(session_id)              # the reconnect reads the session; the answer waits
+        await until(lambda: sum(r.method == "GET" and r.path == path for r in setup.broker.requests) == 2)
+        new = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.change_chat(session_id=session_id, chat_id=new)   # a newer chat comes as an event
+        await until(lambda: client.chat_id == new)
+        broker.hold.set()                                   # the older answer comes now
+        await asyncio.sleep(0.2)
+        assert client.chat_id == new
+
+    run(tmp_path, scenario)
+
+
+def test_a_change_to_an_agent_with_a_stream_that_is_down_is_not_connected(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        assert client.connected
+        setup.broker.stream_status = 503                    # each new session stream fails
+        await client.select_agent("opencode")
+        assert client.agent == "opencode" and not client.connected
+        session_id = client.session_id
+        setup.broker.stream_status = None
+        await until(lambda: client.connected)
+        assert any(r.method == "GET" and r.path == f"/agents/opencode/sessions/{session_id}"
+                   for r in setup.broker.requests)          # the read at the connect
 
     run(tmp_path, scenario)
 

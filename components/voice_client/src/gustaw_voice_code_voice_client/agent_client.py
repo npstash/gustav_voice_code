@@ -212,6 +212,7 @@ class AgentClient:
         self.agent = default_agent
         self.session: SessionClient | None = None
         self.chat: Chat | None = None           # the current chat of the session; None while it is not known
+        self._chat_changes = 0                  # counts each change of self.chat
         self.state: SessionState | None = None
         self.connected = False
         self._state_changed = asyncio.Condition()
@@ -234,6 +235,10 @@ class AgentClient:
     def session_id(self) -> str | None:
         """The ID of the session of the current agent, or None."""
         return self.session.session_id if self.session is not None else None
+
+    def _set_chat(self, chat: Chat | None) -> None:
+        self.chat = chat
+        self._chat_changes += 1
 
     @property
     def chat_id(self) -> str | None:
@@ -315,11 +320,12 @@ class AgentClient:
             if stored is None:
                 session, chat = await self._new_session(agent=agent)
             self.session = session
-            self.chat = chat
+            self._set_chat(chat=chat)
             await self._set_state(None)
             self._session_task = asyncio.get_running_loop().create_task(self._session_events(session))
-            if session.connection_state == ConnectionState.CONNECTED:
-                self._connection_changed(state=ConnectionState.CONNECTED)   # it connected before it was current
+            if session.connection_state != ConnectionState.CLOSED:
+                # The state of the new session: it can connect before it is current, or be down.
+                self._connection_changed(state=session.connection_state)
             return stored is None
 
     async def _send_instructions(self, session: SessionClient) -> Session | None:
@@ -348,9 +354,12 @@ class AgentClient:
 
     async def _refresh_chat(self, session: SessionClient) -> None:
         """Read the current chat after a connect of the session stream: a connect gives no ``chat`` event."""
+        changes = self._chat_changes
         info = await self._read_session(session=session)
-        if info is not None and session is self.session and info.chat.id != self.chat_id:
-            self.chat = info.chat
+        # A newer chat from a select answer, an event or an open wins over this answer.
+        if info is not None and session is self.session and changes == self._chat_changes \
+                and info.chat.id != self.chat_id:
+            self._set_chat(chat=info.chat)
             log.info("Current chat %s of the session %s: workspace %s, model %s", info.chat.id, session.session_id,
                      info.chat.workspace, info.chat.model)
 
@@ -385,7 +394,7 @@ class AgentClient:
         except BrokerError as exc:
             raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
         if session is self.session:
-            self.chat = info.chat
+            self._set_chat(chat=info.chat)
         return info.chat
 
     async def ensure_session(self) -> SessionClient:
@@ -403,7 +412,7 @@ class AgentClient:
         self.state_file.sessions.pop(session.agent, None)
         self.state_file.save()
         self.session = None
-        self.chat = None
+        self._set_chat(chat=None)
         await self._set_state(None)
         try:
             await self._open_session(force_new=True)
@@ -444,7 +453,7 @@ class AgentClient:
                 if session is self.session and isinstance(event, StateEvent):
                     await self._set_state(event.state)
                 if session is self.session and isinstance(event, ChatEvent):
-                    self.chat = event.chat
+                    self._set_chat(chat=event.chat)
                 self._log_event(event)
                 await _call(self.on_event, event)
                 done = self._old_done.get(id(session))
@@ -511,7 +520,8 @@ class AgentClient:
         self.agent = name
         self.state_file.agent = name
         self.state_file.save()
-        self.session, self._session_task, self.chat = None, None, None
+        self.session, self._session_task = None, None
+        self._set_chat(chat=None)
         log.info("The current agent is %s", name)
         if old is not None:
             asyncio.get_running_loop().create_task(self._close_old(old, old_task, old_state))
