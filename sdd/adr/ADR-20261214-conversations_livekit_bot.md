@@ -1,9 +1,9 @@
 # ADR-20261214-conversations_livekit_bot: Conversations, users and a LiveKit front end for an Android app
 
-- ADL entry: n/a
+- ADL entry: `20261214-16` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: c718619be270
-- Status: Proposed
+- Status: Accepted
 
 ## Context
 
@@ -34,7 +34,7 @@ Voice code gets conversations, users and the front end livekit_bot.
 
 ## Consequences
 
-- The API of voice_client splits into a shared part and a conversation part. The shared part holds the models, the speech engine, the configuration, the logs, the broker connection and the downloads. The conversation part holds the pipeline, the agent selection, the agent session IDs, the output channels, the history and the recordings.
+- The API of voice_client splits into a shared part and a conversation part. The shared part holds the models, the speech engine, the configuration, the logs, the broker connection and the downloads. The conversation part holds the pipeline, the agent selection and the agent session IDs. It also holds the output channels, the history and the recordings.
 - The state file gets one entry for each conversation. Its present content becomes the entry of the Discord conversation.
 - The process log, the configuration menus and the agent control stay global. A command of one conversation can act on all conversations, e.g. Restart bot.
 - One process serves two front ends. A failure of the process stops both.

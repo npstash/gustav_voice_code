@@ -1567,7 +1567,7 @@ The full reasons are in the ADRs and the [ADL](ADL.md).
 - [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md): Move Voice Code to nuc15, Ubuntu and Docker, with new speech models.
 - [ADR-20261115-service_split](adr/ADR-20261115-service_split.md): Use an agent broker and an audio service; move the Claude server to its own project.
 - [ADR-20261214-session_chat_user](adr/ADR-20261214-session_chat_user.md): The voice client names a user; a session has a current chat; New chat keeps the session.
-- [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md) (Proposed): Conversations, users and a LiveKit front end for an Android app.
+- [ADR-20261214-conversations_livekit_bot](adr/ADR-20261214-conversations_livekit_bot.md): Conversations, users and a LiveKit front end for an Android app.
 
 ## 11. Open issues
 

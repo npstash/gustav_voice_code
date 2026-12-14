@@ -65,4 +65,4 @@ Add them progressively. Each entry links to its issue.
 | :-: | :-: | :-: | :-: |
 | 1 | As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive. | REQ-001 to REQ-053, REQ-138 to REQ-145 | [#16](https://github.com/npstash/gustaw_voice_code/issues/16) |
 | 2 | As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine. | REQ-054 to REQ-105, REQ-152 | — |
-| 3 | As a user, I talk with a coding agent through an own Android app, so that I have my own conversation and history. | REQ-162 to REQ-189 | — |
+| 3 | As a user, I talk with a coding agent through my own Android app, with my own conversation and history. | REQ-162 to REQ-189 | — |

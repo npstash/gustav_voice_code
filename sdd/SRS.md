@@ -132,7 +132,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-027 — Command delivery
 
-- **Basic Flow:** The voice client shall send a command only in the states `idle` and `stopped` of the agent session of the current agent. In `stopped`, the Agent Broker tries the session again with the command. It shall try again until the current agent accepts the command, for a maximum of DELIVERY_TIMEOUT (30 s). A retry sends the same command with the same ID. The reason of a wait is "unreachable", "busy" or "stopped", from the last state that the voice client knows.
+- **Basic Flow:** The voice client shall send a command only in the states `idle` and `stopped` of the agent session. In `stopped`, the Agent Broker tries the session again with the command. It shall try again until the current agent accepts the command, for a maximum of DELIVERY_TIMEOUT (30 s). A retry sends the same command with the same ID. The reason of a wait is "unreachable", "busy" or "stopped", from the last state that the voice client knows.
 - **Alternative Flow:**
   - The command waits for DELIVERY_NOTICE_INTERVAL (5 s) → the voice client speaks the reason and "please wait, retrying". It does this again after each DELIVERY_NOTICE_INTERVAL (5 s).
   - The Agent Broker answers `503` `agent_unavailable` → the reason is "unreachable". The voice client waits and tries again.
