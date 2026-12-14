@@ -204,7 +204,7 @@ class CommandChannel:
             except AgentBusyError:
                 return [f"The agent {self.server.agent} works on a command: no new chat. "
                         "Send 10 again when it is done."]
-            return [f"New chat of the agent {self.server.agent}: {chat.id}, workspace {chat.workspace}"]
+            return [f"New chat of the agent {chat.agent}: {chat.id}, workspace {chat.workspace}"]
         return [f"There is no command {number}."]
 
     async def _status(self) -> list[str]:

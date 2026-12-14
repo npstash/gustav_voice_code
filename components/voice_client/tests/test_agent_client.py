@@ -87,11 +87,25 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
 
 
 async def started(setup: Setup) -> AgentClient:
-    """Start the client and wait for the first state of its session."""
+    """Start the client and wait for the first state of its session and for the read of the session at the connect."""
     client = setup.make_client()
     await client.start()
     await client.wait_state(lambda s: s is not None, WAIT_S)
+    await until(lambda: any(r.method == "GET" and r.path == f"/agents/{client.agent}/sessions/{client.session_id}"
+                            for r in setup.broker.requests))
     return client
+
+
+class Collector(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+    def lines(self, level: int) -> list[str]:
+        return [r.getMessage() for r in self.records if r.levelno == level]
 
 
 def test_first_start_creates_a_session_with_the_default_model(tmp_path: Path) -> None:
@@ -151,6 +165,71 @@ def test_new_chat_while_a_command_runs_changes_nothing(tmp_path: Path) -> None:
     run(tmp_path, scenario)
 
 
+def test_new_chat_without_a_session_creates_one_session_with_one_chat(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        setup.broker.fail_next = (503, "agent_unavailable")     # no session at the start
+        client = setup.make_client()
+        await client.start()
+        assert client.session is None and setup.creates() == []
+        chat = await client.new_chat()
+        assert client.session_id is not None and client.chat_id == chat.id
+        assert len(setup.creates()) == 1 and setup.selects() == [] and list(setup.broker.chats) == [chat.id]
+
+    run(tmp_path, scenario)
+
+
+def test_new_chat_with_another_409_is_no_busy_answer(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        chat_id = client.chat_id
+        setup.broker.raw_next = (409, b"{}")                    # a 409 without the error busy
+        with pytest.raises(AgentClientError, match="no new chat") as failed:
+            await client.new_chat()
+        assert not isinstance(failed.value, AgentBusyError) and client.chat_id == chat_id
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
+async def replace_while_a_request_waits(setup: Setup, client: AgentClient) -> str:
+    """Hold the next request in the fake; meanwhile the session goes, and the stream reader makes a new session."""
+    old = client.session_id
+    assert old is not None
+    setup.broker.delay = 0.6
+    await asyncio.sleep(0.15)                                  # the request waits in the fake
+    setup.broker.delay = 0
+    del setup.broker.sessions[old]
+    setup.broker.close_streams(old)
+    await until(lambda: client.session_id not in (None, old) and client.chat_id is not None)
+    return old
+
+
+def test_new_chat_404_after_the_stream_reader_made_a_new_session(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        task = asyncio.create_task(client.new_chat())
+        old = await replace_while_a_request_waits(setup=setup, client=client)
+        replaced = client.session_id
+        chat = await asyncio.wait_for(task, WAIT_S)
+        assert client.session_id == replaced != old and chat.id == client.chat_id
+        assert len(setup.creates()) == 2                       # no third session
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
+def test_404_for_a_command_after_the_stream_reader_made_a_new_session(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        task = asyncio.create_task(client.send_command("x", "voice", timeout_s=WAIT_S))
+        old = await replace_while_a_request_waits(setup=setup, client=client)
+        replaced = client.session_id
+        with pytest.raises(DeliveryFailed) as failed:
+            await asyncio.wait_for(task, WAIT_S)
+        assert failed.value.reason == "session_gone"
+        assert client.session_id == replaced != old and len(setup.creates()) == 2
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
 def test_new_chat_of_a_gone_session_starts_a_new_session(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         client = await started(setup)
@@ -206,6 +285,60 @@ def test_stored_session_is_used(tmp_path: Path) -> None:
         client = await started(setup)
         assert client.session is not None and client.session.session_id == session_id
         assert setup.creates() == [] and client.chat_id == setup.broker.sessions[session_id]["chat"]
+        assert client.connected
+
+    run(tmp_path, scenario)
+
+
+@pytest.mark.parametrize("failure", ["busy", "unavailable"])
+def test_chat_of_a_stored_session_is_known_when_the_instructions_fail(tmp_path: Path, failure: str) -> None:
+    async def scenario(setup: Setup) -> None:
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user=USER,
+                                              workspace="voice_code_workspace",
+                                              state="working" if failure == "busy" else "idle")
+        setup.state_path.parent.mkdir(parents=True)
+        setup.state_path.write_text(json.dumps({"agent": "claude", "sessions": {"claude": session_id}}),
+                                    encoding="utf-8")
+        if failure == "unavailable":
+            setup.broker.fail_next = (503, "agent_unavailable")     # the setting of the instructions fails
+        client = await started(setup)
+        assert client.session_id == session_id and setup.creates() == []
+        assert client.chat_id == setup.broker.sessions[session_id]["chat"]
+
+    run(tmp_path, scenario)
+
+
+def test_chat_is_read_again_at_each_connect_of_the_session_stream(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        session_id = client.session_id
+        assert session_id is not None
+        # The current chat changes while the stream is down: the new stream gives no chat event.
+        new = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.sessions[session_id]["chat"] = new
+        setup.broker.close_streams(session_id)
+        await until(lambda: client.chat_id == new)
+        assert client.session_id == session_id and not any(isinstance(e, ChatEvent) for e in setup.events)
+
+    run(tmp_path, scenario)
+
+
+def test_stored_session_of_another_user_gives_a_warning(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user="someone-else",
+                                              workspace="voice_code_workspace")
+        setup.state_path.parent.mkdir(parents=True)
+        setup.state_path.write_text(json.dumps({"agent": "claude", "sessions": {"claude": session_id}}),
+                                    encoding="utf-8")
+        handler = Collector()
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        try:
+            client = await started(setup)
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+        warnings = [line for line in handler.lines(logging.WARNING) if session_id in line]
+        assert warnings and "someone-else" in warnings[0] and USER in warnings[0]
+        assert client.session_id == session_id and setup.creates() == []
 
     run(tmp_path, scenario)
 

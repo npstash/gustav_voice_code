@@ -328,3 +328,5 @@
 - 20261214-09 Opus-5.5 c49634a32708 The command-line mode uses the configuration and DISCORD_USER of discord_bot; its entry point gives them
 - 20261214-10 Opus-5.5 c49634a32708 New chat for a gone session creates a new session with a new chat
 - 20261214-11 Opus-5.5 c49634a32708 A front end gives its user to the voice client as a parameter at the creation of VoiceClient
+- 20261214-12 Opus-5.5 fc9dfe90ce5a The voice client reads the current chat with a read of the session at each connect of the session stream, and when the setting of the instructions of a stored session fails
+- 20261214-13 Opus-5.5 fc9dfe90ce5a New chat without an open session and without a stored session ID creates one session with its new chat and selects no second chat

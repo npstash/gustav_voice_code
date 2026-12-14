@@ -41,7 +41,7 @@ def user(conf: cfg.ConfigFile) -> str:
 
 def check(conf: cfg.ConfigFile) -> None:
     """The checks of a configuration for the start: the models and DISCORD_USER. Raise ConfigError."""
-    voice_settings.check_models(conf)
+    voice_settings.check_models(conf=conf)
     user(conf=conf)
 
 
@@ -86,9 +86,9 @@ def load(path: Path = voice_settings.CONFIG_FILE, local_path: Path | None = voic
     return voice_settings.load(path, local_path, extra_paths=[bot_path], extra_validators=VALIDATORS)
 
 
-def load_for_start() -> cfg.ConfigFile:
+def load_for_start(local_path: Path | None = voice_settings.LOCAL_CONFIG) -> cfg.ConfigFile:
     """Load the configuration of this machine for the start. An empty or invalid DISCORD_USER raises ConfigError."""
-    conf = load()
+    conf = load(local_path=local_path)
     user(conf=conf)
     return conf
 

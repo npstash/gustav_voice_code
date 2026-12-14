@@ -11,6 +11,7 @@ import json
 import logging
 import sys
 from collections.abc import AsyncIterator, Callable
+from typing import Protocol
 
 from gustaw_voice_code_voice_client import config as cfg
 from gustaw_voice_code_voice_client import logs
@@ -23,6 +24,12 @@ from .agent_client import (AgentClient, AgentClientError, Event, NoticeEvent, Re
 
 CONNECT_TIMEOUT_S = 15.0
 END_KINDS = ("command_failed", "command_dropped", "lifecycle")
+
+
+class UserOf(Protocol):
+    """Gives the user of the front end at the Agent Broker from the configuration. Raises ConfigError."""
+
+    def __call__(self, conf: cfg.ConfigFile) -> str: ...
 
 
 def format_event(event: str, body: JsonValue) -> str:
@@ -104,14 +111,14 @@ async def run(
         await agent_client.close()
 
 
-def main(load: Callable[[], cfg.ConfigFile], user: Callable[[cfg.ConfigFile], str]) -> int:
+def main(load: Callable[[], cfg.ConfigFile], user: UserOf) -> int:
     """Run the command-line mode. The front end that starts it gives its configuration and its user."""
     logs.setup({}, None, settings.COMPONENTS)
     logs.add_handler(logging.NullHandler())
     try:
         conf = load()
         settings.ca_file(conf.get_str("server.ca_file"))
-        user_id = user(conf)
+        user_id = user(conf=conf)
         creds = from_config(conf)
         store = open_store(creds)
     except (cfg.ConfigError, CredentialStoreError) as exc:

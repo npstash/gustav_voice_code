@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
-                                        CommandMode,
+                                        CommandMode, ErrorCode,
                                         BrokerEvent, BrokerTlsError, BrokerUnreachableError, BusyError,
                                         ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
                                         HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
@@ -276,7 +276,7 @@ class AgentClient:
         settings = self.settings()
         chat = await self._new_chat(agent=agent)
         listener, owner = self._listener()
-        session = await self.broker.create_session(agent, self.user, chat,
+        session = await self.broker.create_session(agent=agent, user=self.user, chat=chat,
                                                    instructions=settings.instructions or None,
                                                    on_connection=listener)
         owner.append(session)
@@ -289,40 +289,70 @@ class AgentClient:
                  agent, self.user, current.id, current.workspace, current.model)
         return session, current
 
-    async def _open_session(self, force_new: bool = False) -> None:
-        """Open the session client of the current agent: the stored session, or a new one."""
+    async def _open_session(self, force_new: bool = False) -> bool:
+        """Open the session client of the current agent: the stored session, or a new one.
+
+        Return True if a new session was created.
+        """
         async with self._session_lock:
             agent = self.agent
             stored = None if force_new else self.state_file.sessions.get(agent)
             session: SessionClient
+            chat: Chat | None = None
             if stored is not None:
                 listener, owner = self._listener()
                 session = self.broker.session(agent, stored, on_connection=listener)
                 owner.append(session)
                 log.info("Session %s of the agent %s", stored, agent)
-                info = await self._send_instructions(session)
+                info = await self._send_instructions(session=session)
+                if info is not None and info.user != self.user:
+                    log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s",
+                                stored, agent, info.user, self.user)
                 chat = info.chat if info is not None else None
                 if chat is not None:
                     log.info("Current chat %s of the session %s: workspace %s, model %s", chat.id, stored,
                              chat.workspace, chat.model)
-            else:
+            if stored is None:
                 session, chat = await self._new_session(agent=agent)
             self.session = session
             self.chat = chat
             await self._set_state(None)
             self._session_task = asyncio.get_running_loop().create_task(self._session_events(session))
+            if session.connection_state == ConnectionState.CONNECTED:
+                self._connection_changed(state=ConnectionState.CONNECTED)   # it connected before it was current
+            return stored is None
 
     async def _send_instructions(self, session: SessionClient) -> Session | None:
         """Give the instructions to a stored session. The agent applies them only when they differ.
 
-        Give the session with its current chat, or None if the setting failed.
+        Give the session with its current chat. If the setting fails, read the session. Give None if the
+        session is gone or not readable: the stream reader handles a gone session.
         """
         try:
             return await session.set_settings(instructions=self.settings().instructions)
+        except NotFoundError as exc:
+            log.warning("The session %s of the agent %s is not found: %s", session.session_id, session.agent, exc)
+            return None
         except BrokerError as exc:
             log.warning("The instructions of the session %s of the agent %s are not set: %s", session.session_id,
                         session.agent, exc)
+        return await self._read_session(session=session)
+
+    async def _read_session(self, session: SessionClient) -> Session | None:
+        """Read a session with its current chat. Give None if the read fails."""
+        try:
+            return await self.broker.get_session(agent=session.agent, session_id=session.session_id)
+        except BrokerError as exc:
+            log.warning("The session %s of the agent %s is not readable: %s", session.session_id, session.agent, exc)
             return None
+
+    async def _refresh_chat(self, session: SessionClient) -> None:
+        """Read the current chat after a connect of the session stream: a connect gives no ``chat`` event."""
+        info = await self._read_session(session=session)
+        if info is not None and session is self.session and info.chat.id != self.chat_id:
+            self.chat = info.chat
+            log.info("Current chat %s of the session %s: workspace %s, model %s", info.chat.id, session.session_id,
+                     info.chat.workspace, info.chat.model)
 
     async def new_chat(self) -> Chat:
         """Make a new chat the current chat of the session of the current agent. Give the new chat.
@@ -331,17 +361,25 @@ class AgentClient:
         stays at the agent. Raise AgentBusyError while a command runs: nothing changes. If the session is gone,
         a new session with a new chat starts.
         """
+        session: SessionClient | None = None
         try:
+            # A session that is created here has a new chat already.
+            if self.session is None and await self._open_session() and self.chat is not None:
+                return self.chat
             session = await self.ensure_session()
-            info = await session.select_chat(await self._new_chat(agent=session.agent))
+            info = await session.select_chat(chat=await self._new_chat(agent=session.agent))
         except BusyError as exc:
-            raise AgentBusyError(f"the agent {self.agent} works on a command: {exc}") from exc
+            if exc.error is ErrorCode.BUSY:
+                raise AgentBusyError(f"the agent {self.agent} works on a command: {exc}") from exc
+            raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
         except WorkspaceNotFoundError as exc:
             raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
         except NotFoundError:
-            if self.session is not None:
-                await self._session_gone(self.session)
-            if self.chat is None:
+            if session is not None:
+                await self._session_gone(session=session)
+            async with self._session_lock:     # wait for a new session that the stream reader makes
+                pass
+            if self.session is None or self.chat is None:
                 raise AgentClientError(f"no new session of the agent {self.agent}") from None
             return self.chat
         except BrokerError as exc:
@@ -392,6 +430,8 @@ class AgentClient:
         log.info("Session stream %s", "connected" if connected else state.value)
         loop = asyncio.get_running_loop()
         loop.create_task(_call(self.on_connection, connected))
+        if connected and self.session is not None:
+            loop.create_task(self._refresh_chat(session=self.session))
         if not connected:
             loop.create_task(self._set_state(None))
 
@@ -558,6 +598,7 @@ class AgentClient:
 
     async def _post(self, command_id: str, text: str, mode: str, progress: dict[str, str]) -> str:
         """Send the command one time. Return "sent", "busy" or "unreachable"."""
+        session: SessionClient | None = None
         try:
             session = await self.ensure_session()
             await session.send_command(command_id, text, CommandMode(mode))
@@ -569,8 +610,8 @@ class AgentClient:
             progress.update(reason="unreachable", detail=str(exc))
             return "unreachable"
         except NotFoundError as exc:
-            if self.session is not None:
-                await self._session_gone(self.session)
+            if session is not None:
+                await self._session_gone(session=session)
             raise DeliveryFailed("session_gone", str(exc)) from None
         except BrokerError as exc:
             raise DeliveryFailed("refused", str(exc)) from None

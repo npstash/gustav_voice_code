@@ -114,7 +114,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The tests run against a fake SDK client, a fake server and fake secrets.
 - **Response measure:** Tests that need Discord, audio or secrets in CI = 0
 - **Related ADR:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
-- **Verification (test):** CI workflow `tests.yml`; `test_scripted_conversation`, `test_cli_loads_no_discord_and_no_audio_library`
+- **Verification (test):** CI workflow `tests.yml`; `test_scripted_conversation`, `test_cli_loads_no_discord_and_no_audio_library`, `test_cli_path_of_the_bot_loads_no_discord_and_no_audio_library`
 
 ## QAS-014 — Silence detection
 
