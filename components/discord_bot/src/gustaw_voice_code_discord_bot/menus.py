@@ -9,10 +9,10 @@ import json
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from gustaw_agent_broker_client import AgentInfo, AgentResult, ConfigSetResult, ConfigValue, SessionState
+from gustaw_agent_broker_client import AgentInfo, AgentResult, Chat, ConfigSetResult, ConfigValue, SessionState
 from gustaw_voice_code_voice_client import config as cfg
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.agent_client import AgentClientError
+from gustaw_voice_code_voice_client.agent_client import AgentBusyError, AgentClientError
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
 
 MAIN = [
@@ -25,7 +25,7 @@ MAIN = [
     "Log levels",
     "Edit configuration",
     "Server configuration",
-    "New session",
+    "New chat",
 ]
 
 
@@ -50,7 +50,7 @@ class AgentApi(Protocol):
 
     async def select_agent(self, name: str) -> None: ...
 
-    async def new_session(self) -> str: ...
+    async def new_chat(self) -> Chat: ...
 
     async def config(self) -> list[ConfigValue]: ...
 
@@ -199,8 +199,12 @@ class CommandChannel:
             self.menu = "server"
             return []
         if number == 10:
-            session_id = await self.server.new_session()
-            return [f"New session of the agent {self.server.agent}: {session_id}"]
+            try:
+                chat = await self.server.new_chat()
+            except AgentBusyError:
+                return [f"The agent {self.server.agent} works on a command: no new chat. "
+                        "Send 10 again when it is done."]
+            return [f"New chat of the agent {chat.agent}: {chat.id}, workspace {chat.workspace}"]
         return [f"There is no command {number}."]
 
     async def _status(self) -> list[str]:

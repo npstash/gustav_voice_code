@@ -16,6 +16,8 @@ COMPONENT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = COMPONENT / "config" / "config.yaml"
 # The configuration key of the secret reference of the bot token.
 BOT_TOKEN_KEY = "discord.bot_token"
+# The configuration key of DISCORD_USER: the user of the Discord front end at the Agent Broker.
+USER_KEY = "discord.user"
 
 # A change of these keys from the configuration menu applies at once.
 LIVE_PREFIXES = (
@@ -30,6 +32,17 @@ LIVE_PREFIXES = (
 def bot_token(conf: cfg.ConfigFile) -> SecretRef:
     """The secret reference of the bot token."""
     return secret_ref(conf.get(BOT_TOKEN_KEY))
+
+
+def user(conf: cfg.ConfigFile) -> str:
+    """DISCORD_USER. Raise ConfigError for an empty value and for a value that is not a user ID."""
+    return voice_settings.user_id(key=USER_KEY, value=conf.get_str(USER_KEY))
+
+
+def check(conf: cfg.ConfigFile) -> None:
+    """The checks of a configuration for the start: the models and DISCORD_USER. Raise ConfigError."""
+    voice_settings.check_models(conf=conf)
+    user(conf=conf)
 
 
 def applies_at_restart(key: str) -> bool:
@@ -61,6 +74,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "discord.allowed_user_ids": _user_ids,
     "discord.typed_mode": cfg.one_of("text", "voice"),
     "discord.bot_token": cfg.secret_ref,
+    "discord.user": voice_settings.empty_or_user_id,
     "watchdog.heartbeat_s": cfg.number_range(1),
     "watchdog.voice_rejoin_s": cfg.number_range(1),
 }
@@ -70,6 +84,13 @@ def load(path: Path = voice_settings.CONFIG_FILE, local_path: Path | None = voic
          bot_path: Path = CONFIG_FILE) -> cfg.ConfigFile:
     """Load the default values of both components and the local values of this machine."""
     return voice_settings.load(path, local_path, extra_paths=[bot_path], extra_validators=VALIDATORS)
+
+
+def load_for_start(local_path: Path | None = voice_settings.LOCAL_CONFIG) -> cfg.ConfigFile:
+    """Load the configuration of this machine for the start. An empty or invalid DISCORD_USER raises ConfigError."""
+    conf = load(local_path=local_path)
+    user(conf=conf)
+    return conf
 
 
 def user_allowed(conf_value: list[JsonValue], user_id: int | str) -> bool:

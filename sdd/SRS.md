@@ -451,10 +451,12 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-142 — Session of the current agent
 
 - **Trigger:** The voice client starts, or the current agent changes.
-- **Basic Flow:** The voice client shall use the session ID that its state folder holds for the current agent. It shall send all commands to this session. It shall keep one session ID for each agent. A change to another session of the same agent is out of scope.
+- **Basic Flow:** The voice client shall use the session ID that its state folder holds for the current agent. It shall send all commands to this session. It shall keep one session ID for each agent. A session has one current chat. A change to another session of the same agent is out of scope. A change to an earlier chat of the same agent is out of scope.
 - **Alternative Flow:**
-  - The state folder holds no session ID for the agent, or the session is gone → the voice client creates a session. The session is gone when the Agent Broker answers `404` for the session stream or for a command. The session gets the client ID CLIENT_ID (`voice_code`), the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new session ID for the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new session.
-  - The new session uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
+  - The state folder holds no session ID for the agent, or the session is gone → the voice client creates a session. The session gets a new chat. The session is gone when the Agent Broker answers `404` for the session stream or for a command. The session gets the client ID CLIENT_ID (`voice_code`) and the user DISCORD_USER (empty). The new chat gets the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new session ID for the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new session.
+  - The new chat uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
+  - The session stream gives a new current chat, e.g. after `/clear` of the agent → the voice client uses the new chat. It writes the ID and the workspace of the chat to the log at INFO. It gives no output.
+- **Exception Flow:** DISCORD_USER is empty, or it is not a user ID of the Agent Broker → the start fails. The log tells the reason.
 
 #### REQ-159 — Instructions of a session
 
@@ -463,10 +465,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The session is a stored session → the voice client sends the instructions as a setting of the session. The agent applies them only when they differ from the instructions of the session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the session.
 
-#### REQ-160 — New session
+#### REQ-160 — New chat
 
-- **Trigger:** The owner sends the command "New session" in the command channel (UI-02).
-- **Basic Flow:** The voice client shall create a new session of the current agent as in REQ-142, store its ID for the agent and send all later commands to it. It shall not delete the earlier session at the agent.
+- **Trigger:** The owner sends the command "New chat" in the command channel (UI-02).
+- **Basic Flow:** The voice client shall make a new chat the current chat of the current session. The current session is the session of the current agent. The new chat gets the workspace and the model as in REQ-142. The voice client shall keep the session, its ID and its session stream. It shall send all later commands to this session. It shall not delete the earlier chat at the agent.
+- **Alternative Flow:**
+  - The session is gone → the voice client creates a session with a new chat as in REQ-142.
+  - The voice client has no open session and no stored session ID → it creates a session as in REQ-142. The session has a new chat. The voice client makes no second chat.
+- **Exception Flow:** A command of the session runs. The Agent Broker answers `409` `busy` → the voice client shows a line that tells it. It changes nothing.
 
 ---
 
@@ -510,7 +516,7 @@ Principles:
   | 7 | Log levels: send `[number] [level]`; one entry for all voice client components, one for all server components of the current agent | REQ-064 |
   | 8 | Edit configuration: send `[number] [value]`; a list is comma-separated; `0` goes back; each entry shows `(now)` or `(restart)` | REQ-065 |
   | 9 | Server configuration of the current agent: send `[number] [value]` | REQ-066 |
-  | 10 | New session: creates a new session of the current agent | REQ-160 |
+  | 10 | New chat: makes a new chat the current chat of the session of the current agent; the earlier chat stays at the agent | REQ-160 |
 
 - **Feedback:** The answer of the command in text. For a changed value: "applies now", or "applies after Restart bot" or "applies at restart" for a value that needs a restart.
 - **Realization:** The Discord command channel. In an app: a maintenance screen with a list of actions and a form for each value.

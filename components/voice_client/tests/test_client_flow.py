@@ -31,6 +31,7 @@ from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, Tr
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 RIG_STORE: list[CredentialStore] = []
+USER = "user-1"          # the user of the front end at the Agent Broker
 
 
 @pytest.fixture(autouse=True)
@@ -191,7 +192,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
     front = FakeFront()
-    voice = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0], front)
+    voice = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0], front, user=USER)
     voices, transcriber = FakeVoices(), FakeTranscriber()
     voice.voices = voices
     voice.words = FakeWords()
@@ -335,6 +336,8 @@ def test_a_session_records_the_inputs_and_the_outputs(tmp_path: Path) -> None:
                                                                 "transcript.jsonl"]
         assert (entries[-1]["kind"], entries[-1]["audio"], "raw_text" in entries[-1]) == ("discarded", "0003.wav", False)
         assert all(e["agent_session"] == rig.voice.agents.session_id for e in entries)
+        assert rig.voice.agents.chat_id is not None
+        assert all(e["agent_chat"] == rig.voice.agents.chat_id for e in entries)
 
     run(tmp_path, scenario, guard__enabled=True)
 

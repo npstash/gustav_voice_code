@@ -7,17 +7,19 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import LogEvent, ReplyEvent, SessionState
+from gustaw_agent_broker_client import ChatEvent, HttpBrokerClient, LogEvent, ReplyEvent, Session, SessionState
 from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustaw_voice_code_voice_client import cli, logs, settings
-from gustaw_voice_code_voice_client.agent_client import (AgentClient, AgentClientError, AgentSettings, DeliveryFailed,
-                                                        Event)
+from gustaw_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
+                                                        DeliveryFailed, Event, StateFile, event_body,
+                                                        event_name)
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 
 WAIT_S = 5.0
+USER = "user-1"          # the user of the front end at the Agent Broker
 
 
 @pytest.fixture(autouse=True)
@@ -39,13 +41,17 @@ class Setup:
     def make_client(self) -> AgentClient:
         self.client = AgentClient.http(
             self.broker.url, USERNAME, PASSWORD, "voice_code", self.broker.tls.cert, self.state_path, "claude",
-            lambda: self.agent_settings, reconnect_s=0.2,
+            lambda: self.agent_settings, user=USER, reconnect_s=0.2,
             on_event=self.events.append, on_connection=self.connections.append)
         return self.client
 
     def creates(self) -> list[JsonObject]:
         return [r.body for r in self.broker.requests
                 if r.method == "POST" and r.path.endswith("/sessions") and isinstance(r.body, dict)]
+
+    def selects(self) -> list[JsonObject]:
+        return [r.body for r in self.broker.requests
+                if r.method == "POST" and r.path.endswith("/chat") and isinstance(r.body, dict)]
 
     def commands(self) -> list[JsonObject]:
         return [r.body for r in self.broker.requests
@@ -82,26 +88,43 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
 
 
 async def started(setup: Setup) -> AgentClient:
-    """Start the client and wait for the first state of its session."""
+    """Start the client and wait for the first state of its session and for the read of the session at the connect."""
     client = setup.make_client()
     await client.start()
     await client.wait_state(lambda s: s is not None, WAIT_S)
+    await until(lambda: any(r.method == "GET" and r.path == f"/agents/{client.agent}/sessions/{client.session_id}"
+                            for r in setup.broker.requests))
     return client
+
+
+class Collector(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+    def lines(self, level: int) -> list[str]:
+        return [r.getMessage() for r in self.records if r.levelno == level]
 
 
 def test_first_start_creates_a_session_with_the_default_model(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         client = await started(setup)
         assert client.agent == "claude" and client.state == SessionState.IDLE and client.connected
-        assert setup.creates() == [{"client": "voice_code", "workspace": "voice_code_workspace", "force": True,
-                                    "model": "opus"}]
+        assert setup.creates() == [{"client": "voice_code", "user": USER, "workspace": "voice_code_workspace",
+                                    "force": True, "model": "opus"}]
         assert client.session is not None
         assert setup.stored() == {"agent": None, "sessions": {"claude": client.session.session_id}}
+        # The current chat of the new session is known; its folder is below the user root.
+        assert client.chat is not None and client.chat_id == setup.broker.sessions[client.session.session_id]["chat"]
+        assert (client.chat.user, client.chat.workspace, client.chat.model) == (USER, "voice_code_workspace", "opus")
 
     run(tmp_path, scenario)
 
 
-def test_a_session_gets_the_instructions_and_a_new_session_keeps_the_old_one(tmp_path: Path) -> None:
+def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_path: Path) -> None:
     prompt = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",))
 
     async def scenario(setup: Setup) -> None:
@@ -110,30 +133,266 @@ def test_a_session_gets_the_instructions_and_a_new_session_keeps_the_old_one(tmp
         assert text.endswith("- example-kit: https://example.com/org/example-kit.git")
         client = await started(setup)
         assert setup.creates()[0]["instructions"] == text
-        first = client.session_id
-        assert first is not None
-        second = await client.new_session()                     # the command "New session"
-        assert second != first and client.session_id == second
-        assert setup.stored()["sessions"] == {"claude": second}
-        assert first in setup.broker.sessions                  # the earlier session stays at the agent
+        session_id, first_chat = client.session_id, client.chat_id
+        assert session_id is not None and first_chat is not None
+        chat = await client.new_chat()                          # the command "New chat"
+        assert client.session_id == session_id and client.chat_id == chat.id != first_chat
+        assert (chat.user, chat.workspace, chat.model) == (USER, "voice_code_workspace", "opus")
+        assert setup.selects() == [{"workspace": "voice_code_workspace", "model": "opus", "force": True}]
+        assert setup.stored()["sessions"] == {"claude": session_id} and len(setup.creates()) == 1
+        assert first_chat in setup.broker.chats and setup.broker.owner(chat_id=first_chat) is None   # it stays
+        await until(lambda: any(isinstance(e, ChatEvent) for e in setup.events))
+        assert setup.broker.stream_connects[session_id] == 1 and setup.broker.open_streams(session_id) == 1
         await client.close()
         setup.agent_settings = AgentSettings(system_prompt="Speak long.")
         again = await started(setup)                            # a restart: the stored session gets the new text
-        assert again.session_id == second and len(setup.creates()) == 2
-        assert setup.broker.instructions[second] == "Speak long."
+        assert again.session_id == session_id and again.chat_id == chat.id and len(setup.creates()) == 1
+        assert setup.broker.instructions[session_id] == "Speak long."
 
     run(tmp_path, scenario, prompt)
 
 
+def test_new_chat_while_a_command_runs_changes_nothing(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        session_id, chat_id = client.session_id, client.chat_id
+        assert session_id is not None
+        setup.broker.sessions[session_id]["state"] = "working"
+        with pytest.raises(AgentBusyError):
+            await client.new_chat()
+        assert client.session_id == session_id and client.chat_id == chat_id
+        assert setup.broker.sessions[session_id]["chat"] == chat_id and len(setup.broker.chats) == 1
+
+    run(tmp_path, scenario)
+
+
+def test_new_chat_without_a_session_creates_one_session_with_one_chat(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        setup.broker.fail_next = (503, "agent_unavailable")     # no session at the start
+        client = setup.make_client()
+        await client.start()
+        assert client.session is None and setup.creates() == []
+        chat = await client.new_chat()
+        assert client.session_id is not None and client.chat_id == chat.id
+        assert len(setup.creates()) == 1 and setup.selects() == [] and list(setup.broker.chats) == [chat.id]
+
+    run(tmp_path, scenario)
+
+
+def test_new_chat_with_another_409_is_no_busy_answer(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        chat_id = client.chat_id
+        setup.broker.raw_next = (409, b"{}")                    # a 409 without the error busy
+        with pytest.raises(AgentClientError, match="no new chat") as failed:
+            await client.new_chat()
+        assert not isinstance(failed.value, AgentBusyError) and client.chat_id == chat_id
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
+async def replace_while_a_request_waits(setup: Setup, client: AgentClient) -> str:
+    """Hold the next request in the fake; meanwhile the session goes, and the stream reader makes a new session."""
+    old = client.session_id
+    assert old is not None
+    setup.broker.delay = 0.6
+    await asyncio.sleep(0.15)                                  # the request waits in the fake
+    setup.broker.delay = 0
+    del setup.broker.sessions[old]
+    setup.broker.close_streams(old)
+    await until(lambda: client.session_id not in (None, old) and client.chat_id is not None)
+    return old
+
+
+def test_new_chat_404_after_the_stream_reader_made_a_new_session(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        task = asyncio.create_task(client.new_chat())
+        old = await replace_while_a_request_waits(setup=setup, client=client)
+        replaced = client.session_id
+        chat = await asyncio.wait_for(task, WAIT_S)
+        assert client.session_id == replaced != old and chat.id == client.chat_id
+        assert len(setup.creates()) == 2                       # no third session
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
+def test_404_for_a_command_after_the_stream_reader_made_a_new_session(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        task = asyncio.create_task(client.send_command("x", "voice", timeout_s=WAIT_S))
+        old = await replace_while_a_request_waits(setup=setup, client=client)
+        replaced = client.session_id
+        with pytest.raises(DeliveryFailed) as failed:
+            await asyncio.wait_for(task, WAIT_S)
+        assert failed.value.reason == "session_gone"
+        assert client.session_id == replaced != old and len(setup.creates()) == 2
+
+    run(tmp_path, scenario, AgentSettings(model="opus"))
+
+
+def test_new_chat_of_a_gone_session_starts_a_new_session(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        old = client.session_id
+        assert old is not None
+        del setup.broker.sessions[old]          # the stream stays open: the client still sees the session
+        chat = await client.new_chat()
+        assert client.session_id not in (None, old) and client.chat_id == chat.id
+        assert setup.stored()["sessions"] == {"claude": client.session_id} and len(setup.creates()) == 2
+
+    run(tmp_path, scenario)
+
+
+def test_chat_event_changes_the_current_chat_and_goes_to_the_log(tmp_path: Path) -> None:
+    records: list[logging.LogRecord] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        session_id = client.session_id
+        assert session_id is not None
+        handler = Collector(level=logging.INFO)
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        try:
+            # The agent starts a new chat itself, e.g. for /clear.
+            new = setup.broker.add_chat(agent="claude", workspace="voice_code_workspace")
+            setup.broker.sessions[session_id]["chat"] = new
+            setup.broker.push(session_id, "chat", {"agent": "claude", "session": session_id,
+                                                   "chat": setup.broker.chat_body(chat_id=new)})
+            await until(lambda: client.chat_id == new)
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+        event = next(e for e in setup.events if isinstance(e, ChatEvent))
+        assert event_name(event) == "chat"
+        body = event_body(event)["chat"]
+        assert isinstance(body, dict) and body["id"] == new and body["created_at"] == "2026-11-16T10:00:00+00:00"
+        lines = [r.getMessage() for r in records if r.levelno == logging.INFO and new in r.getMessage()]
+        assert lines and "voice_code_workspace" in lines[0]
+
+    run(tmp_path, scenario)
+
+
 def test_stored_session_is_used(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
-        session_id = setup.broker.add_session("claude", "voice_code", "voice_code_workspace")
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user=USER,
+                                              workspace="voice_code_workspace")
         setup.state_path.parent.mkdir(parents=True)
         setup.state_path.write_text(json.dumps({"agent": "claude", "sessions": {"claude": session_id}}),
                                     encoding="utf-8")
         client = await started(setup)
         assert client.session is not None and client.session.session_id == session_id
-        assert setup.creates() == []
+        assert setup.creates() == [] and client.chat_id == setup.broker.sessions[session_id]["chat"]
+        assert client.connected
+
+    run(tmp_path, scenario)
+
+
+@pytest.mark.parametrize("failure", ["busy", "unavailable"])
+def test_chat_of_a_stored_session_is_known_when_the_instructions_fail(tmp_path: Path, failure: str) -> None:
+    async def scenario(setup: Setup) -> None:
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user=USER,
+                                              workspace="voice_code_workspace",
+                                              state="working" if failure == "busy" else "idle")
+        setup.state_path.parent.mkdir(parents=True)
+        setup.state_path.write_text(json.dumps({"agent": "claude", "sessions": {"claude": session_id}}),
+                                    encoding="utf-8")
+        if failure == "unavailable":
+            setup.broker.fail_next = (503, "agent_unavailable")     # the setting of the instructions fails
+        client = await started(setup)
+        assert client.session_id == session_id and setup.creates() == []
+        assert client.chat_id == setup.broker.sessions[session_id]["chat"]
+
+    run(tmp_path, scenario)
+
+
+def test_chat_is_read_again_at_each_connect_of_the_session_stream(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        session_id = client.session_id
+        assert session_id is not None
+        # The current chat changes while the stream is down: the new stream gives no chat event.
+        new = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.sessions[session_id]["chat"] = new
+        setup.broker.close_streams(session_id)
+        await until(lambda: client.chat_id == new)
+        assert client.session_id == session_id and not any(isinstance(e, ChatEvent) for e in setup.events)
+
+    run(tmp_path, scenario)
+
+
+class HeldBroker(HttpBrokerClient):
+    """The broker client; while ``hold`` is set and not done, each answer of a session read waits for it."""
+
+    hold: asyncio.Event | None = None
+
+    async def get_session(self, agent: str, session_id: str) -> Session:
+        info = await super().get_session(agent=agent, session_id=session_id)
+        if self.hold is not None:
+            await self.hold.wait()
+        return info
+
+
+def test_an_older_read_of_the_session_does_not_overwrite_a_newer_chat(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code", cert_file=setup.broker.tls.cert,
+                            reconnect_interval=0.2)
+        client = AgentClient(broker, StateFile(setup.state_path), "claude", lambda: setup.agent_settings, user=USER)
+        setup.client = client
+        await client.start()
+        await client.wait_state(lambda s: s is not None, WAIT_S)
+        session_id = client.session_id
+        assert session_id is not None
+        path = f"/agents/claude/sessions/{session_id}"
+        await until(lambda: any(r.method == "GET" and r.path == path for r in setup.broker.requests))
+        broker.hold = asyncio.Event()
+        setup.broker.close_streams(session_id)              # the reconnect reads the session; the answer waits
+        await until(lambda: sum(r.method == "GET" and r.path == path for r in setup.broker.requests) == 2)
+        new = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.change_chat(session_id=session_id, chat_id=new)   # a newer chat comes as an event
+        await until(lambda: client.chat_id == new)
+        broker.hold.set()                                   # the older answer comes now
+        await asyncio.sleep(0.2)
+        assert client.chat_id == new
+
+    run(tmp_path, scenario)
+
+
+def test_a_change_to_an_agent_with_a_stream_that_is_down_is_not_connected(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        client = await started(setup)
+        assert client.connected
+        setup.broker.stream_status = 503                    # each new session stream fails
+        await client.select_agent("opencode")
+        assert client.agent == "opencode" and not client.connected
+        session_id = client.session_id
+        setup.broker.stream_status = None
+        await until(lambda: client.connected)
+        assert any(r.method == "GET" and r.path == f"/agents/opencode/sessions/{session_id}"
+                   for r in setup.broker.requests)          # the read at the connect
+
+    run(tmp_path, scenario)
+
+
+def test_stored_session_of_another_user_gives_a_warning(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user="someone-else",
+                                              workspace="voice_code_workspace")
+        setup.state_path.parent.mkdir(parents=True)
+        setup.state_path.write_text(json.dumps({"agent": "claude", "sessions": {"claude": session_id}}),
+                                    encoding="utf-8")
+        handler = Collector()
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        try:
+            client = await started(setup)
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+        warnings = [line for line in handler.lines(logging.WARNING) if session_id in line]
+        assert warnings and "someone-else" in warnings[0] and USER in warnings[0]
+        assert client.session_id == session_id and setup.creates() == []
 
     run(tmp_path, scenario)
 
@@ -242,6 +501,7 @@ def test_404_for_a_command_drops_it_and_starts_a_new_session(tmp_path: Path) -> 
         assert failed.value.reason == "session_gone"
         await client.wait_state(lambda s: s == SessionState.IDLE, WAIT_S)
         assert client.session is not None and client.session.session_id != old
+        assert client.chat_id == setup.broker.sessions[client.session.session_id]["chat"]
         # Only the try that got 404: the command does not go to the new session.
         assert len(setup.creates()) == 2 and len(setup.commands()) == 1
         assert setup.stored()["sessions"] == {"claude": client.session.session_id}
@@ -269,8 +529,8 @@ def test_change_of_agent(tmp_path: Path) -> None:
         await client.select_agent("opencode")
         await client.wait_state(lambda s: s is not None, WAIT_S)
         assert client.agent == "opencode"
-        assert setup.creates()[-1] == {"client": "voice_code", "workspace": "voice_code_workspace", "force": True,
-                                       "model": "sonnet"}
+        assert setup.creates()[-1] == {"client": "voice_code", "user": USER, "workspace": "voice_code_workspace",
+                                       "force": True, "model": "sonnet"}
         stored = setup.stored()
         assert stored["agent"] == "opencode"
         assert isinstance(stored["sessions"], dict) and set(stored["sessions"]) == {"claude", "opencode"}
@@ -328,7 +588,8 @@ def test_workspace_that_is_not_the_default_gets_no_force(tmp_path: Path) -> None
     async def scenario(setup: Setup) -> None:
         client = await started(setup)
         assert client.agent == "claude"
-        assert setup.creates() == [{"client": "voice_code", "workspace": "x", "force": False, "model": "opus"}]
+        assert setup.creates() == [{"client": "voice_code", "user": USER, "workspace": "x", "force": False,
+                                    "model": "opus"}]
 
     run(tmp_path, scenario, AgentSettings(workspace="x"))
 
@@ -408,7 +669,7 @@ def test_cli_conversation(tmp_path: Path, store: CredentialStore) -> None:
         conf = settings.load(local_path=None)
         try:
             codes.append(await cli.run(conf, CREDENTIALS, store, lines_of("first", "", "second"), out.append,
-                                       err.append, command_timeout_s=WAIT_S, client=client))
+                                       err.append, user=USER, command_timeout_s=WAIT_S, client=client))
         finally:
             task.cancel()
         setup.client = None     # cli.run closed it

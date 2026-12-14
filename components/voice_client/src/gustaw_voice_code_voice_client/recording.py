@@ -37,12 +37,13 @@ class SessionRecorder:
 
     def __init__(self, root: Path, enabled: Callable[[], bool], retention_days: Callable[[], float],
                  storage_max_mb: Callable[[], float], agent_session: Callable[[], str | None],
-                 clock: Callable[[], float] = time.time):
+                 agent_chat: Callable[[], str | None], clock: Callable[[], float] = time.time):
         self.root = root
         self._enabled = enabled
         self._retention_days = retention_days
         self._storage_max_mb = storage_max_mb
         self._agent_session = agent_session
+        self._agent_chat = agent_chat
         self._clock = clock
         self._name: str | None = None
         self._audio_count = 0
@@ -103,7 +104,7 @@ class SessionRecorder:
 
     def _write(self, folder: Path, entry: JsonObject) -> None:
         line: JsonObject = {"time": datetime.fromtimestamp(self._clock(), UTC).isoformat(timespec="milliseconds"),
-                            **entry, "agent_session": self._agent_session()}
+                            **entry, "agent_session": self._agent_session(), "agent_chat": self._agent_chat()}
         fd = os.open(folder / TRANSCRIPT, os.O_WRONLY | os.O_CREAT | os.O_APPEND, FILE_MODE)
         with os.fdopen(fd, "a", encoding="utf-8") as file:
             file.write(json.dumps(line, ensure_ascii=False) + "\n")

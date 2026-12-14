@@ -13,8 +13,8 @@ server:                        # the Agent Broker
 
 agents:
   default: claude              # AGENT: the agent when the state file names none
-  workspace: voice_code_workspace   # WORKSPACE of a new session
-  model: default               # AGENT_MODEL of a new session; default: the default model of the agent
+  workspace: voice_code_workspace   # WORKSPACE of a new chat
+  model: default               # AGENT_MODEL of a new chat; default: the default model of the agent
   workspaces: {}               # the workspace of an agent that differs, e.g. {opencode: other_workspace}
   models: {}                   # the model of an agent that differs, e.g. {opencode: provider/model}
   # The instructions that the agent gets for each session of the voice client: this text, then the steps for the kits.

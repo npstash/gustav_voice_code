@@ -319,3 +319,14 @@
 - 20261213-03 Nestor 7bf716e535f6 The command channel has the command New session; the earlier session stays at the agent
 - 20261214-01 Nestor f8d05226f7db An utterance with less than AGREE_BELOW of speech goes to the agent only if each model of the audio service gives the same words; else the voice client says that the utterance is too short
 - 20261214-02 Nestor f8d05226f7db MIN_UTTERANCE is 250 ms; the session recording keeps the audio of each dropped utterance and the text of each model
+- 20261214-03 Nestor c49634a32708 The voice client names a user in its calls to the Agent Broker: DISCORD_USER, the key discord.user of discord_bot; the committed default is empty; an empty value or a value that is not a user ID stops the start with an error in the log
+- 20261214-04 Nestor c49634a32708 Each session of the voice client has a current chat that holds the workspace and the model; the voice client keeps the stored session ID of each agent; a new session gets the user and a new chat with WORKSPACE, AGENT_MODEL and force only for the default workspace
+- 20261214-05 Nestor c49634a32708 The command New session of the command channel becomes New chat: it makes a new chat with the default workspace and model of the agent the current chat of the session; the session and its stream stay; the earlier chat stays at the agent; while a command runs, the menu answers with a line and changes nothing
+- 20261214-06 Nestor c49634a32708 The voice client writes the event chat of the session stream to the log at INFO with the chat ID and the workspace, and gives no output
+- 20261214-07 Nestor c49634a32708 A gone session gives a new session with a new chat; the command is dropped with the spoken message
+- 20261214-08 Nestor c49634a32708 The transcript line of the session recording has agent_chat, the ID of the current chat, next to agent_session
+- 20261214-09 Opus-5.5 c49634a32708 The command-line mode uses the configuration and DISCORD_USER of discord_bot; its entry point gives them
+- 20261214-10 Opus-5.5 c49634a32708 New chat for a gone session creates a new session with a new chat
+- 20261214-11 Opus-5.5 c49634a32708 A front end gives its user to the voice client as a parameter at the creation of VoiceClient
+- 20261214-12 Opus-5.5 fc9dfe90ce5a The voice client reads the current chat with a read of the session at each connect of the session stream, and when the setting of the instructions of a stored session fails
+- 20261214-13 Opus-5.5 fc9dfe90ce5a New chat without an open session and without a stored session ID creates one session with its new chat and selects no second chat

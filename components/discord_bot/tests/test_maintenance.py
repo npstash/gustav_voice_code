@@ -5,6 +5,8 @@ These parts do no voice processing.
 import asyncio
 import hashlib
 import socket
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ import pytest
 from aiohttp import web
 from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 
-from gustaw_voice_code_voice_client import downloader, settings
+from gustaw_voice_code_voice_client import cli, downloader, settings
 from gustaw_voice_code_discord_bot import logchannel
 from gustaw_voice_code_discord_bot import settings as bot_settings
 from gustaw_voice_code_discord_bot.menus import CommandChannel
@@ -41,26 +43,37 @@ def copy_config(tmp_path: Path) -> ConfigFile:
 
 # --- command channel ------------------------------------------------------------------
 
+USER = "user-1"          # DISCORD_USER of the tests
+
+
 async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
     client = AgentClient.http(broker.url, USERNAME, PASSWORD, "voice_code", broker.tls.cert,
-                              tmp_path / "state" / "agents.json", "claude", AgentSettings, reconnect_s=0.2)
+                              tmp_path / "state" / "agents.json", "claude", AgentSettings, user=USER,
+                              reconnect_s=0.2)
     await client.start()
     await client.wait_state(lambda s: s is not None, 5)
     return client
 
 
-def test_new_session_command(tmp_path: Path) -> None:
+def test_new_chat_command(tmp_path: Path) -> None:
     async def scenario() -> None:
         broker = FakeBroker(make_tls_files(tmp_path / "tls"))
         await broker.start()
         client = await started_client(tmp_path, broker)
         menu = CommandChannel(copy_config(tmp_path), client, settings.COMPONENTS, lambda: [], lambda: None,
-                              bot_settings.applies_at_restart, settings.check_models)
+                              bot_settings.applies_at_restart, bot_settings.check)
         try:
-            before = client.session_id
+            session_id, before = client.session_id, client.chat_id
+            assert session_id is not None and before is not None
             answer = await menu.handle("10")
-            assert client.session_id != before and before in broker.sessions      # the earlier session stays
-            assert answer.startswith(f"New session of the agent claude: {client.session_id}")
+            assert client.session_id == session_id and client.chat_id not in (None, before)
+            assert before in broker.chats                                         # the earlier chat stays
+            assert answer.startswith(f"New chat of the agent claude: {client.chat_id}, workspace voice_code_workspace")
+            current = client.chat_id
+            broker.sessions[session_id]["state"] = "working"                     # a command runs
+            busy = await menu.handle("10")
+            assert busy.startswith("The agent claude works on a command: no new chat.")
+            assert client.chat_id == current and broker.sessions[session_id]["chat"] == current
         finally:
             await client.close()
             await broker.stop()
@@ -69,15 +82,17 @@ def test_new_session_command(tmp_path: Path) -> None:
 
 
 def test_menus(tmp_path: Path) -> None:
-    async def scenario() -> tuple[dict[str, str], list[int], ConfigFile, FakeBroker, str]:
+    async def scenario() -> tuple[dict[str, str], list[int], ConfigFile, FakeBroker, str, str | None]:
         broker = FakeBroker(make_tls_files(tmp_path / "tls"))
         broker.config["claude"] = {"listen.port": 38443, "logging.levels.api": "INFO"}
         await broker.start()
         client = await started_client(tmp_path, broker)
         conf = copy_config(tmp_path)
+        conf.set("discord.user", USER)
+        session_id = client.session_id
         restarts: list[int] = []
         menu = CommandChannel(conf, client, settings.COMPONENTS, lambda: ["state: Listening"],
-                              lambda: restarts.append(3), bot_settings.applies_at_restart, settings.check_models)
+                              lambda: restarts.append(3), bot_settings.applies_at_restart, bot_settings.check)
         out: dict[str, str] = {}
         try:
             out["hello"] = await menu.handle("hello")
@@ -100,6 +115,8 @@ def test_menus(tmp_path: Path) -> None:
             out["set_switch"] = await menu.handle(f"{switch} 3000")
             model = [k for k, _ in conf.items()].index("vad.model") + 1
             out["bad_model"] = await menu.handle(f"{model} nothing")
+            user = [k for k, _ in conf.items()].index("discord.user") + 1
+            out["empty_user"] = await menu.handle(f"{user} ")
             level = [k for k, _ in conf.items()].index("logging.levels.transcription") + 1
             out["set_transcription_level"] = await menu.handle(f"{level} error")
             await menu.handle("0")
@@ -113,18 +130,18 @@ def test_menus(tmp_path: Path) -> None:
             out["select"] = await menu.handle("2 opencode")
             out["restart_bot"] = await menu.handle("5")
             out["unknown"] = await menu.handle("42")
-            return out, restarts, conf, broker, client.agent
+            return out, restarts, conf, broker, client.agent, session_id
         finally:
             await client.close()
             await broker.stop()
 
-    out, restarts, conf, broker, agent = asyncio.run(scenario())
+    out, restarts, conf, broker, agent, session_id = asyncio.run(scenario())
     main_list = "1. Status\n2. Start agent\n3. Stop agent\n4. Restart agent\n5. Restart bot\n6. Agent"
     for key in ("hello", "status", "stop", "start", "back", "restart_bot", "unknown", "select"):
         assert main_list in out[key], key
     assert out["hello"].startswith("Send a number from the list.")
     assert "Bot:\n  state: Listening" in out["status"]
-    assert "Agent claude:\n  session: ID ses_1, state idle, stream connected" in out["status"]
+    assert f"Agent claude:\n  session: ID {session_id}, state idle, stream connected" in out["status"]
     assert "container: running" in out["status"] and "version: 1.0" in out["status"]
     assert out["stop"].startswith("Agent claude: container exited")
     assert out["start"].startswith("Agent claude: container running")
@@ -145,6 +162,7 @@ def test_menus(tmp_path: Path) -> None:
     assert out["set_switch"].startswith("segmenter.silence_timeout_ms = 3000. The change applies after Restart bot.")
     assert "not in the section models" in out["bad_model"]
     assert conf.get("vad.model") == "silero_vad"   # the refused value is not kept
+    assert "discord.user is empty" in out["empty_user"] and conf.get("discord.user") == USER
     assert out["set_transcription_level"].startswith("logging.levels.transcription = ERROR. The change applies now.")
     assert logs.levels_now(["transcription"]) == {"transcription": "ERROR"}
     assert "listen.port = 38443" in out["server"]
@@ -158,7 +176,7 @@ def test_menus(tmp_path: Path) -> None:
     assert out["select"].startswith("The current agent is opencode.") and agent == "opencode"
     assert restarts == [3]
     assert out["unknown"].startswith("There is no command 42.")
-    assert "10. New session" in out["hello"]
+    assert "10. New chat" in out["hello"]
     saved = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     assert "# safety limit" in saved and "watchdog: WARNING" in saved
 
@@ -170,7 +188,7 @@ def test_status_when_the_broker_is_down(tmp_path: Path) -> None:
         url, cert = broker.url, broker.tls.cert
         await broker.stop()
         client = AgentClient.http(url, USERNAME, PASSWORD, "voice_code", cert, tmp_path / "state" / "agents.json",
-                                  "claude", AgentSettings, reconnect_s=5)
+                                  "claude", AgentSettings, user=USER, reconnect_s=5)
         await client.start()
         menu = CommandChannel(copy_config(tmp_path), client, settings.COMPONENTS, lambda: [], lambda: None)
         try:
@@ -449,6 +467,50 @@ def test_a_section_in_both_default_files_stops_the_load(tmp_path: Path) -> None:
                         encoding="utf-8")
     with pytest.raises(ConfigError, match="the section guard is also in"):
         bot_settings.load(local_path=None, bot_path=bot_path)
+
+
+def test_discord_user_must_be_a_user_id_of_the_agent_broker(tmp_path: Path) -> None:
+    conf = copy_config(tmp_path)
+    assert conf.get("discord.user") == ""                     # the committed default: the host gives the value
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        bot_settings.user(conf=conf)
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        bot_settings.check(conf)                               # the menu refuses an empty value
+    local = tmp_path / "local.yaml"
+    for value in ("Owner", "a b", "x" * 33):
+        local.write_text(f"discord:\n  user: '{value}'\n", encoding="utf-8")
+        with pytest.raises(ConfigError, match="discord.user"):
+            bot_settings.load(local_path=local)
+    local.write_text("discord:\n  user: owner_1-a\n", encoding="utf-8")
+    assert bot_settings.user(conf=bot_settings.load(local_path=local)) == "owner_1-a"
+    assert bot_settings.applies_at_restart("discord.user")
+
+
+def test_load_for_start_needs_the_discord_user(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text("guard:\n  enabled: true\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        bot_settings.load_for_start(local_path=local)
+    local.write_text("discord:\n  user: owner\n", encoding="utf-8")
+    assert bot_settings.load_for_start(local_path=local).get("discord.user") == "owner"
+
+
+def test_cli_stops_with_an_empty_discord_user(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cert = make_tls_files(tmp_path / "tls").cert
+    local = tmp_path / "local.yaml"
+    local.write_text(f"server:\n  ca_file: {cert.as_posix()}\n", encoding="utf-8")
+    code = cli.main(load=lambda: bot_settings.load(local_path=local), user=bot_settings.user)
+    err = capsys.readouterr().err
+    assert code == 1 and err.startswith("error ") and "discord.user is empty" in err
+
+
+def test_cli_path_of_the_bot_loads_no_discord_and_no_audio_library() -> None:
+    code = ("import sys, gustaw_voice_code_voice_client.cli, gustaw_voice_code_discord_bot.settings\n"
+            "bad = [m for m in ('discord', 'numpy', 'soxr', 'onnxruntime', 'openvino', 'openvino_genai', 'piper',"
+            " 'davey', 'nacl') if m in sys.modules]\n"
+            "print(bad)\n")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "[]"
 
 
 def test_user_allowed() -> None:

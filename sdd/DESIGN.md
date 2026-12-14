@@ -52,7 +52,7 @@ flowchart TD
 - **Owner:** The only user. Speaks and types in Discord. Maintains the system through the Discord text channels.
 - **Discord:** Carries the voice channel, the text channel, the log channel and the command channel.
 - **Audio service:** Changes each clip to text. On request, it tells who spoke.
-- **Agent Broker:** Gives the agents by their names, with their sessions, commands and events.
+- **Agent Broker:** Gives the agents by their names, with their sessions, chats, commands and events.
 - **Hugging Face:** The source of the voices and of the voice activity detection model.
 - **Credential daemon:** The vaultkeeper daemon of maya-auth on the host. It gives the granted secrets of the vault through the socket CREDENTIALS_SOCKET (section 8.5).
 - **Vault:** The secrets of the voice client, in the vault VAULT of maya-auth. The local configuration of the host names it.
@@ -160,8 +160,8 @@ flowchart TD
 | `recording` | Records each voice session for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). Deletes old sessions. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
 | `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Marks each completed download (REQ-077). |
-| `agent_client` | The broker client and the session client of the Agent Broker. The current agent and the session of each agent (REQ-140 to REQ-142). Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
-| `cli` | The command-line mode (UI-04). A front end with text only. |
+| `agent_client` | The broker client and the session client of the Agent Broker. The current agent, the session of each agent and its current chat (REQ-140 to REQ-142, REQ-160). Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
+| `cli` | The command-line mode (UI-04). A front end with text only. The entry point of the process gives it the configuration and the user. |
 | `settings` | The configuration keys of voice_client: validators, keys that apply at once (section 8.4). Loads the default file of voice_client and the default files of a front end. |
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `config` | Reads the default values and the local values (YAML) and merges them. Writes changes only to the local file and keeps its comments. Checks the types and the validators. |
@@ -200,7 +200,7 @@ Session recording (REQ-155 to REQ-158):
 - A session is the folder `sessions/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound.
-- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only) and `agent_session` (the session ID of the current agent).
+- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `kind` (`input`, `discarded`, `reply`, `notice`, `cue` or `message`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `agent_session` (the session ID of the current agent) and `agent_chat` (the ID of the current chat of that session; `null` while the chat is not known).
 - SESSION_RECORDING (true), SESSION_RETENTION (30 days) and SESSION_STORAGE_MAX (500 MB) are read at each use: a change applies at once.
 - The cleanup runs at the start and then each SESSION_CLEANUP_INTERVAL (24 h). It deletes whole sessions, oldest first, and never the current session. A failure of the recording or of the cleanup is a WARNING; the command continues.
 
@@ -251,7 +251,7 @@ flowchart TD
 | `logchannel` | Sends the log lines of the process and the `log` events of the agents to the log channel. The component of an agent line is the name of the agent. Merges similar lines. Drops the lowest level when too many lines wait (REQ-087). |
 | `install_pycord` | Installs Pycord from the archive of the pinned commit, with a patch. |
 | `settings` | The configuration keys of discord_bot: validators, keys that apply at once, the allowed users, the vault reference of the bot token (section 8.4). |
-| `__main__` | Starts the process: loads the configuration and the secrets, makes the voice client, runs the bot. |
+| `__main__` | Starts the process: loads the configuration and the secrets, checks DISCORD_USER, makes the voice client, runs the bot. With `cli`, starts the command-line mode of voice_client with the configuration and DISCORD_USER of the bot. |
 
 End of an utterance:
 
@@ -267,8 +267,8 @@ End of an utterance:
 
 | Part | Use |
 | --- | --- |
-| Broker client | Made with BROKER_URL and CLIENT_ID (`voice_code`). Reads the broker stream. Lists the agents (menus 1 and 6). Starts, stops and restarts the current agent (menus 2 to 4). Reads and sets the configuration of the current agent (menus 7 and 9). Creates a session, or returns a session client for a stored session ID. |
-| Session client | Sends the commands with the mode (`voice` or `text`). Gives the events of the session stream. Closes after a change of agent. |
+| Broker client | Made with BROKER_URL and CLIENT_ID (`voice_code`). Reads the broker stream. Lists the agents (menus 1 and 6). Starts, stops and restarts the current agent (menus 2 to 4). Reads and sets the configuration of the current agent (menus 7 and 9). Creates a session of DISCORD_USER with a new chat, or returns a session client for a stored session ID. |
+| Session client | Sends the commands with the mode (`voice` or `text`). Sets the instructions. Selects a new chat (menu 10). Gives the events of the session stream. Closes after a change of agent. |
 
 Use of the Agent Broker:
 
@@ -277,17 +277,29 @@ Use of the Agent Broker:
 - The voice client uses the client library of the Agent Broker (API of the Agent Broker, section 6.1.3).
 - One broker client with CLIENT_ID (`voice_code`). It reads the broker stream: the lifecycle and log events of the agents.
 - AGENT (`claude`) gives the default agent. A numbered command in the command channel changes the current agent (REQ-141, UI-02). The state folder holds the current agent.
+- The voice client names one user at the Agent Broker: DISCORD_USER (empty), the user of the Discord front end. discord_bot gives it to the API of voice_client (section 6.2.1). An empty value stops the start with an ERROR in the log (REQ-142). A value that is not a user ID of the Agent Broker stops the start too. The client library checks the user ID.
 - The state folder holds one session ID for each agent.
-- For the current agent, the voice client takes the stored session ID. If it has none, or the session is gone, it creates a session and stores the new ID (REQ-142).
+- For the current agent, the voice client takes the stored session ID. If it has none, or the session is gone, it creates a session of DISCORD_USER with a new chat. It stores the new ID (REQ-142).
+- A stored session of another user gives a WARNING in the log with both users. The voice client uses the session.
 - The session is gone when the Agent Broker answers `404` for the session stream or for a command. After a `404` for a command, the voice client drops that command and says so (REQ-142).
-- The command-line mode selects the agent and the session with the same rules.
-- The workspace of a new session is WORKSPACE (`voice_code_workspace`), one value for each agent. For this default value only, the voice client sends `force`.
-- The model of a new session is AGENT_MODEL (`default`), one value for each agent. With `default`, the voice client reads DEFAULT_MODEL of the agent from `GET /agents/{agent}/models` and sends it. The voice client stores no model.
+- The command-line mode selects the agent, the user and the session with the same rules.
+- Each session has one current chat. The chat holds the workspace, the model and the history. The voice client keeps the current chat in memory. It reads the chat from these sources:
+  - the answer to a new session, and the answer to a new chat;
+  - the answer to the instructions of a stored session; if the setting fails and the session is not gone, `GET /agents/{agent}/sessions/{id}`;
+  - `GET /agents/{agent}/sessions/{id}` at each connect of the session stream: a connect gives no event `chat`;
+    a newer chat from another source wins over this answer;
+  - the event `chat`.
+- The workspace of a new chat is WORKSPACE (`voice_code_workspace`), one value for each agent. Its folder is below the folder of DISCORD_USER at the agent (API of the Agent Broker, section 6.1.1). For the default value only, the voice client sends `force`.
+- The model of a new chat is AGENT_MODEL (`default`), one value for each agent. With `default`, the voice client reads DEFAULT_MODEL of the agent from `GET /agents/{agent}/models` and sends it. The voice client stores no model.
 - The voice client gives its instructions with a new session, and as a setting of a stored session when it opens it (REQ-159). The agent applies a setting only when it differs. SYSTEM_PROMPT and AGENT_KITS apply after a restart.
-- The command "New session" of the command channel creates a session of the current agent and stores its ID. The session client of the earlier session closes as after a change of agent (section 7.6). The earlier session stays at the agent (REQ-160).
+- The command "New chat" of the command channel makes a new chat the current chat of the current session (REQ-160). The new chat gets WORKSPACE and AGENT_MODEL of the agent. The session, its ID and its session client stay. The earlier chat stays at the agent.
+- "New chat" with no open session opens the stored session first. If it must create a session, the new session has a new chat already. Then it makes no second chat.
+- While a command runs, the Agent Broker answers the new chat with `409` `busy`. The command channel shows a line that tells it. Nothing changes. Another `409` gives the line "no new chat" with the error.
+- A `404` for the session gives a new session with a new chat. If the stream reader made a new session already, the voice client uses that session.
+- The event `chat` of the session stream gives the new current chat, e.g. after `/clear` of the agent. The voice client keeps it and writes its ID and its workspace to the log at INFO. The event gives no output. The `lifecycle` notices stay outputs (section 8.2).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.
 - One session client is open at a time. After a change of agent, the old session client stays until it expects no more events. Then it closes (section 7.6).
-- A change to another session of the same agent is out of scope.
+- A change to another session of the same agent is out of scope. A change to an earlier chat of the same agent is out of scope.
 
 **Voice client: audio service.** HTTP, `POST /v1/audio/transcriptions` at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`) (API of the audio service, section 6.1.1). Form fields:
 
@@ -375,7 +387,8 @@ The API of voice_client is the only entry of a front end. It has no Discord depe
 | Segmenter | Makes a segmenter for a speaker (section 5.1). The front end gives it 16 kHz mono PCM. |
 | Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. Runs the transcriber, the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed. |
-| Agents | Lists the agents. Gives the current agent. Changes the current agent (section 7.6). |
+| User | The front end gives its user at the Agent Broker when it makes the voice client. discord_bot gives DISCORD_USER. |
+| Agents | Lists the agents. Gives the current agent. Changes the current agent (section 7.6). Makes a new chat the current chat of the session of the current agent (REQ-160). |
 | Agent control | Starts, stops and restarts the current agent. Reads and sets the configuration and the log levels of the current agent (section 7.5). |
 | Configuration | Reads and sets the keys of voice_client (section 8.4). |
 | Status | The status lines of the voice client. |
@@ -413,7 +426,7 @@ The API of voice_client is the only entry of a front end. It has no Discord depe
 | `sounds` | PCM of sounds 1, 2 and 3 | API, `feedback` |
 | `recording` | Start and end a session; record an input or an output; delete old sessions | pipeline, API |
 | `plan` | Model names and files of each language | API, `downloader` |
-| `agent_client` | Current agent, change of agent, session of the current agent, send a command, wait for a state, configuration of an agent; event callback | pipeline, API, `cli` |
+| `agent_client` | Current agent, change of agent, session of the current agent and its current chat, new chat, send a command, wait for a state, configuration of an agent; event callback | pipeline, API, `cli` |
 | `downloader` | Fetch the model files | API |
 | `capture` | Audio sink and audio source for Pycord | `bot` |
 | `audio` | Downmix, resample, conversion for Discord | `capture`, `bot` |
@@ -567,8 +580,8 @@ sequenceDiagram
             VC->>AB: GET /agents/{agent}/models
             AB-->>VC: ModelList with DEFAULT_MODEL
         end
-        VC->>AB: POST /agents/{agent}/sessions (client CLIENT_ID, workspace WORKSPACE, model, force only for the default)
-        AB-->>VC: 201 Session
+        VC->>AB: POST /agents/{agent}/sessions (client CLIENT_ID, user DISCORD_USER, new chat: workspace WORKSPACE, model, force only for the default)
+        AB-->>VC: 201 Session with its current chat
         VC->>VC: store the new session ID for the agent
     end
     VC->>AB: new session client: GET /agents/{agent}/sessions/{id}/events
@@ -592,6 +605,7 @@ sequenceDiagram
 | Log buffer | memory | Up to LOG_BUFFER_LINES (500) lines that wait for the log channel, and the counts of the dropped lines |
 | Current agent | state file | The name of the current agent |
 | Session IDs | state file | One session ID for each agent |
+| Current chat | memory | The current chat of the session of the current agent: its ID, workspace and model |
 | Session clients | memory | The session client of the current agent; for a short time after a change of agent, also the old one |
 
 The state file is the JSON file `state/agents.json` in the state folder (section 8.6): the current agent (`agent`, null for AGENT) and the session ID of each agent (`sessions`).
@@ -610,6 +624,8 @@ Notice kinds of the session stream that the voice client handles:
 | `background_result` | The result of a turn that the agent started itself while no command was open, e.g. after a background task. It has no `command_id`. |
 
 Each notice has the `language` that the Agent Broker gives. A notice of the current session goes to each output channel that accepts notices.
+
+The event `chat` of the session stream gives the new current chat of the session (section 6.1). It goes to no output channel.
 
 ### 8.3 Spoken messages
 
@@ -641,7 +657,7 @@ At start, the process merges the default files of both components. The local val
 
 | Section | Component | Content |
 | --- | --- | --- |
-| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (the owner), TYPED_MODE (`text`); the system and the environment variable of the Discord bot token |
+| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (the owner), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token |
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
@@ -697,7 +713,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustaw_voice_code`.
 - The deployment project of the host keeps the host files: `local.yaml`, the certificate of the Agent Broker, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
-- `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5).
+- `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
 - The bot needs these permissions in the Discord server: View Channels, Send Messages, Add Reactions, Read Message History, Connect and Speak. If the channels are private, give the bot access to them.
 - At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model.
@@ -806,6 +822,7 @@ The full reasons are in the ADRs and the [ADL](ADL.md).
 - [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md): Split the system into a Claude server and a voice client.
 - [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md): Move Voice Code to nuc15, Ubuntu and Docker, with new speech models.
 - [ADR-20261115-service_split](adr/ADR-20261115-service_split.md): Use an agent broker and an audio service; move the Claude server to its own project.
+- [ADR-20261214-session_chat_user](adr/ADR-20261214-session_chat_user.md): The voice client names a user; a session has a current chat; New chat keeps the session.
 
 ## 11. Open issues
 
@@ -821,8 +838,9 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 | OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
 | AGENT | `claude` | — | client `agents.default` | Default agent |
 | CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
-| WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new session, for each agent |
-| AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new session, for each agent; `default` means the DEFAULT_MODEL of the agent |
+| DISCORD_USER | empty | — | client `discord.user` | The user of the Discord front end at the Agent Broker: a user ID of the Agent Broker (API of the Agent Broker, section 6.1.1). The local configuration of the host gives it. Empty stops the start |
+| WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new chat, for each agent |
+| AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
 | SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the instructions tell the agent to clone each one and to read its rules |
 | BROKER_URL | `https://localhost:38443` | — | client `server.url` | Address of the Agent Broker |

@@ -5,6 +5,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+from gustaw_agent_broker_client import messages
 
 from gustaw_voice_code_voice_client import config as cfg
 from gustaw_voice_code_voice_client.agent_client import AgentSettings
@@ -104,8 +105,29 @@ def _kit_urls(value: JsonValue) -> None:
         raise cfg.ConfigError("give a list of https URLs of git repositories")
 
 
+USER_ID_HINT = "give a user ID: 1 to 32 characters of a-z, 0-9, _ and -"
+
+
+def user_id(key: str, value: str) -> str:
+    """The user of a front end at the Agent Broker, from the key ``key``.
+
+    Raise ConfigError for an empty value and for a value that is not a user ID: the start stops.
+    """
+    if not value:
+        raise cfg.ConfigError(f"{key} is empty: give the user of the front end at the Agent Broker in {LOCAL_CONFIG}")
+    if not messages.is_user_id(value=value):
+        raise cfg.ConfigError(f"{key}: '{value}' is not a user ID: {USER_ID_HINT}")
+    return value
+
+
+def empty_or_user_id(value: JsonValue) -> None:
+    """The validator of the key of a user: empty in the default file, else a user ID of the Agent Broker."""
+    if not isinstance(value, str) or (value and not messages.is_user_id(value=value)):
+        raise cfg.ConfigError(USER_ID_HINT)
+
+
 def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue]) -> AgentSettings:
-    """The settings of a new session from the configuration."""
+    """The settings of a new session and of a new chat from the configuration."""
     def names(key: str) -> dict[str, str]:
         value = get(key)
         return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
