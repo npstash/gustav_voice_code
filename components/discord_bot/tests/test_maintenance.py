@@ -4,6 +4,7 @@ These parts do no voice processing.
 """
 import asyncio
 import hashlib
+import re
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -41,26 +42,37 @@ def copy_config(tmp_path: Path) -> ConfigFile:
 
 # --- command channel ------------------------------------------------------------------
 
+USER = "user-1"          # DISCORD_USER of the tests
+
+
 async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
     client = AgentClient.http(broker.url, USERNAME, PASSWORD, "voice_code", broker.tls.cert,
-                              tmp_path / "state" / "agents.json", "claude", AgentSettings, reconnect_s=0.2)
+                              tmp_path / "state" / "agents.json", "claude", AgentSettings, user=USER,
+                              reconnect_s=0.2)
     await client.start()
     await client.wait_state(lambda s: s is not None, 5)
     return client
 
 
-def test_new_session_command(tmp_path: Path) -> None:
+def test_new_chat_command(tmp_path: Path) -> None:
     async def scenario() -> None:
         broker = FakeBroker(make_tls_files(tmp_path / "tls"))
         await broker.start()
         client = await started_client(tmp_path, broker)
         menu = CommandChannel(copy_config(tmp_path), client, settings.COMPONENTS, lambda: [], lambda: None,
-                              bot_settings.applies_at_restart, settings.check_models)
+                              bot_settings.applies_at_restart, bot_settings.check)
         try:
-            before = client.session_id
+            session_id, before = client.session_id, client.chat_id
+            assert session_id is not None and before is not None
             answer = await menu.handle("10")
-            assert client.session_id != before and before in broker.sessions      # the earlier session stays
-            assert answer.startswith(f"New session of the agent claude: {client.session_id}")
+            assert client.session_id == session_id and client.chat_id not in (None, before)
+            assert before in broker.chats                                         # the earlier chat stays
+            assert answer.startswith(f"New chat of the agent claude: {client.chat_id}, workspace voice_code_workspace")
+            current = client.chat_id
+            broker.sessions[session_id]["state"] = "working"                     # a command runs
+            busy = await menu.handle("10")
+            assert busy.startswith("The agent claude works on a command: no new chat.")
+            assert client.chat_id == current and broker.sessions[session_id]["chat"] == current
         finally:
             await client.close()
             await broker.stop()
@@ -124,7 +136,7 @@ def test_menus(tmp_path: Path) -> None:
         assert main_list in out[key], key
     assert out["hello"].startswith("Send a number from the list.")
     assert "Bot:\n  state: Listening" in out["status"]
-    assert "Agent claude:\n  session: ID ses_1, state idle, stream connected" in out["status"]
+    assert re.search(r"Agent claude:\n  session: ID ses_\d+, state idle, stream connected", out["status"])
     assert "container: running" in out["status"] and "version: 1.0" in out["status"]
     assert out["stop"].startswith("Agent claude: container exited")
     assert out["start"].startswith("Agent claude: container running")
@@ -158,7 +170,7 @@ def test_menus(tmp_path: Path) -> None:
     assert out["select"].startswith("The current agent is opencode.") and agent == "opencode"
     assert restarts == [3]
     assert out["unknown"].startswith("There is no command 42.")
-    assert "10. New session" in out["hello"]
+    assert "10. New chat" in out["hello"]
     saved = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     assert "# safety limit" in saved and "watchdog: WARNING" in saved
 
@@ -170,7 +182,7 @@ def test_status_when_the_broker_is_down(tmp_path: Path) -> None:
         url, cert = broker.url, broker.tls.cert
         await broker.stop()
         client = AgentClient.http(url, USERNAME, PASSWORD, "voice_code", cert, tmp_path / "state" / "agents.json",
-                                  "claude", AgentSettings, reconnect_s=5)
+                                  "claude", AgentSettings, user=USER, reconnect_s=5)
         await client.start()
         menu = CommandChannel(copy_config(tmp_path), client, settings.COMPONENTS, lambda: [], lambda: None)
         try:
@@ -449,6 +461,23 @@ def test_a_section_in_both_default_files_stops_the_load(tmp_path: Path) -> None:
                         encoding="utf-8")
     with pytest.raises(ConfigError, match="the section guard is also in"):
         bot_settings.load(local_path=None, bot_path=bot_path)
+
+
+def test_discord_user_must_be_a_user_id_of_the_agent_broker(tmp_path: Path) -> None:
+    conf = copy_config(tmp_path)
+    assert conf.get("discord.user") == ""                     # the committed default: the host gives the value
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        bot_settings.user(conf=conf)
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        bot_settings.check(conf)                               # the menu refuses an empty value
+    local = tmp_path / "local.yaml"
+    for value in ("Owner", "a b", "x" * 33):
+        local.write_text(f"discord:\n  user: '{value}'\n", encoding="utf-8")
+        with pytest.raises(ConfigError, match="discord.user"):
+            bot_settings.load(local_path=local)
+    local.write_text("discord:\n  user: owner_1-a\n", encoding="utf-8")
+    assert bot_settings.user(conf=bot_settings.load(local_path=local)) == "owner_1-a"
+    assert bot_settings.applies_at_restart("discord.user")
 
 
 def test_user_allowed() -> None:

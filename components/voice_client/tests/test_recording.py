@@ -25,7 +25,8 @@ class Settings:
 
 def recorder(root: Path, values: Settings) -> SessionRecorder:
     return SessionRecorder(root, lambda: values.enabled, lambda: values.retention_days,
-                           lambda: values.storage_max_mb, lambda: "session-1", clock=lambda: values.now)
+                           lambda: values.storage_max_mb, lambda: "session-1", agent_chat=lambda: "chat-1",
+                           clock=lambda: values.now)
 
 
 def lines(folder: Path) -> list[JsonObject]:
@@ -48,7 +49,8 @@ def test_a_session_writes_the_audio_and_the_transcript_for_the_process_user_only
     entries = lines(folder)
     assert [e["kind"] for e in entries] == ["input", "discarded", "input", "reply"]
     assert entries[0] == {"time": entries[0]["time"], "kind": "input", "text": "git push", "raw_text": "git push, do it",
-                          "language": "en", "audio": "0001.wav", "agent_session": "session-1"}
+                          "language": "en", "audio": "0001.wav", "agent_session": "session-1",
+                          "agent_chat": "chat-1"}
     assert "audio" not in entries[2] and "raw_text" not in entries[2]
     assert entries[3]["text"] == "Pushed." and str(entries[3]["time"]).startswith("2026-11-30T")
     assert stat.S_IMODE(folder.stat().st_mode) & 0o077 == 0

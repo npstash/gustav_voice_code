@@ -78,13 +78,14 @@ class VoiceBot:
         self.creds = creds
         self.store = store
         self.text_output = TextOutput(self._post_text)
-        self.voice = VoiceClient(conf, creds, store, self, bot_settings.applies_at_restart)
+        self.voice = VoiceClient(conf, creds, store, self, bot_settings.applies_at_restart,
+                                 user=bot_settings.user(conf=conf))
         self.values = self.voice.values
         self.exit_code = 0
         self._restart_pending = False
         self.channel_log = ChannelLogHandler()
         self.menu = CommandChannel(conf, self.voice.agents, settings.COMPONENTS, self._bot_status, self.restart,
-                                   bot_settings.applies_at_restart, settings.check_models)
+                                   bot_settings.applies_at_restart, bot_settings.check)
         self._downmixers: dict[str, Downmixer] = {}
         self._hourglass: set[int] = set()    # the IDs of the typed messages that show the hourglass
         self._reaction_lock = asyncio.Lock()
@@ -453,7 +454,7 @@ class VoiceBot:
 
 
 def main() -> int:
-    prepared = prepare(bot_settings.load, lambda conf: [bot_settings.bot_token(conf)])
+    prepared = prepare(bot_settings.load_for_start, lambda conf: [bot_settings.bot_token(conf)])
     if prepared is None:
         return 1
     conf, creds, store = prepared

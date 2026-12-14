@@ -38,15 +38,15 @@ async def stdin_lines() -> AsyncIterator[str]:
         yield line
 
 
-def make_client(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore,
+def make_client(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore, user: str,
                 on_event: Callable[[Event], None] | None = None) -> AgentClient:
-    """The agent client of the configuration: the same agent and session rules as the bot."""
+    """The agent client of the configuration: the same agent, user and session rules as the bot."""
     return AgentClient.http(
         conf.get_str("server.url"),
         store.get_secret(vault=creds.vault, system=creds.broker_username.system, key=creds.broker_username.key),
         store.get_secret(vault=creds.vault, system=creds.broker_password.system, key=creds.broker_password.key),
         conf.get_str("server.client_id"), settings.ca_file(conf.get_str("server.ca_file")), settings.STATE_FILE,
-        conf.get_str("agents.default"), lambda: settings.agent_settings(conf.get_str, conf.get),
+        conf.get_str("agents.default"), lambda: settings.agent_settings(conf.get_str, conf.get), user=user,
         reconnect_s=conf.get_float("server.reconnect_s"), on_event=on_event)
 
 
@@ -57,6 +57,7 @@ async def run(
     lines: AsyncIterator[str],
     out: Callable[[str], None],
     err: Callable[[str], None],
+    user: str,
     command_timeout_s: float | None = None,
     client: AgentClient | None = None,
 ) -> int:
@@ -72,7 +73,7 @@ async def run(
             # The end can come before send_command returns, for example after a retry.
             finished.setdefault(command_id, asyncio.Event()).set()
 
-    agent_client = client or make_client(conf, creds, store)
+    agent_client = client or make_client(conf=conf, creds=creds, store=store, user=user)
     agent_client.on_event = on_event
     await agent_client.start()
     code = 0
@@ -103,12 +104,14 @@ async def run(
         await agent_client.close()
 
 
-def main() -> int:
+def main(load: Callable[[], cfg.ConfigFile], user: Callable[[cfg.ConfigFile], str]) -> int:
+    """Run the command-line mode. The front end that starts it gives its configuration and its user."""
     logs.setup({}, None, settings.COMPONENTS)
     logs.add_handler(logging.NullHandler())
     try:
-        conf = settings.load()
+        conf = load()
         settings.ca_file(conf.get_str("server.ca_file"))
+        user_id = user(conf)
         creds = from_config(conf)
         store = open_store(creds)
     except (cfg.ConfigError, CredentialStoreError) as exc:
@@ -122,6 +125,7 @@ def main() -> int:
         print(text, file=sys.stderr, flush=True)
 
     try:
-        return asyncio.run(run(conf, creds, store, stdin_lines(), out, err))
+        return asyncio.run(run(conf=conf, creds=creds, store=store, lines=stdin_lines(), out=out, err=err,
+                               user=user_id))
     except KeyboardInterrupt:
         return 0

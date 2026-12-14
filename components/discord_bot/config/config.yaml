@@ -10,6 +10,7 @@ discord:
   command_channel_id: 1557105577581092944
   allowed_user_ids: ["245090435301638146"]
   typed_mode: text             # the mode of typed commands: text or voice
+  user: ""                     # DISCORD_USER: the user at the Agent Broker; local.yaml gives it
   bot_token: {system: "", key: token, env: GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN}   # local.yaml gives the system
 
 watchdog:

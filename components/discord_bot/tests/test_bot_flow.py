@@ -112,6 +112,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     conf.set("discord.voice_channel_id", VOICE_CHANNEL)
     conf.set("discord.text_channel_id", TEXT_CHANNEL)
     conf.set("discord.allowed_user_ids", ["7"])
+    conf.set("discord.user", "user-1")
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)

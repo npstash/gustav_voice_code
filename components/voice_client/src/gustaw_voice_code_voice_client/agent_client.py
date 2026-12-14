@@ -1,7 +1,8 @@
 """The agent client: the agents through the Agent Broker.
 
-It holds the broker client, the current agent and one session for each agent. It sends the
-commands with the delivery rules and gives the events of the streams to its caller.
+It holds the broker client, the current agent and one session for each agent. Each session has a
+current chat. It sends the commands with the delivery rules and gives the events of the streams to
+its caller.
 This module loads no Discord library, no audio library and no model.
 """
 from __future__ import annotations
@@ -18,13 +19,14 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerClient, BrokerError,
+from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
                                         CommandMode,
                                         BrokerEvent, BrokerTlsError, BrokerUnreachableError, BusyError,
                                         ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
-                                        InvalidEvent, LogEvent, NotFoundError, NoticeEvent, ReplyEvent,
-                                        SessionClient, SessionEvent, SessionGoneError, SessionState, StateEvent,
-                                        StatusEvent, UnauthorizedError)
+                                        HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
+                                        ReplyEvent, Session, SessionClient, SessionEvent, SessionGoneError,
+                                        SessionState, StateEvent, StatusEvent, UnauthorizedError,
+                                        WorkspaceNotFoundError)
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
 
@@ -34,7 +36,7 @@ DELIVERY_TIMEOUT_S = 30.0      # DELIVERY_TIMEOUT
 DELIVERY_NOTICE_S = 5.0        # DELIVERY_NOTICE_INTERVAL
 RETRY_PAUSE_S = 1.0
 OLD_SESSION_WAIT_S = 600.0     # the longest wait for the reply of an old session after a change of agent
-DEFAULT_WORKSPACE = "voice_code_workspace"   # only this workspace gets force at the creation of a session
+DEFAULT_WORKSPACE = "voice_code_workspace"   # only this workspace gets force at the creation of a chat
 DEFAULT_MODEL = "default"                    # AGENT_MODEL: the DEFAULT_MODEL of the agent
 # The reason of a wait for each session state that the client knows.
 STATE_REASONS: dict[SessionState | None, str] = {
@@ -48,7 +50,7 @@ type ConnectionHandler = Callable[[bool], Awaitable[None] | None]
 
 
 EVENT_NAMES: dict[type[object], str] = {StateEvent: "state", StatusEvent: "status", ReplyEvent: "reply",
-                                NoticeEvent: "notice", LogEvent: "log"}
+                                NoticeEvent: "notice", ChatEvent: "chat", LogEvent: "log"}
 
 
 def event_name(event: Event) -> str:
@@ -56,23 +58,32 @@ def event_name(event: Event) -> str:
     return EVENT_NAMES[type(event)]
 
 
+def _json_value(value: object) -> JsonValue:
+    """A field as a JSON value. Enums give their value, times give ISO 8601, a nested object gives an object."""
+    if isinstance(value, enum.Enum):
+        return _json_value(value=value.value)
+    if isinstance(value, datetime.datetime):
+        return value.isoformat()
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_value(value=item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(value=item) for item in value]
+    return str(value)
+
+
 def event_body(event: Event) -> dict[str, JsonValue]:
     """The fields of an event as JSON values. Enums give their value, times give ISO 8601."""
-    body: dict[str, JsonValue] = {}
-    for key, value in dataclasses.asdict(event).items():
-        if isinstance(value, enum.Enum):
-            body[key] = value.value
-        elif isinstance(value, datetime.datetime):
-            body[key] = value.isoformat()
-        elif value is None or isinstance(value, (str, int, float, bool)):
-            body[key] = value
-        else:
-            body[key] = str(value)
-    return body
+    return {key: _json_value(value=value) for key, value in dataclasses.asdict(event).items()}
 
 
 class AgentClientError(RuntimeError):
     """A request to the Agent Broker failed."""
+
+
+class AgentBusyError(AgentClientError):
+    """The Agent Broker answered ``409`` ``busy``: a command of the session runs."""
 
 
 class DeliveryFailed(AgentClientError):
@@ -111,7 +122,7 @@ def instructions_text(system_prompt: str, kits: Sequence[str]) -> str:
 
 @dataclass
 class AgentSettings:
-    """The settings of a new session: the workspace and the model of each agent."""
+    """The settings of a new session and of a new chat: the workspace and the model of each agent."""
     workspace: str = DEFAULT_WORKSPACE
     model: str = DEFAULT_MODEL
     workspaces: dict[str, str] = field(default_factory=dict)
@@ -175,17 +186,19 @@ async def _call[T](handler: Callable[[T], Awaitable[None] | None] | None, arg: T
 class AgentClient:
     """The current agent and its session through the Agent Broker.
 
+    ``user`` is the user of the front end at the Agent Broker: the user of each new session.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
     """
 
     def __init__(
         self,
-        broker: BrokerClient,
+        broker: HttpBrokerClient,
         state_file: StateFile,
         default_agent: str,
         settings: Callable[[], AgentSettings],
         *,
+        user: str,
         on_event: EventHandler | None = None,
         on_connection: ConnectionHandler | None = None,
     ):
@@ -193,10 +206,12 @@ class AgentClient:
         self.state_file = state_file
         self.default_agent = default_agent
         self.settings = settings
+        self.user = user
         self.on_event = on_event
         self.on_connection = on_connection
         self.agent = default_agent
         self.session: SessionClient | None = None
+        self.chat: Chat | None = None           # the current chat of the session; None while it is not known
         self.state: SessionState | None = None
         self.connected = False
         self._state_changed = asyncio.Condition()
@@ -208,17 +223,22 @@ class AgentClient:
 
     @classmethod
     def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path, state_path: Path,
-             default_agent: str, settings: Callable[[], AgentSettings], *, reconnect_s: float = 5.0,
+             default_agent: str, settings: Callable[[], AgentSettings], *, user: str, reconnect_s: float = 5.0,
              on_event: EventHandler | None = None, on_connection: ConnectionHandler | None = None) -> AgentClient:
         broker = HttpBrokerClient(url, username, password, client_id, cert_file=cert_file,
                                   reconnect_interval=reconnect_s)
-        return cls(broker, StateFile(state_path), default_agent, settings,
+        return cls(broker, StateFile(state_path), default_agent, settings, user=user,
                    on_event=on_event, on_connection=on_connection)
 
     @property
     def session_id(self) -> str | None:
         """The ID of the session of the current agent, or None."""
         return self.session.session_id if self.session is not None else None
+
+    @property
+    def chat_id(self) -> str | None:
+        """The ID of the current chat of the session of the current agent, or None."""
+        return self.chat.id if self.chat is not None else None
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -242,60 +262,93 @@ class AgentClient:
 
     # --- sessions --------------------------------------------------------------------------
 
-    async def _new_session(self, agent: str) -> SessionClient:
+    async def _new_chat(self, agent: str) -> NewChat:
+        """A new chat with the workspace and the model of the agent. Only the default workspace gets force."""
         settings = self.settings()
         workspace = settings.workspace_of(agent)
         model = settings.model_of(agent)
         if model == DEFAULT_MODEL:
             model = (await self.broker.list_models(agent)).default
+        return NewChat(workspace=workspace, model=model, force=workspace == DEFAULT_WORKSPACE)
+
+    async def _new_session(self, agent: str) -> tuple[HttpSessionClient, Chat]:
+        """Create a session of the user with a new chat. Store its ID. Give the session client and the chat."""
+        settings = self.settings()
+        chat = await self._new_chat(agent=agent)
         listener, owner = self._listener()
-        session = await self.broker.create_session(agent, workspace, model, force=workspace == DEFAULT_WORKSPACE,
+        session = await self.broker.create_session(agent, self.user, chat,
                                                    instructions=settings.instructions or None,
                                                    on_connection=listener)
         owner.append(session)
         self.state_file.sessions[agent] = session.session_id
         self.state_file.save()
-        log.info("New session %s of the agent %s: workspace %s, model %s", session.session_id, agent, workspace, model)
-        return session
+        if session.created is None:
+            raise AgentClientError(f"the Agent Broker gave no session for {session.session_id}")
+        current = session.created.chat
+        log.info("New session %s of the agent %s for the user %s: chat %s, workspace %s, model %s", session.session_id,
+                 agent, self.user, current.id, current.workspace, current.model)
+        return session, current
 
     async def _open_session(self, force_new: bool = False) -> None:
         """Open the session client of the current agent: the stored session, or a new one."""
         async with self._session_lock:
             agent = self.agent
             stored = None if force_new else self.state_file.sessions.get(agent)
+            session: SessionClient
             if stored is not None:
                 listener, owner = self._listener()
                 session = self.broker.session(agent, stored, on_connection=listener)
                 owner.append(session)
                 log.info("Session %s of the agent %s", stored, agent)
-                await self._send_instructions(session)
+                info = await self._send_instructions(session)
+                chat = info.chat if info is not None else None
+                if chat is not None:
+                    log.info("Current chat %s of the session %s: workspace %s, model %s", chat.id, stored,
+                             chat.workspace, chat.model)
             else:
-                session = await self._new_session(agent)
+                session, chat = await self._new_session(agent=agent)
             self.session = session
+            self.chat = chat
             await self._set_state(None)
             self._session_task = asyncio.get_running_loop().create_task(self._session_events(session))
 
-    async def _send_instructions(self, session: SessionClient) -> None:
-        """Give the instructions to a stored session. The agent applies them only when they differ."""
+    async def _send_instructions(self, session: SessionClient) -> Session | None:
+        """Give the instructions to a stored session. The agent applies them only when they differ.
+
+        Give the session with its current chat, or None if the setting failed.
+        """
         try:
-            await session.set_settings(instructions=self.settings().instructions)
+            return await session.set_settings(instructions=self.settings().instructions)
         except BrokerError as exc:
             log.warning("The instructions of the session %s of the agent %s are not set: %s", session.session_id,
                         session.agent, exc)
+            return None
 
-    async def new_session(self) -> str:
-        """Start a new session of the current agent. The earlier session stays at the agent. Return the new ID."""
-        old, old_task, old_state = self.session, self._session_task, self.state
-        self.session, self._session_task = None, None
-        if old is not None:
-            asyncio.get_running_loop().create_task(self._close_old(old, old_task, old_state))
+    async def new_chat(self) -> Chat:
+        """Make a new chat the current chat of the session of the current agent. Give the new chat.
+
+        The chat gets the workspace and the model of the agent. The session and its stream stay. The earlier chat
+        stays at the agent. Raise AgentBusyError while a command runs: nothing changes. If the session is gone,
+        a new session with a new chat starts.
+        """
         try:
-            await self._open_session(force_new=True)
+            session = await self.ensure_session()
+            info = await session.select_chat(await self._new_chat(agent=session.agent))
+        except BusyError as exc:
+            raise AgentBusyError(f"the agent {self.agent} works on a command: {exc}") from exc
+        except WorkspaceNotFoundError as exc:
+            raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
+        except NotFoundError:
+            if self.session is not None:
+                await self._session_gone(self.session)
+            if self.chat is None:
+                raise AgentClientError(f"no new session of the agent {self.agent}") from None
+            return self.chat
         except BrokerError as exc:
-            raise AgentClientError(f"no new session of the agent {self.agent}: {exc}") from exc
-        if self.session is None:
-            raise AgentClientError("no session")
-        return self.session.session_id
+            raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
+        if session is self.session:
+            self.chat = info.chat
+        return info.chat
 
     async def ensure_session(self) -> SessionClient:
         if self.session is None:
@@ -312,6 +365,7 @@ class AgentClient:
         self.state_file.sessions.pop(session.agent, None)
         self.state_file.save()
         self.session = None
+        self.chat = None
         await self._set_state(None)
         try:
             await self._open_session(force_new=True)
@@ -349,6 +403,8 @@ class AgentClient:
                     continue
                 if session is self.session and isinstance(event, StateEvent):
                     await self._set_state(event.state)
+                if session is self.session and isinstance(event, ChatEvent):
+                    self.chat = event.chat
                 self._log_event(event)
                 await _call(self.on_event, event)
                 done = self._old_done.get(id(session))
@@ -385,6 +441,9 @@ class AgentClient:
             log.info("Reply of %s (%s): %s", event.agent, event.language, event.message)
         elif isinstance(event, NoticeEvent):
             log.info("Notice of %s (%s, %s): %s", event.agent, event.kind, event.language, event.text)
+        elif isinstance(event, ChatEvent):
+            log.info("Current chat of the session %s of %s: %s, workspace %s", event.session, event.agent,
+                     event.chat.id, event.chat.workspace)
 
     async def _set_state(self, state: SessionState | None) -> None:
         async with self._state_changed:
@@ -412,7 +471,7 @@ class AgentClient:
         self.agent = name
         self.state_file.agent = name
         self.state_file.save()
-        self.session, self._session_task = None, None
+        self.session, self._session_task, self.chat = None, None, None
         log.info("The current agent is %s", name)
         if old is not None:
             asyncio.get_running_loop().create_task(self._close_old(old, old_task, old_state))
@@ -591,5 +650,5 @@ class AgentClient:
             raise AgentClientError(str(exc)) from exc
 
 
-__all__ = ["AgentClient", "AgentClientError", "AgentSettings", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent", "NoticeEvent",
+__all__ = ["AgentBusyError", "AgentClient", "AgentClientError", "AgentSettings", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent", "NoticeEvent",
            "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]

@@ -78,8 +78,10 @@ class Job:
 
 
 class VoiceClient:
+    """The voice client of one front end. ``user`` is the user of the front end at the Agent Broker."""
+
     def __init__(self, conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore, front: FrontEnd,
-                 at_restart: Callable[[str], bool] = settings.applies_at_restart):
+                 at_restart: Callable[[str], bool] = settings.applies_at_restart, *, user: str):
         self.conf = conf
         self.front = front
         # The keys that apply only after a restart keep their start values. A front end with keys of
@@ -103,14 +105,14 @@ class VoiceClient:
             store.get_secret(vault=creds.vault, system=creds.broker_password.system, key=creds.broker_password.key),
             self.values.get_str("server.client_id"), settings.ca_file(self.values.get_str("server.ca_file")),
             settings.STATE_FILE, self.values.get_str("agents.default"),
-            lambda: settings.agent_settings(self.values.get_str, self.values.get),
+            lambda: settings.agent_settings(self.values.get_str, self.values.get), user=user,
             reconnect_s=self.values.get_float("server.reconnect_s"),
             on_event=self._agent_event, on_connection=self._agent_connection)
         self.recorder = SessionRecorder(
             settings.SESSIONS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.values.get_float("debug.recording.retention_days"),
             lambda: self.values.get_float("debug.recording.storage_max_mb"),
-            lambda: self.agents.session_id)
+            lambda: self.agents.session_id, agent_chat=lambda: self.agents.chat_id)
         self.outputs = Outputs(self._gap_s)
         self.outputs.add(SpeechChannel(self._play, self._speech_parts))
         self.outputs.add(RecordingChannel(self.recorder))
