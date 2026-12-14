@@ -54,7 +54,8 @@ class TextOutput:
         self._post = post
 
     def accepts(self, output: Output) -> bool:
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT) and bool(output.text.strip())
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT, OutputKind.KIT_REPLY) \
+            and bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
         if output.kind is OutputKind.INPUT:

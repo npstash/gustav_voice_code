@@ -477,9 +477,21 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-159 — Instructions of an agent session
 
 - **Trigger:** The voice client creates an agent session, or opens a stored agent session.
-- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT.
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
+
+#### REQ-190 — Kit command of a new agent chat
+
+- **Trigger:** The agent session of a conversation gets a new agent chat: the voice client creates the agent session, the user selects the command New chat (REQ-160), or the agent makes a new agent chat, e.g. after `/clear`.
+- **Pre-condition:** AGENT_KITS is not empty.
+- **Basic Flow:**
+  1. The voice client shall send the kit command to the agent as a command of the new agent chat, with the mode `text`. It shall send it before each later command of the conversation.
+  2. The kit command shall hold the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+  3. The voice client shall write the reply to the kit command to the text channel. It shall not speak it.
+  4. The voice client shall send the kit command to each agent chat one time.
+- **Alternative Flow:** The agent works on a command → the kit command waits until the agent is idle.
+- **Exception Flow:** The kit command does not go to the agent, or the agent reports a failure of the command → the voice client writes a WARNING. It uses the agent chat. It does not send the kit command again.
 
 #### REQ-160 — New chat
 

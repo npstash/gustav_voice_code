@@ -378,3 +378,9 @@
 - 20261214-59 Nestor 604257264b23 The app sends Hello with the protocol version and the speech side after each join; livekit_bot sends nothing before it; the voice_client API has the generic function Connection with the speech side, which starts and ends the recordings of each front end
 - 20261214-60 Nestor 604257264b23 With the speech side app, the front end returns an output when the app reports the end of its last speech item or the connection ends; without that report in PLAYBACK_REPORT_TIMEOUT the output ends with a WARNING
 - 20261214-61 Nestor 604257264b23 Each conversation has its own current language
+- 20261214-62 Nestor 16c5b0d802bf The steps for the agent kits go to the agent as a command of the voice client, the kit command, in each new agent chat; the instructions of an agent session hold only the fixed text
+- 20261214-63 Nestor 16c5b0d802bf The kit command is a separate command before the first command of the user in the agent chat
+- 20261214-64 Nestor 16c5b0d802bf An agent chat that the agent makes, e.g. after /clear, gets the kit command too: an agent chat from an event chat that the voice client did not select and that is newer than the earlier current agent chat
+- 20261214-65 Nestor 16c5b0d802bf The reply to the kit command goes to the text channel and is not spoken
+- 20261214-66 Nestor 16c5b0d802bf A kit command that fails gives a WARNING; the voice client uses the agent chat and sends no second kit command
+- 20261214-67 Fable-5.2 16c5b0d802bf Each other command waits until the kit command is sent, DELIVERY_TIMEOUT at most; an agent chat gets the kit command one time in a run of the process

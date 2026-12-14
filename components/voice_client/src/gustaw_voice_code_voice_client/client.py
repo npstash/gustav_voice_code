@@ -459,7 +459,13 @@ class VoiceClient:
                     status["language"] = event.language     # the language of the text, from the broker
                 self.feedback.on_status(status)
         elif isinstance(event, ReplyEvent):
-            asyncio.get_running_loop().create_task(self._speak_reply(event))
+            if self.agents.is_kit_command(command_id=event.command_id):
+                # The reply to the kit command is text only. It does not change the language.
+                asyncio.get_running_loop().create_task(self.feedback.say(
+                    event.message or message("empty_reply", event.language), event.language,
+                    kind=OutputKind.KIT_REPLY))
+            else:
+                asyncio.get_running_loop().create_task(self._speak_reply(event))
         elif isinstance(event, LogEvent):
             self.front.on_agent_log(event)
             # An ERROR line of the current agent is also a status for the cues. Other levels are never spoken.

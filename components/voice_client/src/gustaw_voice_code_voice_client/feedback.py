@@ -94,8 +94,9 @@ class SpeechChannel:
         self._prebuffer_s = prebuffer_s
 
     def accepts(self, output: Output) -> bool:
-        if output.kind is OutputKind.INPUT:
-            return False                         # the words of the user are not spoken back
+        if output.kind in (OutputKind.INPUT, OutputKind.KIT_REPLY):
+            # The words of the user are not spoken back. The reply to the kit command is text only.
+            return False
         return output.pcm is not None if output.kind is OutputKind.SOUND else bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:

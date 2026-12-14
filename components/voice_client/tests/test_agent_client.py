@@ -125,14 +125,11 @@ def test_first_start_creates_a_session_with_the_default_model(tmp_path: Path) ->
 
 
 def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_path: Path) -> None:
-    prompt = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",))
+    prompt = AgentSettings(system_prompt=" Speak short.\n")
 
     async def scenario(setup: Setup) -> None:
-        text = prompt.instructions
-        assert text.startswith("Speak short.\n\nAgent kits.") and ".agent_kits/<name>" in text
-        assert text.endswith("- example-kit: https://example.com/org/example-kit.git")
         client = await started(setup)
-        assert setup.creates()[0]["instructions"] == text
+        assert setup.creates()[0]["instructions"] == "Speak short."
         session_id, first_chat = client.session_id, client.chat_id
         assert session_id is not None and first_chat is not None
         chat = await client.new_chat()                          # the command "New chat"
@@ -150,6 +147,98 @@ def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_pa
         assert setup.broker.instructions[session_id] == "Speak long."
 
     run(tmp_path, scenario, prompt)
+
+
+KITS = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",))
+LATER = "2026-11-16T11:00:00Z"      # after the time of each chat of the fake
+
+
+def answer_each_command(setup: Setup, failed: bool = False) -> None:
+    """Let the agent of the fake end each command: a reply, or a notice command_failed, then the state idle."""
+    def answer(session_id: str, body: JsonObject) -> None:
+        session = setup.broker.sessions[session_id]
+        same: JsonObject = {"agent": session["agent"], "session": session_id}
+        if failed:
+            setup.broker.push(session_id, "notice", {**same, "kind": "command_failed", "command_id": body["id"],
+                                                     "text": "the agent failed", "language": "en"})
+        else:
+            setup.broker.push(session_id, "reply", {**same, "command_id": body["id"], "message": "done",
+                                                    "language": "en"})
+        session["state"] = "idle"
+        setup.broker.push(session_id, "state", {**same, "state": "idle"})
+    setup.broker.on_command = answer
+
+
+async def idle_after(setup: Setup, client: AgentClient, commands: int) -> None:
+    await until(lambda: len(setup.commands()) == commands and client.state == SessionState.IDLE)
+
+
+def test_each_new_chat_gets_the_kit_command_one_time(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        answer_each_command(setup=setup)
+        text = KITS.kit_command
+        assert text.startswith("Agent kits.") and ".agent_kits/<name>" in text
+        assert "\n- example-kit: https://example.com/org/example-kit.git\n" in text
+        client = await started(setup)
+        assert setup.creates()[0]["instructions"] == "Speak short."     # the kit steps are no instructions
+        await idle_after(setup=setup, client=client, commands=1)        # the chat of the new session
+        first = setup.commands()[0]
+        assert (first["text"], first["mode"]) == (text, "text") and client.is_kit_command(command_id=str(first["id"]))
+        await until(lambda: any(isinstance(e, ReplyEvent) for e in setup.events))   # the caller gets the reply
+        session_id = client.session_id
+        assert session_id is not None
+        await client.new_chat()                                         # the command "New chat"
+        await idle_after(setup=setup, client=client, commands=2)
+        assert setup.commands()[1]["text"] == text
+        made = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.chats[made]["created_at"] = LATER
+        setup.broker.change_chat(session_id=session_id, chat_id=made)   # as the agent after /clear
+        await idle_after(setup=setup, client=client, commands=3)
+        assert setup.commands()[2]["text"] == text and client.chat_id == made
+        older = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.change_chat(session_id=session_id, chat_id=older)  # another client selects an older chat
+        await until(lambda: client.chat_id == older)
+        command_id = await client.send_command("next", "text")
+        assert not client.is_kit_command(command_id=command_id) and not client.is_kit_command(command_id=None)
+        await idle_after(setup=setup, client=client, commands=4)
+        assert setup.commands()[3]["text"] == "next"                    # the older chat got no kit command
+        setup.broker.change_chat(session_id=session_id, chat_id=made)   # a chat that has the kit command already
+        await until(lambda: client.chat_id == made)
+        await client.close()
+        again = await started(setup)                                    # a restart: the stored session and its chat
+        assert again.session_id == session_id and again.chat_id == made
+        await again.send_command("after the restart", "text")
+        assert [c["text"] for c in setup.commands()[4:]] == ["after the restart"]
+
+    run(tmp_path, scenario, KITS)
+
+
+def test_the_first_command_follows_the_kit_command(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        answer_each_command(setup=setup)
+        client = setup.make_client()
+        await client.start()
+        await client.send_command("first", "text", timeout_s=WAIT_S)    # at once, before the session connects
+        assert [c["text"] for c in setup.commands()] == [KITS.kit_command, "first"]
+
+    run(tmp_path, scenario, KITS)
+
+
+def test_a_failed_kit_command_gives_a_warning_and_no_retry(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        answer_each_command(setup=setup, failed=True)
+        handler = Collector()
+        logs.add_handler(handler)
+        client = await started(setup)
+        await idle_after(setup=setup, client=client, commands=1)
+        await until(lambda: any("kit command" in line for line in handler.lines(logging.WARNING)))
+        kit_id = setup.commands()[0]["id"]
+        assert handler.lines(logging.WARNING) == [f"The kit command {kit_id} of the agent claude failed: "
+                                                  "the agent failed"]
+        await client.send_command("next", "text")                       # the chat is used
+        assert [c["text"] for c in setup.commands()] == [KITS.kit_command, "next"]
+
+    run(tmp_path, scenario, KITS)
 
 
 def test_new_chat_while_a_command_runs_changes_nothing(tmp_path: Path) -> None:

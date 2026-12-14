@@ -107,7 +107,7 @@ class FakeText:
         self.posted: list[Output] = []
 
     def accepts(self, output: Output) -> bool:
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT)
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT, OutputKind.KIT_REPLY)
 
     async def prepare(self, output: Output) -> Delivery:
         async def post() -> None:
@@ -189,6 +189,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     conf.set("server.url", broker.url)
     conf.set("server.ca_file", broker.tls.cert.as_posix())
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
+    conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
     front = FakeFront()
@@ -497,6 +498,29 @@ def test_status_lines(tmp_path: Path) -> None:
         assert any(line.startswith("model files: ") for line in lines)
 
     run(tmp_path, scenario)
+
+
+def test_the_reply_to_the_kit_command_is_posted_and_not_spoken(tmp_path: Path) -> None:
+    """The new chat of the first session gets the kit command. Its reply is text only and keeps the language."""
+    async def scenario(rig: Rig) -> None:
+        for _ in range(500):
+            if rig.front.text.posted:
+                break
+            await asyncio.sleep(0.01)
+        await wait_listening(rig.voice)
+        assert [c["mode"] for c in rig.broker.commands] == ["text"]
+        kit_text = str(rig.broker.commands[0]["text"])
+        assert kit_text.startswith("Agent kits.") and "polsku-kit" in kit_text
+        assert [(o.kind, o.text, o.language) for o in rig.front.text.posted] == [
+            (OutputKind.KIT_REPLY, f"reply to {kit_text}", "pl")]
+        assert not any("reply to" in text for text in rig.front.spoken)
+        assert rig.voice.language == "en"
+        assert rig.voice.utterance("7", UTTERANCE)          # the next command is a usual command
+        await wait_listening(rig.voice)
+        assert rig.front.replies == ["reply to git push the branch"]
+        assert "en|reply to git push the branch" in rig.front.spoken
+
+    run(tmp_path, scenario, agents__kits=["https://example.com/org/polsku-kit"])
 
 
 def test_a_background_result_is_spoken_in_its_language_and_posted(tmp_path: Path) -> None:

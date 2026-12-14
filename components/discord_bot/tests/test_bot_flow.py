@@ -114,6 +114,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     conf.set("discord.allowed_user_ids", ["7"])
     conf.set("discord.user", "user-1")
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
+    conf.set("agents.kits", [])                 # no kit command
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
     bot = RigBot(conf, CREDENTIALS, RIG_STORE[0])
@@ -232,8 +233,8 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
     posted, kinds = asyncio.run(scenario())
     assert [len(p) for p in posted[:3]] == [1801, 1801, 900]
     assert posted[3] == "> run the tests"              # a spoken command is a quote block
-    # reply, notice, message, cue, sound, input, an empty reply
-    assert kinds == [True, True, False, False, False, True, False]
+    # reply, notice, message, cue, sound, input, kit_reply, an empty reply
+    assert kinds == [True, True, False, False, False, True, True, False]
 
 
 def test_audio_conversion() -> None:

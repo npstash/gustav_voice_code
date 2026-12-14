@@ -24,6 +24,7 @@ from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailable
                                         BrokerEvent, BrokerTlsError, BrokerUnreachableError, BusyError,
                                         ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
                                         HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
+                                        NoticeKind,
                                         ReplyEvent, Session, SessionClient, SessionEvent, SessionGoneError,
                                         SessionState, StateEvent, StatusEvent, UnauthorizedError,
                                         WorkspaceNotFoundError)
@@ -94,6 +95,7 @@ class DeliveryFailed(AgentClientError):
         self.reason = reason
 
 
+KIT_FAILURES = (NoticeKind.COMMAND_FAILED, NoticeKind.COMMAND_DROPPED)
 KITS_FOLDER = ".agent_kits"      # the folder of the workspace into which the agent clones a kit
 
 
@@ -102,22 +104,20 @@ def kit_name(url: str) -> str:
     return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
-def instructions_text(system_prompt: str, kits: Sequence[str]) -> str:
-    """The instructions of a session: the fixed part, then the steps for the agent kits."""
-    parts = [system_prompt.strip()] if system_prompt.strip() else []
-    if kits:
-        lines = [
-            "Agent kits. An agent kit is a git repository with rules for agents in its file AGENTS.md.",
-            "At the start of the session, before the first answer, do these steps for each kit of the list:",
-            "1. If the workspace holds the kit already, e.g. as a folder or a git submodule, use that copy.",
-            f"2. Else clone the kit into the folder {KITS_FOLDER}/<name> of the workspace. If this folder exists, "
-            "update it with git pull.",
-            "3. Read the file AGENTS.md of the kit. Apply its rules in this session.",
-            "Kits:",
-            *(f"- {kit_name(url)}: {url}" for url in kits),
-        ]
-        parts.append("\n".join(lines))
-    return "\n\n".join(parts)
+def kit_command_text(kits: Sequence[str]) -> str:
+    """The kit command: the steps for the agent kits, as one command of the user."""
+    lines = [
+        "Agent kits. An agent kit is a git repository with rules for agents in its file AGENTS.md.",
+        "Before you answer, do these steps for each kit of the list:",
+        "1. If the workspace holds the kit already, e.g. as a folder or a git submodule, use that copy.",
+        f"2. Else clone the kit into the folder {KITS_FOLDER}/<name> of the workspace. If this folder exists, "
+        "update it with git pull.",
+        "3. Read the file AGENTS.md of the kit. Apply its rules in this chat.",
+        "Kits:",
+        *(f"- {kit_name(url=url)}: {url}" for url in kits),
+        "Then reply with one short sentence: the result.",
+    ]
+    return "\n".join(lines)
 
 
 @dataclass
@@ -132,8 +132,13 @@ class AgentSettings:
 
     @property
     def instructions(self) -> str:
-        """The instructions of the voice client for the agent in a session: the fixed part, then the agent kits."""
-        return instructions_text(self.system_prompt, self.kits)
+        """The instructions of the voice client for the agent in a session: the fixed part."""
+        return self.system_prompt.strip()
+
+    @property
+    def kit_command(self) -> str:
+        """The kit command for each new chat. Empty without agent kits."""
+        return kit_command_text(kits=self.kits) if self.kits else ""
 
     def workspace_of(self, agent: str) -> str:
         return self.workspaces.get(agent, self.workspace)
@@ -221,6 +226,9 @@ class AgentClient:
         self._session_lock = asyncio.Lock()
         # An old session client after a change of agent: set when its agent works no more.
         self._old_done: dict[int, asyncio.Event] = {}
+        self._kit_chats: set[str] = set()       # the chats that got the kit command
+        self._kit_commands: set[str] = set()    # the IDs of the kit commands
+        self._kit_tasks: set[asyncio.Task[None]] = set()
 
     @classmethod
     def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path, state_path: Path,
@@ -259,7 +267,7 @@ class AgentClient:
             log.warning("No session of the agent %s: %s", self.agent, exc)
 
     async def close(self) -> None:
-        for task in [*self._tasks, *([self._session_task] if self._session_task else [])]:
+        for task in [*self._tasks, *self._kit_tasks, *([self._session_task] if self._session_task else [])]:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
@@ -326,6 +334,8 @@ class AgentClient:
             if session.connection_state != ConnectionState.CLOSED:
                 # The state of the new session: it can connect before it is current, or be down.
                 self._connection_changed(state=session.connection_state)
+            if stored is None and chat is not None:
+                self._start_kits(chat=chat)
             return stored is None
 
     async def _send_instructions(self, session: SessionClient) -> Session | None:
@@ -395,7 +405,36 @@ class AgentClient:
             raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
         if session is self.session:
             self._set_chat(chat=info.chat)
+            self._start_kits(chat=info.chat)
         return info.chat
+
+    # --- agent kits ------------------------------------------------------------------------
+
+    def is_kit_command(self, command_id: str | None) -> bool:
+        """True if the command is a kit command of this client. Its reply is not a reply to the user."""
+        return command_id in self._kit_commands
+
+    def _start_kits(self, chat: Chat) -> None:
+        """Send the kit command to a new chat of the current session. Each chat gets it one time."""
+        text = self.settings().kit_command
+        if not text or chat.id in self._kit_chats:
+            return
+        self._kit_chats.add(chat.id)
+        command_id = str(uuid.uuid4())
+        self._kit_commands.add(command_id)
+        task = asyncio.get_running_loop().create_task(self._send_kits(chat=chat, command_id=command_id, text=text))
+        self._kit_tasks.add(task)
+        task.add_done_callback(self._kit_tasks.discard)
+
+    async def _send_kits(self, chat: Chat, command_id: str, text: str) -> None:
+        """Send the kit command. It waits while the agent is busy. A failure gives a WARNING and no retry."""
+        try:
+            await self.send_command(text=text, mode=CommandMode.TEXT.value, on_queued=lambda waiting: None,
+                                    command_id=command_id)
+        except AgentClientError as exc:
+            log.warning("The kit command of the chat %s of the agent %s was not sent: %s", chat.id, chat.agent, exc)
+            return
+        log.info("Kit command %s sent to the chat %s of the agent %s", command_id, chat.id, chat.agent)
 
     async def ensure_session(self) -> SessionClient:
         if self.session is None:
@@ -453,7 +492,16 @@ class AgentClient:
                 if session is self.session and isinstance(event, StateEvent):
                     await self._set_state(event.state)
                 if session is self.session and isinstance(event, ChatEvent):
+                    earlier = self.chat
                     self._set_chat(chat=event.chat)
+                    # A newer chat that this client did not select: the agent made it, e.g. after /clear.
+                    if earlier is not None and event.chat.id != earlier.id \
+                            and event.chat.created_at > earlier.created_at:
+                        self._start_kits(chat=event.chat)
+                if isinstance(event, NoticeEvent) and event.kind in KIT_FAILURES \
+                        and self.is_kit_command(command_id=event.command_id):
+                    log.warning("The kit command %s of the agent %s failed: %s", event.command_id, event.agent,
+                                event.text)
                 self._log_event(event)
                 await _call(self.on_event, event)
                 done = self._old_done.get(id(session))
@@ -557,6 +605,7 @@ class AgentClient:
         on_queued: Callable[[bool], None] | None = None,
         timeout_s: float = DELIVERY_TIMEOUT_S,
         notice_s: float = DELIVERY_NOTICE_S,
+        command_id: str | None = None,
     ) -> str:
         """Send one command to the current session. Return its ID.
 
@@ -570,8 +619,15 @@ class AgentClient:
         time limit. ``on_queued(True)`` is called when the command starts to wait for the busy
         session, ``on_queued(False)`` when it stops. If the reason changes from busy, a new
         ``timeout_s`` starts.
+
+        ``command_id`` gives the ID of a kit command. Each other command waits first, for ``timeout_s`` at
+        most, until the kit commands of this client are sent: a new chat gets its kit command first.
         """
-        command_id = str(uuid.uuid4())
+        if command_id is None:
+            kits = [task for task in self._kit_tasks if not task.done()]
+            if kits:
+                await asyncio.wait(kits, timeout=timeout_s)
+            command_id = str(uuid.uuid4())
         progress: dict[str, str] = {"reason": "unreachable", "detail": ""}
 
         async def notices() -> None:
