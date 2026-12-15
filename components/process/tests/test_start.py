@@ -50,7 +50,9 @@ def test_the_default_files_of_all_components_and_one_local_file(tmp_path: Path) 
     assert conf.get("frontends.discord") is True
     assert conf.get("discord.typed_mode") == "voice" and conf.get("guard.enabled") is True
     assert conf.get("server.client_id") == "voice_code" and conf.get("watchdog.heartbeat_s") == 60
+    assert conf.get("frontends.livekit") is False and conf.get("login.port") == 38447
     assert [front.name for front in settings.enabled(conf=conf)] == ["discord"]
+    assert settings.applies_at_restart("livekit.rejoin_s") and settings.applies_at_restart("login.listen")
     assert settings.applies_at_restart("frontends.discord") and settings.applies_at_restart("discord.guild_id")
     assert not settings.applies_at_restart("guard.enabled") and not settings.applies_at_restart("watchdog.heartbeat_s")
     assert settings.applies_at_restart("server.url")
@@ -70,13 +72,25 @@ def test_the_start_needs_a_front_end_and_the_discord_user(tmp_path: Path) -> Non
     with pytest.raises(ConfigError, match="no front end is on"):
         settings.load_for_start(local_path=local_file(tmp_path, off))
     assert settings.secret_refs(conf=settings.load(local_path=local_file(tmp_path, off))) == []
+    both = "discord:\n  user: owner\nfrontends:\n  livekit: true\n"
+    with pytest.raises(ConfigError, match="livekit.public_url is empty"):
+        settings.load_for_start(local_path=local_file(tmp_path, both))
+    conf = settings.load_for_start(local_path=local_file(
+        tmp_path, both + "livekit:\n  public_url: wss://livekit.example.org\n"))
+    assert [front.name for front in settings.enabled(conf=conf)] == ["discord", "livekit"]
+    assert [ref.key for ref in settings.secret_refs(conf=conf)] == ["token", "api_key", "api_secret"]
+    only = "frontends:\n  discord: false\n  livekit: true\nlivekit:\n  public_url: wss://livekit.example.org\n"
+    conf = settings.load_for_start(local_path=local_file(tmp_path, only))     # no DISCORD_USER is necessary
+    assert [front.name for front in settings.enabled(conf=conf)] == ["livekit"]
+    assert [ref.env for ref in settings.secret_refs(conf=conf)] == ["GUSTAW_VOICE_CODE_LIVEKIT_API_KEY",
+                                                                    "GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET"]
 
 
 def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_path: Path,
                                                                            monkeypatch: pytest.MonkeyPatch,
                                                                            capsys: pytest.CaptureFixture[str]) -> None:
     cert = make_tls_files(tmp_path / "tls").cert
-    local = local_file(tmp_path, f"server:\n  ca_file: {cert.as_posix()}\nfrontends:\n  discord: false\n")
+    local = local_file(tmp_path, f"server:\n  ca_file: {cert.as_posix()}\nfrontends:\n  discord: false\n  livekit: false\n")
     monkeypatch.setattr(voice_settings, "LOG_FILE", tmp_path / "logs" / "gustaw_voice_code.log")
     monkeypatch.setattr(settings, "load_for_start", lambda: _load_for_start(local))
     assert start.main() == 1

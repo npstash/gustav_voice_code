@@ -15,6 +15,7 @@ from secrets_rig import CREDENTIALS
 
 from gustaw_voice_code_voice_client import logs, settings
 from gustaw_voice_code_voice_client.client import LISTENING, Conversation, VoiceClient
+from gustaw_voice_code_voice_client.config import ConfigFile
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustaw_voice_code_voice_client.multilingual import Span
 from gustaw_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
@@ -231,14 +232,17 @@ def point_settings_at(tmp_path: Path) -> None:
 
 
 async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = reply_script,
-                   changes: Mapping[str, JsonValue] | None = None) -> Rig:
+                   changes: Mapping[str, JsonValue] | None = None,
+                   load: Callable[[Path], ConfigFile] | None = None) -> Rig:
+    """``load(path)`` loads the configuration with the copy ``path`` of the default file of voice_client, e.g.
+    with the default file of a front end."""
     logs.setup({}, None, settings.COMPONENTS)
     broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await broker.start()
     point_settings_at(tmp_path=tmp_path)
     path = tmp_path / "config.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
-    conf = settings.load(path, None)
+    conf = load(path) if load is not None else settings.load(path, None)
     conf.set("server.url", broker.url)
     conf.set("server.ca_file", broker.tls.cert.as_posix())
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap

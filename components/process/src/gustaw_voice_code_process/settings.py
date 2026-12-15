@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from gustaw_voice_code_discord_bot.frontend import DiscordStart
+from gustaw_voice_code_livekit_bot.frontend import LivekitStart
 from gustaw_voice_code_voice_client import config as cfg
 from gustaw_voice_code_voice_client import settings as voice_settings
 from gustaw_voice_code_voice_client.credentials import SecretRef
@@ -20,7 +21,7 @@ CONFIG_FILE = COMPONENT / "config" / "config.yaml"
 SECTION = "frontends"
 
 # The front end start of each front end of the process.
-FRONT_ENDS: tuple[FrontEndStart, ...] = (DiscordStart(),)
+FRONT_ENDS: tuple[FrontEndStart, ...] = (DiscordStart(), LivekitStart())
 
 
 def _switch(value: JsonValue) -> None:

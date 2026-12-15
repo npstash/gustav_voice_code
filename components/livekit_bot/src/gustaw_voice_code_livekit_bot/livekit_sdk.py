@@ -1,0 +1,177 @@
+"""The room server of the LiveKit Python SDK. Only this module loads the SDK."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+
+from gustaw_voice_code_voice_client import logs
+from gustaw_voice_code_voice_client.pcm import MODEL_RATE, Pcm
+from livekit import rtc
+
+from . import messages
+from .sdk import RoomError, RoomEvents
+
+log = logs.get("watchdog")
+
+SPEECH_TRACK = "speech"
+SOURCE_RATE = 48000          # the rate of the audio source; the SDK converts a part with another rate
+QUEUE_MS = 1000              # the audio that the source holds: capture_frame waits when it is full
+FRAME_MS = 20
+
+
+class LivekitSession:
+    """livekit_bot in one room of the LiveKit server."""
+
+    def __init__(self, room: rtc.Room, events: RoomEvents):
+        self._room = room
+        self._events = events
+        self._leaving = False
+        self._readers: dict[str, asyncio.Task[None]] = {}      # the reader of each subscribed audio track
+        self._source: rtc.AudioSource | None = None
+        self._publication: rtc.LocalTrackPublication | None = None
+        room.on("participant_connected", self._joined)
+        room.on("participant_disconnected", self._left)
+        room.on("track_subscribed", self._subscribed)
+        room.on("track_unsubscribed", self._unsubscribed)
+        room.on("track_muted", self._muted)
+        room.on("track_unmuted", self._unmuted)
+        room.on("disconnected", self._disconnected)
+
+    def register(self) -> None:
+        """Register the RPC methods. Give the participants that are in the room already."""
+        for method in messages.METHODS:
+            self._room.local_participant.register_rpc_method(method)(self._handler(method=method))
+        for participant in self._room.remote_participants.values():
+            self._joined(participant)
+            for publication in participant.track_publications.values():
+                track = publication.track
+                if track is not None and track.kind == rtc.TrackKind.KIND_AUDIO:
+                    self._read(track=track, identity=participant.identity, sid=publication.sid)
+                    self._events.muted(participant.identity, publication.muted)
+
+    def _handler(self, method: str):  # type: ignore[no-untyped-def]
+        async def handle(data: rtc.RpcInvocationData) -> str:
+            try:
+                return await self._events.rpc(method, data.caller_identity, data.payload)
+            except messages.RpcRefused as refused:
+                raise rtc.RpcError(refused.code, refused.message) from None
+        return handle
+
+    # --- events of the room ----------------------------------------------------------------------
+
+    def _joined(self, participant: rtc.RemoteParticipant) -> None:
+        self._events.participant_joined(participant.identity, participant.sid)
+
+    def _left(self, participant: rtc.RemoteParticipant) -> None:
+        self._events.participant_left(participant.identity, participant.sid)
+
+    def _subscribed(self, track: rtc.Track, publication: rtc.RemoteTrackPublication,
+                    participant: rtc.RemoteParticipant) -> None:
+        if track.kind == rtc.TrackKind.KIND_AUDIO:
+            self._read(track=track, identity=participant.identity, sid=publication.sid)
+            self._events.muted(participant.identity, publication.muted)
+
+    def _unsubscribed(self, track: rtc.Track, publication: rtc.RemoteTrackPublication,
+                      participant: rtc.RemoteParticipant) -> None:
+        reader = self._readers.pop(publication.sid, None)
+        if reader is not None:
+            reader.cancel()
+
+    def _muted(self, participant: rtc.Participant, publication: rtc.TrackPublication) -> None:
+        if participant.identity != self._room.local_participant.identity:
+            self._events.muted(participant.identity, True)
+
+    def _unmuted(self, participant: rtc.Participant, publication: rtc.TrackPublication) -> None:
+        if participant.identity != self._room.local_participant.identity:
+            self._events.muted(participant.identity, False)
+
+    def _disconnected(self, reason: object) -> None:
+        for reader in self._readers.values():
+            reader.cancel()
+        self._readers.clear()
+        if not self._leaving:
+            log.warning("LiveKit: the connection to the room %s ended: %s", self._room.name, reason)
+            self._events.disconnected()
+
+    def _read(self, track: rtc.Track, identity: str, sid: str) -> None:
+        """Read an audio track as 16 kHz mono. A new track gets a new reader."""
+        async def read() -> None:
+            stream = rtc.AudioStream(track, sample_rate=MODEL_RATE, num_channels=1)
+            try:
+                async for event in stream:
+                    self._events.audio(identity, bytes(event.frame.data))
+            finally:
+                await stream.aclose()
+
+        old = self._readers.pop(sid, None)
+        if old is not None:
+            old.cancel()
+        self._readers[sid] = asyncio.get_running_loop().create_task(read())
+
+    # --- the session -------------------------------------------------------------------------------
+
+    async def send_text(self, topic: str, text: str, identity: str) -> None:
+        await self._room.local_participant.send_text(text, topic=topic, destination_identities=[identity])
+
+    async def start_speech(self) -> None:
+        if self._publication is not None:
+            return
+        self._source = rtc.AudioSource(SOURCE_RATE, 1, queue_size_ms=QUEUE_MS)
+        track = rtc.LocalAudioTrack.create_audio_track(SPEECH_TRACK, self._source)
+        options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
+        self._publication = await self._room.local_participant.publish_track(track, options)
+
+    async def stop_speech(self) -> None:
+        publication, self._publication = self._publication, None
+        source, self._source = self._source, None
+        if publication is not None:
+            with contextlib.suppress(Exception):
+                await self._room.local_participant.unpublish_track(publication.sid)
+        if source is not None:
+            with contextlib.suppress(Exception):
+                await source.aclose()
+
+    async def play(self, pcm: Pcm) -> None:
+        source = self._source
+        if source is None:
+            return
+        step = pcm.rate * FRAME_MS // 1000 * 2
+        for start in range(0, len(pcm.data), step):
+            chunk = pcm.data[start:start + step]
+            if self._source is not source:
+                return
+            await source.capture_frame(rtc.AudioFrame(data=chunk, sample_rate=pcm.rate, num_channels=1,
+                                                      samples_per_channel=len(chunk) // 2))
+
+    async def wait_playout(self) -> None:
+        if self._source is not None:
+            await self._source.wait_for_playout()
+
+    def clear_playback(self) -> None:
+        if self._source is not None:
+            self._source.clear_queue()
+
+    async def leave(self) -> None:
+        self._leaving = True
+        for reader in self._readers.values():
+            reader.cancel()
+        self._readers.clear()
+        with contextlib.suppress(Exception):
+            await self._room.disconnect()
+
+
+class LivekitServer:
+    """The LiveKit server through the SDK."""
+
+    async def join(self, url: str, token: str, events: RoomEvents) -> LivekitSession:
+        room = rtc.Room()
+        session = LivekitSession(room=room, events=events)
+        try:
+            await room.connect(url, token, rtc.RoomOptions(auto_subscribe=True))
+        except Exception as exc:  # noqa: BLE001 - the SDK raises its own errors for each failed join
+            raise RoomError(str(exc)) from exc
+        session.register()
+        return session
+
+
+__all__ = ["LivekitServer", "LivekitSession"]

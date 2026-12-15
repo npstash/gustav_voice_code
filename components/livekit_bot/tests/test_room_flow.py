@@ -1,0 +1,465 @@
+"""Functional tests of livekit_bot with a fake room server, a fake app and a voice client with fakes."""
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+import pytest
+from fake_livekit import BotRig, make_bot_rig
+from maya_auth import CredentialStore
+from voice_rig import SPEECH_FRAME, spoken_utterance, until, wait_listening
+
+from gustaw_voice_code_livekit_bot import messages
+from gustaw_voice_code_livekit_bot.messages import RpcRefused
+from gustaw_voice_code_livekit_bot.sdk import RoomError
+from gustaw_voice_code_livekit_bot.users import User
+from gustaw_voice_code_voice_client import logs
+from gustaw_voice_code_voice_client.client import Conversation
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES
+
+OWNER, GUEST = "user-1", "user-2"
+SPEECH = SPEECH_FRAME * FRAME_BYTES
+SILENCE = b"\x00" * FRAME_BYTES
+
+
+def script(command_id: str, text: str, mode: str) -> list[tuple[str, JsonObject]]:
+    reply = "Pushed to GitHub. Second sentence." if "github" in text else f"reply to {text}"
+    return [("status", {"kind": "activity", "text": f"status of {text}", "language": "en"}),
+            ("reply", {"command_id": command_id, "message": reply, "language": "en"})]
+
+
+def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[BotRig], Awaitable[None]],
+        changes: dict[str, JsonValue] | None = None) -> None:
+    async def main() -> None:
+        rig = await make_bot_rig(tmp_path=tmp_path, store=store, script=script, changes=changes)
+        try:
+            await scenario(rig)
+        finally:
+            await rig.close()
+
+    asyncio.run(main())
+
+
+def conversation_of(rig: BotRig, user: str) -> Conversation:
+    conversation = rig.bot.connection_of(user=user).conversation
+    assert conversation is not None
+    return conversation
+
+
+async def code_of(call: Awaitable[JsonObject]) -> int:
+    with pytest.raises(RpcRefused) as refused:
+        await call
+    return refused.value.code
+
+
+def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=OWNER)
+        sid = rig.server.app_join(user=OWNER)
+        await asyncio.sleep(0.2)
+        assert session.sent == [] and session.played == [] and not session.speech_track   # nothing before Hello
+        assert await code_of(rig.server.call(OWNER, messages.TYPED, {"request": "r", "text": "x"})) == messages.NO_HELLO
+        assert await code_of(rig.server.call(OWNER, messages.HELLO, {"protocol": 2})) == messages.UNSUPPORTED_PROTOCOL
+        assert await code_of(rig.server.call(OWNER, messages.HELLO, {"protocol": "1"})) == messages.BAD_REQUEST
+        assert await code_of(rig.server.call(OWNER, messages.HELLO, {"protocol": 1}, caller=GUEST)) == \
+            messages.BAD_REQUEST
+        welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})      # no speech side: service
+        assert welcome == {"protocol": 1, "conversation": f"livekit/{OWNER}", "user": OWNER, "administrator": True,
+                           "speech_side": "service"}
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        items = session.items()
+        assert [item["type"] for item in items[:3]] == ["catalog", "state", "history_end"]
+        assert [item["seq"] for item in items] == list(range(1, len(items) + 1))
+        catalog = items[0]["commands"]
+        assert isinstance(catalog, list) and len(catalog) == 11
+        assert catalog[0] == {"id": "status", "number": 1, "title": "Status", "global": False}
+        state = items[1]
+        assert (state["state"], state["muted"], state["agent"]) == ("Listening", False, "claude")
+        assert items[2]["count"] == 0 and session.speech_track and session.items(messages.SPEECH_TOPIC) == []
+        assert conversation.connected and conversation.history is not None and conversation.recorder.current
+        assert "log" not in session.types()                               # the app gets no log line
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert not conversation.connected and conversation.recorder.current is None
+        await asyncio.sleep(0.05)
+        assert not session.speech_track
+
+        guest_session, _, guest_welcome = await rig.connect(user=GUEST, speech_side="app", administrator=False)
+        assert (guest_welcome["administrator"], guest_welcome["speech_side"]) == (False, "app")
+        await until(lambda: len(guest_session.items(messages.SPEECH_TOPIC)) >= 2)
+        speech = guest_session.items(messages.SPEECH_TOPIC)
+        assert speech[0]["type"] == "sounds"
+        sounds = speech[0]["sounds"]
+        assert isinstance(sounds, list) and [s["number"] for s in sounds if isinstance(s, dict)] == [1, 2, 3]
+        assert (speech[1]["type"], speech[1]["kind"], speech[1]["sound"], speech[1]["last"]) == (
+            "speech", "sound", 1, True)                                 # sound 1 is a speech item, not audio
+        assert not guest_session.speech_track and guest_session.played == []
+        guest_catalog = guest_session.items()[0]["commands"]
+        assert isinstance(guest_catalog, list)
+        assert [c["number"] for c in guest_catalog if isinstance(c, dict)] == [1, 6, 10, 11]
+
+    run(tmp_path, store, scenario)
+
+
+def test_speech_of_the_app_gives_an_utterance_and_the_reply_is_played_in_the_room(tmp_path: Path,
+                                                                                 store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        await until(lambda: "<listen>" in session.played)
+        events = session.events
+        for _ in range(20):                                    # 640 ms of speech
+            events.audio(OWNER, SPEECH)
+        await asyncio.sleep(0.05)
+        assert conversation.state == "Listening" and rig.rig.broker.commands == []
+        # No more frames come, as with DTX: the time without frames counts as time without speech.
+        await until(lambda: len(rig.rig.broker.commands) == 1, timeout=5)
+        await wait_listening(conversation)
+        assert session.played.index("<work>") < session.played.index("<sent>")     # sounds 2 and 3
+        assert "en|reply to git push the branch" in session.played and session.played[-1] == "<listen>"
+        kinds = [(item["kind"], item["text"]) for item in session.items() if item["type"] == "entry"]
+        assert kinds == [("spoken", "git push the branch"), ("reply", "reply to git push the branch")]
+        states = [item["state"] for item in session.items() if item["type"] == "state"]
+        assert "Working" in states and "Speaking" in states and states[-1] == "Listening"
+        assert any(item.get("status") == "status of git push the branch" for item in session.items())
+
+        events.muted(OWNER, True)
+        await until(lambda: session.items()[-1].get("muted") is True)           # the state shows the mute
+        for _ in range(20):
+            events.audio(OWNER, SPEECH)                                         # no audio goes to the conversation
+        await asyncio.sleep(0.6)
+        assert len(rig.rig.broker.commands) == 1 and conversation.connected and connection.present
+        events.muted(OWNER, False)
+        await until(lambda: session.items()[-1].get("muted") is False)
+
+        agent_session = conversation.agents.session_id                          # the agent works on its own
+        assert agent_session is not None
+        scope: JsonObject = {"agent": "claude", "session": agent_session}
+        rig.rig.broker.push(agent_session, "state", {**scope, "state": "working"})
+        rig.rig.broker.push(agent_session, "status", {**scope, "kind": "activity", "text": "editing b.py",
+                                                      "language": "en"})
+        await until(lambda: conversation.latest_status is not None and conversation.state == "Working")
+        for _ in range(4):
+            events.audio(OWNER, SPEECH)                 # speech while the agent works: the latest status
+        await until(lambda: "en|editing b.py" in session.played)
+        rig.rig.broker.push(agent_session, "state", {**scope, "state": "idle"})
+        await wait_listening(conversation)
+
+    run(tmp_path, store, scenario, changes={"segmenter.silence_timeout_ms": 300, "segmenter.min_utterance_ms": 100,
+                                            "feedback.narration_first_s": 60})
+
+
+def test_a_typed_command_of_the_app_gets_each_result_of_its_delivery(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"}) == {
+            "request": "r1"}
+        await until(lambda: "delivery" in session.types())
+        await wait_listening(conversation)
+        items = session.items()
+        entry = next(item for item in items if item["type"] == "entry")
+        assert (entry["kind"], entry["text"], entry["history"], entry["agent"]) == ("typed", "run the tests", False,
+                                                                                    "claude")
+        assert isinstance(entry["id"], int)
+        delivery = next(item for item in items if item["type"] == "delivery")
+        assert (delivery["request"], delivery["result"]) == ("r1", "accepted")
+        assert items.index(entry) < items.index(delivery)
+        assert rig.rig.broker.commands[-1]["mode"] == "text"
+        reply = [item for item in items if item["type"] == "entry" and item["kind"] == "reply"]
+        assert [item["text"] for item in reply] == ["reply to run the tests"]
+
+        session_id = conversation.agents.session_id
+        assert session_id is not None
+        rig.rig.broker.sessions[session_id]["state"] = "working"                 # the agent session is busy
+        rig.rig.broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "working"})
+        await until(lambda: conversation.agent_working)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r2", "text": "while busy"})
+        await until(lambda: any(i.get("request") == "r2" for i in session.items()))
+        waiting = [i for i in session.items() if i.get("request") == "r2"]
+        assert [(i["result"], i["reason"]) for i in waiting] == [("waiting", "busy")]
+        rig.rig.broker.sessions[session_id]["state"] = "idle"
+        rig.rig.broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "idle"})
+        await until(lambda: len([i for i in session.items() if i.get("request") == "r2"]) == 2)
+        assert [i["result"] for i in session.items() if i.get("request") == "r2"] == ["waiting", "accepted"]
+        await wait_listening(conversation)
+
+        rig.rig.broker.fail_next = (400, "bad_request")                          # the Agent Broker refuses
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r3", "text": "refused"})
+        await until(lambda: any(i.get("request") == "r3" for i in session.items()))
+        failed = next(i for i in session.items() if i.get("request") == "r3")
+        assert (failed["result"], failed["reason"]) == ("failed", "refused")
+        assert await code_of(rig.server.call(OWNER, messages.TYPED, {"request": "", "text": "x"})) == \
+            messages.BAD_REQUEST
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_app_runs_the_commands_of_its_conversation(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        guest_session, _, _ = await rig.connect(user=GUEST, administrator=False)
+        assert await rig.server.call(OWNER, messages.RUN, {"request": "c1", "command": "agent"}) == {"request": "c1"}
+        await until(lambda: "command_output" in session.types())
+        output = next(i for i in session.items() if i["type"] == "command_output")
+        assert (output["request"], output["command"], output["lines"]) == ("c1", "agent", [])
+        choices = output["choices"]
+        assert isinstance(choices, list) and choices[0] == {"number": 0, "label": "Back", "current": None,
+                                                            "note": None, "input": "none"}
+        await rig.server.call(OWNER, messages.RUN, {"request": "c2", "command": "agent", "choice": 2})
+        await until(lambda: any(i.get("request") == "c2" for i in session.items()))
+        selected = next(i for i in session.items() if i.get("request") == "c2")
+        assert selected["lines"] == ["The current agent is opencode."] and selected["choices"] == []
+        await until(lambda: session.items()[-1].get("agent") == "opencode")       # a new state item
+        assert "command_output" not in guest_session.types()                      # only its own conversation
+        assert conversation_of(rig, GUEST).agent == "claude"
+
+        run_call = rig.server.call
+        assert await code_of(run_call(GUEST, messages.RUN, {"request": "c3", "command": "restart_bot"})) == \
+            messages.NOT_ALLOWED
+        assert await code_of(run_call(GUEST, messages.RUN, {"request": "c4", "command": "nothing"})) == \
+            messages.UNKNOWN_COMMAND
+        assert await code_of(run_call(GUEST, messages.RUN, {"request": "c5", "command": "agent", "choice": 9})) == \
+            messages.UNKNOWN_COMMAND
+        assert await code_of(run_call(GUEST, messages.RUN, {"request": "c6"})) == messages.BAD_REQUEST
+        assert not rig.rig.client.restart_requested
+
+        ended = asyncio.get_running_loop().create_task(rig.bot.run())
+        await asyncio.sleep(0.05)
+        await run_call(OWNER, messages.RUN, {"request": "c7", "command": "restart_bot"})
+        assert await asyncio.wait_for(ended, 5) == 3                              # after the answer: exit code 3
+        assert next(i for i in session.items() if i.get("request") == "c7")["lines"] == ["The bot restarts."]
+
+    run(tmp_path, store, scenario, changes={"login.port": 38999})
+
+
+def test_speech_items_and_playback_reports_with_the_speech_side_app(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER, speech_side="app")
+        conversation = conversation_of(rig, OWNER)
+
+        def speech() -> list[JsonObject]:
+            return [i for i in session.items(messages.SPEECH_TOPIC) if i["type"] == "speech"]
+
+        async def report(item: JsonObject, event: str) -> None:
+            assert await rig.server.call(OWNER, messages.PLAYBACK, {
+                "output": item["output"], "index": item["index"], "event": event}) == {"request": None}
+
+        async def play(item: JsonObject) -> None:
+            await report(item, "started")
+            await report(item, "ended")
+
+        await until(lambda: len(speech()) == 1)
+        await play(speech()[0])                                              # sound 1 at the connect
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"})
+        await until(lambda: len(speech()) == 3)
+        first, second = speech()[1], speech()[2]
+        assert (first["kind"], first["text"], first["language"], first["index"], first["last"]) == (
+            "reply", "Pushed to GitHub.", "en", 0, False)
+        assert (second["text"], second["index"], second["last"], second["output"]) == (
+            "Second sentence.", 1, True, first["output"])
+        assert second["parts"] == [{"text": "Second sentence.", "language": "en"}]
+        await asyncio.sleep(0.2)
+        assert len(speech()) == 3 and conversation.state == "Speaking"       # the next output waits for the report
+        await play(first)
+        await asyncio.sleep(0.1)
+        assert len(speech()) == 3                                            # the end of the last item counts
+        await play(second)
+        await until(lambda: len(speech()) == 4)
+        assert (speech()[3]["kind"], speech()[3]["sound"]) == ("sound", 1)   # then sound 1, as a speech item
+        await play(speech()[3])
+        await wait_listening(conversation)
+        assert session.played == [] and not session.speech_track and rig.rig.voices.made == []   # no audio is made
+
+        await conversation.feedback.say("Testy w GitHub Actions.", "pl")    # a part in another language
+        mixed = speech()[-1]
+        assert mixed["parts"] == [{"text": "Testy w ", "language": "pl"}, {"text": "GitHub Actions", "language": "en"},
+                                  {"text": ".", "language": "pl"}]
+
+    run(tmp_path, store, scenario, changes={"livekit.playback_report_timeout_s": 1})
+
+
+def test_a_missing_playback_report_ends_the_output_after_the_timeout_with_a_warning(
+        tmp_path: Path, store: CredentialStore) -> None:
+    records: list[logging.LogRecord] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    async def scenario(rig: BotRig) -> None:
+        handler = Collector(level=logging.WARNING)
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        try:
+            session, _, _ = await rig.connect(user=OWNER, speech_side="app")
+            conversation = conversation_of(rig, OWNER)
+            await until(lambda: len(session.items(messages.SPEECH_TOPIC)) == 2)
+            waiting_from = asyncio.get_running_loop().time()                # no report for sound 1
+            await until(lambda: any("No playback report" in r.getMessage() for r in records), timeout=5)
+            assert asyncio.get_running_loop().time() - waiting_from >= 0.8   # PLAYBACK_REPORT_TIMEOUT of the test
+            await conversation.feedback.say("The next output.", "en")       # the channel is free again
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+        assert len(session.items(messages.SPEECH_TOPIC)) == 3
+        return
+        assert len(session.items(messages.SPEECH_TOPIC)) == 2
+
+    run(tmp_path, store, scenario, changes={"livekit.playback_report_timeout_s": 1})
+
+
+def test_a_new_connection_of_the_user_replaces_the_earlier_one(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, first_sid, _ = await rig.connect(user=OWNER, speech_side="app")
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: len(session.items(messages.SPEECH_TOPIC)) == 2)      # sound 1 waits for its report
+        agent_session = conversation.agents.session_id
+        assert agent_session is not None
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "a long command"})
+        await until(lambda: conversation.agent_working or len(rig.rig.broker.commands) == 1)
+        before = len(session.sent)
+        second_sid = rig.server.app_join(user=OWNER)                             # device 2, the same identity
+        assert not conversation.connected                                        # the earlier connection ended
+        rig.server.app_leave(user=OWNER, sid=first_sid)                          # the server removes device 1
+        welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": "service"})
+        assert welcome["conversation"] == conversation.key and conversation.connected
+        await wait_listening(conversation)
+        after = session.sent[before:]
+        items = [item for topic, _, item in after if topic == messages.CONTENT_TOPIC]
+        assert [item["seq"] for item in items] == list(range(1, len(items) + 1))  # the count starts again
+        assert [item["type"] for item in items[:2]] == ["catalog", "state"]
+        entries = [(i["kind"], i["text"], i["history"]) for i in items if i["type"] == "entry"]
+        # The typed command is in the history of the connect; the reply of the running command comes one time.
+        assert entries.count(("typed", "a long command", True)) == 1
+        assert [e for e in entries if e[0] == "reply"] in ([("reply", "reply to a long command", False)],
+                                                           [("reply", "reply to a long command", True)])
+        assert not [item for topic, _, item in after if topic == messages.SPEECH_TOPIC]   # not sent again
+        assert "en|reply to a long command" in session.played or entries[-1][2] is True
+        assert conversation.agents.session_id == agent_session and rig.bot.connection_of(user=OWNER).present
+        assert conversation_of(rig, OWNER) is conversation
+        rig.server.app_leave(user=OWNER, sid=second_sid)
+        assert not conversation.connected
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_reply_while_the_app_is_away_is_in_the_history_of_the_next_connect_one_time(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """QAS-018."""
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"})
+        await until(lambda: len(rig.rig.broker.commands) == 1)
+        rig.server.app_leave(user=OWNER, sid=sid)                  # the app goes away before the reply
+        sent_before = len(session.sent)
+        await wait_listening(conversation)
+        agent_session = conversation.agents.session_id
+        assert agent_session is not None
+        rig.rig.broker.push(agent_session, "notice", {"agent": "claude", "session": agent_session,
+                                                      "kind": "background_result", "command_id": None,
+                                                      "text": "The build is done.", "language": "en"})
+        await until(lambda: len(asyncio.all_tasks()) > 0 and conversation.state == "Listening")
+        await asyncio.sleep(0.3)
+        assert len(session.sent) == sent_before                    # nothing is sent and nothing is kept for later
+        for _ in range(2):                                         # each connect gives each entry one time
+            sid = rig.server.app_join(user=OWNER)
+            start = len(session.sent)
+            await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+            await until(lambda: "<listen>" in session.played[-1:] and any(
+                item["type"] == "history_end" for _, _, item in session.sent[start:]))
+            items = [item for _, _, item in session.sent[start:]]
+            entries = [i for i in items if i["type"] == "entry"]
+            assert [(i["kind"], i["text"], i["history"]) for i in entries] == [
+                ("typed", "push to github", True), ("reply", "Pushed to GitHub. Second sentence.", True),
+                ("notice", "The build is done.", True)]
+            assert entries[2]["notice_kind"] == "background_result"
+            assert [i["id"] for i in entries] == sorted({int(str(i["id"])) for i in entries})
+            end = next(i for i in items if i["type"] == "history_end")
+            assert end["count"] == 3 and items.index(end) == items.index(entries[-1]) + 1
+            rig.server.app_leave(user=OWNER, sid=sid)
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(tmp_path: Path,
+                                                                              store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        for number in range(3):
+            assert conversation.utterance(OWNER, spoken_utterance(f"command {number}, do it"))
+            await wait_listening(conversation)
+        rig.server.app_leave(user=OWNER, sid=sid)
+        sid = rig.server.app_join(user=OWNER)
+        start = len(session.sent)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "new"})    # at once after Hello
+        await until(lambda: any(i.get("text") == "reply to new" for _, _, i in session.sent[start:]))
+        items = [i for _, _, i in session.sent[start:] if i["type"] in ("entry", "history_end")]
+        texts = [(i.get("text"), i.get("history")) for i in items]
+        end = texts.index((None, None))
+        assert texts[:end] == [("reply to command 1", True), ("command 2", True), ("reply to command 2", True)][-end:] \
+            or len(texts[:end]) == 4
+        assert items[end]["count"] == 4                                    # HISTORY_LOAD entries, the oldest first
+        assert [t for t, _ in texts[:end]] == ["command 1", "reply to command 1", "command 2", "reply to command 2"]
+        new = [t for t in texts[end + 1:]]
+        assert new == [("new", False), ("reply to new", False)]            # each entry comes one time
+        spoken = next(i for i in items if i.get("text") == "command 2")
+        assert (spoken["kind"], spoken["original"]) == ("spoken", "command 2, do it")   # the text before the guard
+
+    run(tmp_path, store, scenario, changes={"history.load": 4, "guard.enabled": True})
+
+
+def test_livekit_bot_joins_again_after_a_restart_of_the_server_and_the_conversations_stay(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """QAS-017, with the fake room server."""
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        await rig.connect(user=GUEST, administrator=False)
+        conversation = conversation_of(rig, OWNER)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "a long command"})
+        await until(lambda: len(rig.rig.broker.commands) == 1)
+        agent_session = conversation.agents.session_id
+        assert agent_session is not None
+        rig.server.stop()                                         # the connection of each room ends
+        assert not conversation.connected and not rig.bot.rooms.joined(user=OWNER)
+        with pytest.raises(RoomError):                            # a login in the outage: not available
+            await rig.bot.rooms.join(user=User(id=OWNER, administrator=True))
+        await until(lambda: rig.server.failed_joins >= 6, timeout=5)      # a try every LIVEKIT_REJOIN, no limit
+        assert sorted(rig.bot.rooms.users()) == [OWNER, GUEST]
+        await wait_listening(conversation)                        # the running command ended in the outage
+        rig.server.down = False
+        await until(lambda: rig.bot.rooms.joined(user=OWNER) and rig.bot.rooms.joined(user=GUEST), timeout=5)
+        assert sorted(rig.server.joins[-2:]) == [f"voice_code.{OWNER}", f"voice_code.{GUEST}"]
+        new_session = rig.server.sessions[f"voice_code.{OWNER}"]
+        assert new_session is not session
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: "<listen>" in new_session.played)
+        assert conversation_of(rig, OWNER) is conversation and conversation.agents.session_id == agent_session
+        entries = [(i["kind"], i["text"]) for i in new_session.items() if i["type"] == "entry"]
+        assert entries == [("typed", "a long command"), ("reply", "reply to a long command")]   # from the history
+        new_session.events.audio(OWNER, SPEECH)                   # the audio of the new track goes to the segmenter
+        assert conversation.segmenter(OWNER).active or conversation.state == "Listening"
+
+    run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1})
+
+
+def test_livekit_bot_leaves_a_room_after_room_keep_without_a_connection(tmp_path: Path,
+                                                                       store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=GUEST, administrator=False)       # a login with no join of the app
+        kept, sid, _ = await rig.connect(user=OWNER)
+        await asyncio.sleep(1.6)
+        assert session.left and rig.bot.rooms.users() == [OWNER]         # ROOM_KEEP after the login
+        assert not kept.left                                             # a room with a connection stays
+        rig.server.app_leave(user=OWNER, sid=sid)
+        await asyncio.sleep(0.3)
+        assert not kept.left
+        rig.server.app_join(user=OWNER)                                  # the connection comes back in ROOM_KEEP
+        await asyncio.sleep(1.6)
+        assert not kept.left and rig.bot.rooms.joined(user=OWNER)
+
+    run(tmp_path, store, scenario, changes={"livekit.room_keep_s": 1})

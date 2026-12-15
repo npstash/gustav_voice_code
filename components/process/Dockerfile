@@ -1,4 +1,4 @@
-# Image of gustaw_voice_code: the components process, voice_client and discord_bot in one process.
+# Image of gustaw_voice_code: the components process, voice_client, discord_bot and livekit_bot in one process.
 # The build context is the root of the repository: the release workflow builds from the files of the tag.
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
 # maya-auth and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.
@@ -33,6 +33,7 @@ RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::http
 # The audio and model libraries first: this layer changes only when their pins change.
 COPY components/voice_client/requirements-audio.txt /tmp/voice_client/requirements-audio.txt
 COPY components/discord_bot/requirements-audio.txt /tmp/discord_bot/requirements-audio.txt
+COPY components/livekit_bot/requirements-sdk.txt /tmp/livekit_bot/requirements-sdk.txt
 COPY components/process/requirements-audio.txt /tmp/process/requirements-audio.txt
 RUN pip install -r /tmp/process/requirements-audio.txt
 
@@ -43,7 +44,7 @@ WORKDIR /opt/gustaw_voice_code/components/process
 # pytest stays for run.sh qas: the tests on the target machine run in this image.
 RUN pip install -r requirements.txt pytest==9.1.1 \
     && python ../discord_bot/src/gustaw_voice_code_discord_bot/install_pycord.py --work /tmp/pycord \
-    && rm -rf /tmp/pycord /tmp/voice_client /tmp/discord_bot /tmp/process
+    && rm -rf /tmp/pycord /tmp/voice_client /tmp/discord_bot /tmp/livekit_bot /tmp/process
 
 # compose.yaml sets the user of the container and its HOME, a tmpfs.
 

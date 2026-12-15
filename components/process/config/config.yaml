@@ -3,3 +3,4 @@
 # machine. Put the values of the machine into the one local file of the process (local.yaml).
 frontends:                     # the front ends that the process starts; a change applies after a restart
   discord: true                # DISCORD_ENABLED: discord_bot
+  livekit: false               # LIVEKIT_ENABLED: livekit_bot

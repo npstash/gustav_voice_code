@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        component: [components/voice_client, components/discord_bot, components/process]
+        component: [components/voice_client, components/discord_bot, components/livekit_bot, components/process]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

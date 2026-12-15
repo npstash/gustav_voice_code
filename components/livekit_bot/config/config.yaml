@@ -1,0 +1,25 @@
+# Default configuration of the component livekit_bot: the sections livekit, login and users.
+# The process merges it with config/config.yaml of the other components. Do not change this file for one
+# machine. Put the values of the machine into the one local file of the process (local.yaml).
+# The files hold no secrets. They hold the names of the systems in the vault. A change of each key applies
+# after a restart.
+livekit:
+  url: ws://127.0.0.1:7880     # LIVEKIT_URL: the signalling of the LiveKit server for livekit_bot
+  public_url: ""               # LIVEKIT_PUBLIC_URL: the signalling for the app, a wss URL; local.yaml gives it
+  token_ttl_s: 60.0              # TOKEN_TTL: the time in which a join with a new token is possible
+  room_keep_s: 60.0              # ROOM_KEEP: the time that livekit_bot stays in a room with no connection of the user
+  rejoin_s: 5.0                  # LIVEKIT_REJOIN: the interval of the tries to connect again to the LiveKit server
+  playback_report_timeout_s: 300.0   # PLAYBACK_REPORT_TIMEOUT: the longest wait for the end of an output of the app
+  # The API key and the API secret of the LiveKit server. local.yaml gives the system.
+  api_key: {system: "", key: api_key, env: GUSTAW_VOICE_CODE_LIVEKIT_API_KEY}
+  api_secret: {system: "", key: api_secret, env: GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET}
+
+login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
+  listen: ["127.0.0.1"]        # LOGIN_LISTEN: the addresses of the endpoint
+  port: 38447                  # LOGIN_PORT
+  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins of one user ID in 60 s that start a block
+  block_min: 30.0                # LOGIN_BLOCK: the time in which each login of a blocked user ID is refused
+
+users:
+  provider: file               # USER_STORE_PROVIDER
+  file: users.yaml             # USERS_FILE: the file of the provider file, in the configuration folder
