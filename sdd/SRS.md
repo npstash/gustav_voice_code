@@ -545,7 +545,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-168 — Users
 
 - **Basic Flow:** The voice client shall know its users from a user store. USER_STORE_PROVIDER (`file`) selects the provider of the user store. A user has a user ID, a password and an administrator flag. A user ID has 1 to 32 characters of `a-z`, `0-9`, `_` and `-`. The provider `file` reads the file USERS_FILE (`users.yaml`) of the configuration folder. The passwords are plain text in this file.
-- **Alternative Flow:** The file changed since the last read → the next login reads the new content.
+- **Alternative Flow:**
+  - The file changed since the last read → the next login reads the new content.
+  - The administrator flag of a connected user changed → the change applies to the next command of the user.
+  - A connected user is not in the file any more → livekit_bot ends its connection.
 - **Exception Flow:** The file is missing or not valid → livekit_bot refuses each login and logs an ERROR. discord_bot does not use the user store.
 
 #### REQ-169 — Login
@@ -564,7 +567,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-170 — Limit of failed logins
 
 - **Trigger:** A login fails for a user ID.
-- **Basic Flow:** livekit_bot shall count the failed logins of each user ID, also of an unknown user ID. After LOGIN_ATTEMPTS_MAX (5) failed logins in LOGIN_WINDOW (60 s), it shall refuse each login of that user ID for LOGIN_BLOCK (30 min). This applies also to a login with the right password. livekit_bot shall log a WARNING with the user ID at the start of a block.
+- **Basic Flow:** livekit_bot shall count the failed logins of each user ID, also of an unknown user ID. After LOGIN_ATTEMPTS_MAX (5) failed logins in LOGIN_WINDOW (60 s), it shall refuse each login of that user ID for LOGIN_BLOCK (30 min). This applies also to a login with the right password. livekit_bot shall log a WARNING with the user ID at the start of a block. In a flood of refused logins, one line can give the number of the blocks of unknown user IDs.
 - **Alternative Flow:** A login of the user ID succeeds → the count of its failed logins starts again at 0.
 
 ### 6.3 Front end of the app
@@ -661,8 +664,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-187 — Reconnect to the LiveKit server
 
 - **Trigger:** The connection of livekit_bot to the LiveKit server, or to a room, ends without a request.
-- **Basic Flow:** livekit_bot shall connect again every LIVEKIT_REJOIN (5 s), with no limit. It shall join again each room in which it was. It shall attach the audio streams again. The conversations and their agent sessions shall stay.
-- **Alternative Flow:** A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
+- **Basic Flow:** livekit_bot shall connect again every LIVEKIT_REJOIN (5 s), with no limit. It shall join again each room of its list: the rooms that it must be in (REQ-171). It shall attach the audio streams again. The conversations and their agent sessions shall stay.
+- **Alternative Flow:**
+  - A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
+  - ROOM_KEEP (60 s) ends during the outage → livekit_bot removes the room from its list. It joins the room again at the next login.
 
 ---
 

@@ -401,3 +401,36 @@
 - 20261215-21 Fable-5.2 13e32d223ff1 A new Hello ends the output that plays or waits for a playback report; it is not sent again
 - 20261215-22 Fable-5.2 13e32d223ff1 A join event in JOIN_EVENT_WAIT after a Hello ends no connection and sends no item a second time
 - 20261215-23 Fable-5.2 13e32d223ff1 A join of a room has a time limit JOIN_TIMEOUT; a join that gets its answer later is left again
+- 20261215-24 Fable-5.2 4bf2bd2f31c2 The open of a conversation gives the conversation at once
+- 20261215-25 Fable-5.2 4bf2bd2f31c2 A separate start of a conversation reads its state entry and takes the agent session
+- 20261215-26 Fable-5.2 4bf2bd2f31c2 An open conversation keeps its FrontEnd
+- 20261215-27 Fable-5.2 4bf2bd2f31c2 An open conversation takes the new administrator flag
+- 20261215-28 Fable-5.2 4bf2bd2f31c2 A command run gives lines and the choices of the next step
+- 20261215-29 Fable-5.2 4bf2bd2f31c2 The choice 0 of a command is Back
+- 20261215-30 Fable-5.2 4bf2bd2f31c2 A choice must be a choice of the last output of the same command
+- 20261215-31 Fable-5.2 4bf2bd2f31c2 A check refuses a command run before it starts
+- 20261215-32 Fable-5.2 4bf2bd2f31c2 A login in a break of the room connection gives 503
+- 20261215-33 Fable-5.2 4bf2bd2f31c2 The login endpoint starts when at least one address of LOGIN_LISTEN is available
+- 20261215-34 Fable-5.2 4bf2bd2f31c2 When one front end ends, the process stops the others and ends with its exit code
+- 20261215-35 Fable-5.2 4bf2bd2f31c2 On SIGTERM the process stops each front end and ends with 0
+- 20261215-36 Fable-5.2 4bf2bd2f31c2 livekit_bot leaves each room when it stops
+- 20261215-37 Opus-5.5 756d20fa545d A login endpoint with no available address does not end the process while another front end is on; this replaces 20261215-33 and, for this case, 20261215-34
+- 20261215-38 Opus-5.5 756d20fa545d livekit_bot tries a login address that is not available again every LOGIN_LISTEN_RETRY
+- 20261215-39 Opus-5.5 756d20fa545d The start fails when livekit_bot is the only front end and no login address is available
+- 20261215-40 Opus-5.5 756d20fa545d The log gets only the class, the line and the column of an error of the user store file, never its text
+- 20261215-41 Opus-5.5 756d20fa545d The counts and the blocks of logins hold at most LOGIN_TRACKED_MAX user IDs; a full limit drops the oldest count, then the oldest block, only of a user ID that is not in the user store
+- 20261215-42 Opus-5.5 756d20fa545d The log gets LOGIN_LOG_LINES lines of refused logins in LOGIN_LOG_INTERVAL, then one line with the number of the others
+- 20261215-43 Opus-5.5 756d20fa545d The start of a block of a user of the user store always comes into the log
+- 20261215-44 Opus-5.5 756d20fa545d An ERROR log line of an agent is a status only for a conversation with the option agent log status, while no other open conversation has that agent; only discord_bot turns the option on
+- 20261215-45 Opus-5.5 756d20fa545d livekit_bot reads the administrator flag from the user store at each join, at each call and when a command runs
+- 20261215-46 Opus-5.5 756d20fa545d While the user store is not readable, a connection stays and has no global command
+- 20261215-47 Opus-5.5 756d20fa545d A user that is not in the user store any more loses its connection at its next call, or after USER_CHECK at the latest
+- 20261215-48 Opus-5.5 756d20fa545d A text that UTF-8 cannot hold gets the replacement character when it enters voice code
+- 20261215-49 Opus-5.5 756d20fa545d An output before the end of the first load waits at most LOAD_WAIT, then it ends and is not sent
+- 20261215-50 Opus-5.5 756d20fa545d A login body that is not complete in LOGIN_BODY_TIMEOUT gives bad_request and the connection closes
+- 20261215-51 Opus-5.5 756d20fa545d livekit_bot leaves a room again when its join gets the answer after the room left the list
+- 20261215-52 Opus-5.5 756d20fa545d livekit_bot makes one join of a room at a time
+- 20261215-53 Opus-5.5 756d20fa545d A damaged history file gets another name and a new file starts
+- 20261215-54 Opus-5.5 756d20fa545d A conversation whose start failed starts again at the next Hello
+- 20261215-55 Opus-5.5 756d20fa545d No event and no command of a stored agent session goes through before its user is known
+- 20261215-56 Opus-5.5 756d20fa545d A user store file that each user of the host can read gives a WARNING and stays in use
