@@ -119,10 +119,21 @@ class SpeechChannel:
         if self._items is not None and self._speak_items is not None:
             items, speak_items = self._items(output), self._speak_items
             if items:
-                return lambda: speak_items(items)
+                async def give_items() -> None:
+                    if self._gives_items(output=output):
+                        await speak_items(items)
+                    else:
+                        await self._again(output=output)
+                return give_items
         if output.pcm is not None:
             pcm = output.pcm
-            return lambda: self._play(single(pcm))
+
+            async def play_sound() -> None:
+                if self._gives_items(output=output):
+                    await self._again(output=output)
+                else:
+                    await self._play(single(pcm))
+            return play_sound
         language = output.language
         texts = sentences(output.text) or [output.text]
         buffer: asyncio.Queue[Pcm | None] = asyncio.Queue()
@@ -153,6 +164,10 @@ class SpeechChannel:
                 yield pcm
 
         async def deliver() -> None:
+            if self._gives_items(output=output):
+                producer.cancel()
+                await self._again(output=output)
+                return
             log.debug("Spoken (%s, %s): %s", output.kind, language, output.text)
             try:
                 await self._play(stream())
@@ -161,6 +176,13 @@ class SpeechChannel:
                 if not producer.done():
                     producer.cancel()
         return deliver
+
+    def _gives_items(self, output: Output) -> bool:
+        return self._items is not None and bool(self._items(output))
+
+    async def _again(self, output: Output) -> None:
+        """The speech side changed while the output waited for the channel: make it for the present one."""
+        await (await self.prepare(output))()
 
 
 class Feedback:

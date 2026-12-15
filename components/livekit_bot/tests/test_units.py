@@ -1,12 +1,13 @@
 """Unit tests of livekit_bot: the user store, the login limit, the token maker and the room messages."""
 import asyncio
 import importlib
+import itertools
 import json
 import logging
+import math
 import os
-import sys
+import struct
 import traceback
-import types
 import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 import jwt
 import pytest
 from fake_livekit import API_KEY, API_SECRET
+from fake_rtc import AudioSource, Room, fake_sdk
 
 from gustaw_voice_code_livekit_bot import messages
 from gustaw_voice_code_livekit_bot.login import LoginLimit
@@ -326,43 +328,75 @@ def test_the_warning_for_the_mode_of_the_user_store_comes_one_time_in_a_minute(t
     assert sum("each user of the machine can read" in line for line in collected) == 2
 
 
-def test_a_failed_registration_leaves_the_room_before_the_join_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The module of the LiveKit SDK with a fake of the SDK: livekit_bot must not stay in a room it cannot serve."""
-    left: list[str] = []
+class SilentEvents:
+    """The events of a room that nobody needs."""
 
-    class Participant:
-        def register_rpc_method(self, method: str, handler: object) -> None:
-            raise RuntimeError("no registration")
+    def __init__(self) -> None:
+        self.ended = 0
 
-    class Room:
-        local_participant = Participant()
-        name = "room"
+    def disconnected(self) -> None:
+        self.ended += 1
 
-        def on(self, event: str, handler: object) -> None:
-            pass
 
-        async def connect(self, url: str, token: str, options: object) -> None:
-            pass
-
-        async def disconnect(self) -> None:
-            left.append("the room")
-
-    class Events:
-        def disconnected(self) -> None:
-            left.append("the connection")
-
-    rtc = types.ModuleType("livekit.rtc")
-    setattr(rtc, "Room", Room)
-    setattr(rtc, "RoomOptions", lambda auto_subscribe: None)
-    monkeypatch.setitem(sys.modules, "livekit.rtc", rtc)
-    name = "gustaw_voice_code_livekit_bot.livekit_sdk"
-    earlier = sys.modules.pop(name, None)
-    try:
-        server = importlib.import_module(name).LivekitServer()
+def test_a_failed_registration_leaves_the_room_before_the_join_fails() -> None:
+    """livekit_bot must not stay in a room that it cannot serve."""
+    events = SilentEvents()
+    with fake_sdk():
+        server = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk").LivekitServer()
         with pytest.raises(RoomError, match="no registration"):
-            asyncio.run(server.join("ws://example.org", "token", Events()))
-    finally:
-        sys.modules.pop(name, None)
-        if earlier is not None:
-            sys.modules[name] = earlier
-    assert left == ["the room", "the connection"]
+            asyncio.run(server.join("ws://example.org", "token", events))
+    assert Room.left == 1 and events.ended == 1
+
+
+def sine(rate: int, seconds: float) -> Pcm:
+    count = int(rate * seconds)
+    return Pcm(struct.pack(f"<{count}h", *(round(8000 * math.sin(2 * math.pi * 440 * n / rate)) for n in range(count))),
+               rate)
+
+
+def largest_step(data: bytes) -> int:
+    samples: tuple[int, ...] = struct.unpack(f"<{len(data) // 2}h", data)
+    return max(abs(after - before) for before, after in itertools.pairwise(samples))
+
+
+def test_the_audio_track_gets_each_sample_rate_as_the_one_rate_of_its_source() -> None:
+    """The source of the SDK refuses a frame with another rate. The voices have different rates."""
+    async def scenario() -> None:
+        session = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk").LivekitSession(
+            room=Room(), events=SilentEvents())
+        await session.play(sine(rate=22050, seconds=0.1))                    # no track yet: nothing plays
+        await session.start_speech()
+        source, = AudioSource.made
+
+        async def output(parts: list[Pcm]) -> bytes:
+            source.data = b""
+            for part in parts:
+                await session.play(part)
+            await session.wait_playout()
+            return source.data
+
+        assert (source.sample_rate, source.num_channels) == (48000, 1)
+        for rate in (48000, 22050, 16000, 24000):                            # one output of each rate
+            assert abs(len(await output([sine(rate=rate, seconds=0.5)])) / 2 / 48000 - 0.5) < 0.001
+        mixed = await output([sine(rate=rate, seconds=0.5) for rate in (22050, 16000, 48000, 24000)])
+        assert abs(len(mixed) / 2 / 48000 - 2.0) < 0.002                     # no lost tail at a change of the rate
+        assert source.waits == 5
+
+        # The cuts between the parts of one rate are not in the audio.
+        whole = sine(rate=22050, seconds=0.5)
+        pieces = [Pcm(whole.data[start:start + 1470], 22050) for start in range(0, len(whole.data), 1470)]
+        assert await output(pieces) == await output([whole])
+        assert largest_step(await output(pieces)) < 1000                     # a sine of 440 Hz has steps of 460
+
+        # A cut output leaves no rest for the next one.
+        source.data = b""
+        await session.play(sine(rate=22050, seconds=0.5))
+        session.clear_playback()
+        cut = len(source.data)
+        await session.play(whole)
+        await session.wait_playout()
+        assert source.data[cut:] == await output([whole])
+        assert await output([Pcm(b"", 22050)]) == b""
+
+    with fake_sdk():
+        asyncio.run(scenario())

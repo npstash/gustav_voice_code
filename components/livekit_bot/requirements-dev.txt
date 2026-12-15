@@ -3,3 +3,6 @@
 gustaw-agent-broker-client[testing] @ https://github.com/npstash/gustaw_agent_broker/releases/download/gustaw-agent-broker-client-v0.1.0/gustaw_agent_broker_client-0.1.0-py3-none-any.whl
 pytest==9.1.1
 mypy>=1.10,<2
+# The resampler of the outputs: the same versions as requirements-audio.txt of voice_client.
+numpy==2.5.4
+soxr==1.1.0

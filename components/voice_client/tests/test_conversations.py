@@ -15,6 +15,7 @@ from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, unt
 from gustaw_voice_code_voice_client import settings
 from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
 from gustaw_voice_code_voice_client.config import ConfigError
+from gustaw_voice_code_voice_client.conversation import SpeechSide
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, OutputKind
 
@@ -284,5 +285,38 @@ def test_a_conversation_whose_start_failed_can_start_again(tmp_path: Path, store
         await conversation.start()
         await conversation.agents.wait_state(lambda s: s is not None, 5)
         assert await conversation.typed(OWNER, "run the tests", TEXT_MODE)
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_output_that_waits_goes_to_the_speech_side_of_the_new_connection(tmp_path: Path,
+                                                                          store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, connect=False)
+        conversation.start_connection(speech_side=SpeechSide.APP)
+        front.release_items.clear()                              # the first output waits for its playback report
+        first = asyncio.ensure_future(conversation.feedback.say("First.", "en"))
+        await until(lambda: len(front.items) == 1)
+        waiting = [asyncio.ensure_future(conversation.feedback.say("Second.", "en")),
+                   asyncio.ensure_future(conversation.listen_sound())]
+        await asyncio.sleep(0.1)
+        conversation.end_connection()
+        conversation.start_connection(speech_side=SpeechSide.SERVICE)        # another app replaces the first one
+        front.release_items.set()
+        await asyncio.wait_for(asyncio.gather(first, *waiting), 5)
+        assert [item.text for item in front.items] == ["First."]
+        assert front.spoken == ["en|Second.", "<listen>"]
+
+        front.spoken.clear()
+        front.items.clear()
+        front.play_s = 0.5
+        playing = asyncio.ensure_future(conversation.feedback.say("Third.", "en"))
+        await until(lambda: front.spoken == ["en|Third."])
+        waiting = [asyncio.ensure_future(conversation.feedback.say("Fourth.", "en")),
+                   asyncio.ensure_future(conversation.listen_sound())]
+        await asyncio.sleep(0.1)
+        conversation.start_connection(speech_side=SpeechSide.APP)
+        await asyncio.wait_for(asyncio.gather(playing, *waiting), 5)
+        assert front.spoken == ["en|Third."] and {(i.text, i.sound) for i in front.items} == {("Fourth.", None), ("", 1)}
 
     run(tmp_path, store, scenario)

@@ -9,7 +9,9 @@ from fake_livekit import BotRig, make_bot_rig
 from maya_auth import CredentialStore
 from voice_rig import SPEECH_FRAME, spoken_utterance, until, wait_listening
 
+from gustaw_voice_code_livekit_bot import connection as connection_module
 from gustaw_voice_code_livekit_bot import messages
+from gustaw_voice_code_livekit_bot.connection import JOIN_EVENT_WAIT_S
 from gustaw_voice_code_livekit_bot.messages import RpcRefused
 from gustaw_voice_code_livekit_bot.sdk import RoomError
 from gustaw_voice_code_livekit_bot.users import User
@@ -163,6 +165,66 @@ def test_a_hello_of_a_new_presence_before_its_join_event_gets_the_start_items(tm
     run(tmp_path, store, scenario)
 
 
+@pytest.mark.parametrize("side", ["app", "service"])
+@pytest.mark.parametrize("order", ["hello leave join", "hello join leave", "leave hello join", "leave join hello",
+                                   "join hello leave", "join leave hello"])
+def test_an_app_that_replaces_another_one_gets_its_start_items_in_each_order_of_the_events(
+        tmp_path: Path, store: CredentialStore, order: str, side: str) -> None:
+    """The events of the room and the Hello come on different ways: each order is possible."""
+    async def scenario(rig: BotRig) -> None:
+        session, old_sid, first = await rig.connect(user=OWNER, speech_side="app")
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: len(session.items(messages.SPEECH_TOPIC)) == 2)      # sound 1 waits for its report
+        waiting = session.items(messages.SPEECH_TOPIC)[1]["output"]
+        start, load, sid = len(session.sent), None, None
+        for event in order.split():
+            if event == "hello":
+                load = (await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": side}))["load"]
+            elif event == "leave":
+                rig.server.app_leave(user=OWNER, sid=old_sid)
+            else:
+                sid = rig.server.app_join(user=OWNER)
+            await asyncio.sleep(0.05)
+        assert sid is not None and load is not None and load != first["load"] and conversation.connected
+        assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "go on"}) == {"request": "r1"}
+        await until(lambda: any(i.get("text") == "reply to go on" for _, _, i in session.sent[start:]))
+        await asyncio.sleep(0.1)
+        items = [item for _, _, item in session.sent[start:] if item["load"] == load]
+        content = [item for item in items if "seq" in item]
+        assert [item["seq"] for item in content] == list(range(1, len(content) + 1))
+        assert [item["type"] for item in content].count("catalog") == 1                      # one set
+        assert all(item.get("output") != waiting for item in items)              # the output of the first app ended
+        assert conversation.connected
+        rig.bot.connection_of(user=OWNER)._hello_at -= JOIN_EVENT_WAIT_S
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert not conversation.connected and not rig.bot.connection_of(user=OWNER).present
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_second_hello_of_an_app_that_leaves_ends_after_a_wait(tmp_path: Path, store: CredentialStore,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    """No join event follows: the Hello was not one of a replacing app."""
+    monkeypatch.setattr(connection_module, "JOIN_EVENT_WAIT_S", 0.5)
+
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        start = len(session.sent)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert conversation.connected
+        await until(lambda: not conversation.connected, timeout=2)
+        await asyncio.sleep(0.1)
+        assert session.sent[start:] == [] and not rig.bot.connection_of(user=OWNER).present     # ROOM_KEEP runs
+        rig.server.app_join(user=OWNER)                           # a later join is a new connection
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: any(i["type"] == "history_end" for _, _, i in session.sent[start:]))
+
+    run(tmp_path, store, scenario)
+
+
 def test_each_hello_has_a_new_load_number_and_no_item_of_an_earlier_load_follows_its_welcome(
         tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
@@ -180,6 +242,7 @@ def test_each_hello_has_a_new_load_number_and_no_item_of_an_earlier_load_follows
         await until(lambda: conversation.agent_working)
         await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "while busy"})
         await until(lambda: any(i.get("request") == "r1" for i in session.items()))
+        waiting = session.items(messages.SPEECH_TOPIC)[1]["output"]
         before = len(session.sent)
         again = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": "app"})
         second = again["load"]
@@ -195,7 +258,7 @@ def test_each_hello_has_a_new_load_number_and_no_item_of_an_earlier_load_follows
         assert not any(item.get("request") == "r1" for item in content)          # its delivery belongs to load 1
         # The output that waited for a playback report ended with the first load: it is not sent again.
         speech = [item for item in after if item["type"] == "speech"]
-        assert [item["kind"] for item in speech][:1] == ["sound"] and all(item["load"] == second for item in speech)
+        assert speech and all(item["load"] == second and item["output"] != waiting for item in speech)
         typed = [(i["kind"], i["history"]) for i in content if i["type"] == "entry" and i["text"] == "while busy"]
         assert typed == [("typed", True)]                                        # it is in the history of the load
 
@@ -223,6 +286,7 @@ def test_a_second_hello_on_the_same_connection_starts_the_first_load_again(tmp_p
             assert [(i["kind"], i["history"]) for i in items[2:4]] == [("typed", True), ("reply", True)]
             assert conversation.connected and session.speech_track and rig.bot.connection_of(user=OWNER).present
         assert rig.server.joins == [f"voice_code.{OWNER}"]
+        rig.bot.connection_of(user=OWNER)._hello_at -= JOIN_EVENT_WAIT_S         # the last Hello is old
         rig.server.app_leave(user=OWNER, sid=sid)
         assert not conversation.connected
 

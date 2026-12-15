@@ -9,6 +9,7 @@ import numpy as np
 import soxr
 
 from gustaw_voice_code_voice_client.pcm import MODEL_RATE, Pcm
+from gustaw_voice_code_voice_client.resample import OutputResampler
 
 DISCORD_RATE = 48000
 FRAME_BYTES_20MS = DISCORD_RATE // 50 * 2 * 2
@@ -33,38 +34,18 @@ class Downmixer:
 
 
 class Upmixer:
-    """Convert a stream of mono PCM parts to 48 kHz stereo 16-bit PCM. Keep one for each output.
-
-    The resampler keeps its state between the parts: the parts join without a click or a gap.
-    A part with another sample rate starts a new resampler.
-    """
+    """Convert a stream of mono PCM parts to 48 kHz stereo 16-bit PCM. Keep one for each output."""
 
     def __init__(self) -> None:
-        self._rate = 0
-        self._stream: soxr.ResampleStream | None = None
+        self._resampler = OutputResampler(rate=DISCORD_RATE)
 
     def feed(self, pcm: Pcm) -> bytes:
-        out = b""
-        if pcm.rate != self._rate:
-            out = self.flush()
-            self._rate = pcm.rate
-            self._stream = soxr.ResampleStream(pcm.rate, DISCORD_RATE, 1, dtype="float32") \
-                if pcm.rate != DISCORD_RATE else None
-        data = np.frombuffer(pcm.data[: len(pcm.data) - len(pcm.data) % 2], dtype=np.int16).astype(np.float32) / 32768.0
-        if self._stream is not None:
-            data = self._stream.resample_chunk(data)
-        return out + _stereo(data)
+        return _stereo(self._resampler.feed(pcm))
 
     def flush(self) -> bytes:
         """The rest of the resampler. Call it at the end of the output."""
-        if self._stream is None:
-            return b""
-        rest = self._stream.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
-        self._stream = None
-        self._rate = 0
-        return _stereo(rest)
+        return _stereo(self._resampler.flush())
 
 
-def _stereo(samples: np.ndarray) -> bytes:
-    pcm = np.clip(samples * 32767.0, -32768, 32767).astype(np.int16)
-    return bytes(np.repeat(pcm, 2).tobytes())
+def _stereo(mono: bytes) -> bytes:
+    return bytes(np.repeat(np.frombuffer(mono, dtype=np.int16), 2).tobytes())
