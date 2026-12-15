@@ -12,7 +12,7 @@ from gustaw_voice_code_voice_client import settings as voice_settings
 from gustaw_voice_code_voice_client.credentials import SecretRef, secret_ref
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
 
-from .addresses import Network, networks
+from .addresses import TRUSTED_PROXIES_KEY, Network, networks
 from .users import PROVIDERS
 
 COMPONENT = Path(__file__).resolve().parents[2]
@@ -22,7 +22,6 @@ PUBLIC_URL_KEY = "livekit.public_url"
 # The configuration keys of the secret references of the LiveKit server.
 API_KEY_KEY = "livekit.api_key"
 API_SECRET_KEY = "livekit.api_secret"
-TRUSTED_PROXIES_KEY = "login.trusted_proxies"
 
 
 def own_key(key: str) -> bool:
@@ -51,8 +50,8 @@ def _networks(value: JsonValue) -> None:
             raise ValueError
         networks(values=[str(text) for text in value])
     except ValueError:
-        raise cfg.ConfigError("give a list of addresses or networks, e.g. 172.18.0.0/16; the list can be empty") \
-            from None
+        raise cfg.ConfigError("give a list of addresses or networks, e.g. 172.18.0.0/16; the list can be empty; "
+                              "a prefix length of 0 is not allowed") from None
 
 
 def _file_name(value: JsonValue) -> None:

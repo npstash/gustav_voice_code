@@ -24,7 +24,7 @@ login:                         # the login endpoint: HTTP, POST /v1/login; Caddy
                                # that limit the user ID to its known addresses
   # LOGIN_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
   # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
-  # Behind a proxy, local.yaml must give it: else all clients count as one address.
+  # Behind a proxy, local.yaml must give it: else no address is blocked, and each login gives a WARNING.
   trusted_proxies: []
 
 users:

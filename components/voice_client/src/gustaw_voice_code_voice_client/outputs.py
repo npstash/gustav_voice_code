@@ -129,23 +129,32 @@ class Outputs:
         """A channel delivers an output now."""
         return any(lane.lock.locked() for lane in self._lanes)
 
-    async def send(self, output: Output) -> None:
-        """Give the output to each channel that accepts it. Return when each of them delivered it."""
+    async def send(self, output: Output, wanted: Callable[[], bool] = lambda: True) -> None:
+        """Give the output to each channel that accepts it. Return when each of them delivered it.
+
+        ``wanted()``: False drops the output in each channel whose delivery did not start. A delivery that
+        started ends normally.
+        """
         lanes = [lane for lane in self._lanes if lane.channel.accepts(output)]
-        results = await asyncio.gather(*(self._deliver(lane, output) for lane in lanes), return_exceptions=True)
+        results = await asyncio.gather(*(self._deliver(lane, output, wanted) for lane in lanes),
+                                       return_exceptions=True)
         for lane, result in zip(lanes, results, strict=True):
             if isinstance(result, asyncio.CancelledError):
                 raise result
             if isinstance(result, BaseException):
                 log.warning("The output channel %s did not deliver a %s: %s", lane.channel.id, output.kind, result)
 
-    async def _deliver(self, lane: _Lane, output: Output) -> None:
+    async def _deliver(self, lane: _Lane, output: Output, wanted: Callable[[], bool]) -> None:
         delivery = await lane.channel.prepare(output)
         async with lane.lock:
             wait = lane.last_end + self._gap_s(lane.channel.id, lane.channel.default_gap_s) - self._clock()
-            if wait > 0:
+            if wait > 0 and wanted():
                 log.debug("The %s of the channel %s waits %.1f s for the gap", output.kind, lane.channel.id, wait)
                 await asyncio.sleep(wait)
+            if not wanted():
+                # The output waited for its speech, for the channel or for the gap: it is not delivered.
+                log.debug("The %s of the channel %s is dropped: %s", output.kind, lane.channel.id, output.text)
+                return
             try:
                 await delivery()
             finally:

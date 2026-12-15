@@ -467,3 +467,10 @@
 - 20261215-87 Fable-5.2 6aa39c2fabfd A room that does not take the track speech in PUBLISH_TIMEOUT is a lost connection
 - 20261215-88 Fable-5.2 6aa39c2fabfd A connection of the login endpoint with no complete request closes after LOGIN_IDLE_TIMEOUT
 - 20261215-89 Fable-5.2 6aa39c2fabfd A read of the history opens the file without the right to make it
+- 20261215-90 Fable-5.2 cecc460046fc A login with no known address of the client gets no block and no count of an address, and makes no known address; the limit of its user ID applies
+- 20261215-91 Fable-5.2 cecc460046fc The address of the client is not known when a sender that is no trusted proxy sends X-Forwarded-For, or the header of a trusted proxy gives no address of a client; this replaces 20261215-79
+- 20261215-92 Fable-5.2 cecc460046fc Each login with no known address gives a WARNING with the cause, the key and the address of the sender, with the limit of the lines of refused logins; this replaces 20261215-84
+- 20261215-93 Fable-5.2 cecc460046fc A network with the prefix length 0 in LOGIN_TRUSTED_PROXIES stops the start
+- 20261215-94 Fable-5.2 cecc460046fc A reply, or a notice that ends the work, drops each status cue of its conversation that did not start to play, and the latest status
+- 20261215-95 Fable-5.2 cecc460046fc The sender of an output can drop it until its delivery starts in a channel; a dropped output starts no gap
+- 20261215-96 Fable-5.2 cecc460046fc A new entry waits for its history write before livekit_bot selects the load of its content item

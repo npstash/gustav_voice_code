@@ -177,16 +177,38 @@ def test_the_log_gets_no_unknown_user_id_and_an_address_only_at_the_start_of_its
     assert "198.51.100.1" not in text
 
 
-def test_the_header_of_a_sender_that_is_no_trusted_proxy_gives_no_address(tmp_path: Path,
-                                                                         store: CredentialStore) -> None:
-    async def scenario(rig: BotRig, client: Client) -> None:
-        for number in range(3):                                      # a new address in the header of each login
-            assert (await login(client, OWNER, "wrong", f"203.0.113.{number}"))[0] == 401
-        assert (await login(client, OWNER, "wrong", "203.0.113.200"))[0] == 429      # the sender is blocked
+@pytest.mark.parametrize("trusted", [False, True])
+def test_a_login_whose_client_address_is_not_known_blocks_no_address(tmp_path: Path, store: CredentialStore,
+                                                                     trusted: bool) -> None:
+    """A proxy that the configuration does not name, or a proxy that gives no address of a client: the failed
+    logins of one client must not block each client."""
+    header = "hunter2, 127.0.0.1" if trusted else "203.0.113.5"      # only the trusted proxy; a header not trusted
 
-    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3})
-    assert sum("its sender is no trusted proxy" in line for line in lines) == 1
-    assert "WARNING Logins from 127.0.0.1 are blocked: too many failed logins" in lines
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._refused = RefusedLoginLog(lines=3, interval_s=0.3)
+        for _ in range(5):                                           # more than LOGIN_ATTEMPTS_MAX
+            assert (await login(client, "nobody", "wrong", header))[0] == 401
+        assert (await login(client, OWNER, "password-1", header))[0] == 200      # no address is blocked
+        for _ in range(6):
+            assert (await login(client, OWNER, "wrong", header))[0] == 401
+        assert (await login(client, OWNER, "password-1", header))[0] == 429      # the limit of the user ID stays,
+        assert (await login(client, "user-2", "password-2", header))[0] == 200   # and the login made no known address
+        await asyncio.sleep(0.8)                                     # an interval with no refused login ended
+        assert (await login(client, "user-2", "wrong", header))[0] == 401        # the WARNING comes again
+        if not trusted:
+            for _ in range(3):                                       # without the header, the sender is the client
+                assert (await login(client, "user-2", "wrong"))[0] == 401
+            assert (await login(client, "user-2", "password-2"))[0] == 429
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, "login.user_attempts_max": 6,
+                                                    **(PROXY if trusted else {})})
+    cause = ("X-Forwarded-For of the trusted proxy 127.0.0.1 gives no address of a client; check login.trusted_proxies "
+             "and the proxy") if trusted else "the sender 127.0.0.1 sent X-Forwarded-For and is not in login.trusted_proxies"
+    warning = (f"WARNING Login endpoint: the address of a login is not known: {cause}. The block of an address does "
+               "not apply to this login")
+    assert lines.count(warning) == 3                                 # two of the first lines, and one later
+    assert any("more refused logins" in line for line in lines)
+    assert not any("hunter2" in line or "203.0.113.5" in line for line in lines)
 
 
 def test_a_trusted_proxy_gives_the_address_and_one_ipv6_network_is_one_address(tmp_path: Path,
@@ -204,7 +226,7 @@ def test_a_trusted_proxy_gives_the_address_and_one_ipv6_network_is_one_address(t
 
     lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, **PROXY})
     assert "WARNING Logins from 2001:db8:1:2::/64 are blocked: too many failed logins" in lines
-    assert not any("is no trusted proxy" in line for line in lines)
+    assert not any("is not known" in line for line in lines)
 
 
 def test_the_endpoint_listens_on_each_address_that_is_available(tmp_path: Path, store: CredentialStore) -> None:

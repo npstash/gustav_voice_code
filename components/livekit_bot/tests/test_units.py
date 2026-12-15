@@ -19,7 +19,7 @@ from fake_rtc import AudioSource, Participant, Room, fake_sdk
 
 from gustaw_voice_code_livekit_bot import messages
 from gustaw_voice_code_livekit_bot import settings as bot_settings
-from gustaw_voice_code_livekit_bot.addresses import NO_ADDRESS, client_address, networks
+from gustaw_voice_code_livekit_bot.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
 from gustaw_voice_code_livekit_bot.login import LimitStart, LoginLimit
 from gustaw_voice_code_livekit_bot.messages import MessageError
 from gustaw_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
@@ -172,32 +172,56 @@ def test_many_addresses_get_few_password_checks_of_one_user_id_in_a_day() -> Non
 def test_the_address_of_a_login_is_the_last_one_of_the_header_that_a_trusted_proxy_gives() -> None:
     trusted = networks(values=["172.18.0.0/16", "10.0.0.1", "fd00:1::/64"])
     proxy = "172.18.0.5"
-    for peer, forwarded, expected in (
-            ("203.0.113.9", ["198.51.100.1"], "203.0.113.9"),                     # the sender is no trusted proxy
-            ("172.19.0.5", ["198.51.100.1"], "172.19.0.5"),
-            (proxy, ["198.51.100.1"], "198.51.100.1"),
-            (proxy, ["6.6.6.6, 198.51.100.1"], "198.51.100.1"),                   # the client wrote the first one
-            (proxy, ["6.6.6.6", "198.51.100.1"], "198.51.100.1"),                 # two headers
-            (proxy, ["198.51.100.1, 10.0.0.1 ,172.18.0.9"], "198.51.100.1"),      # a second trusted proxy
-            (proxy, ["198.51.100.1, unknown"], proxy),                            # no address: the sender
-            (proxy, ["198.51.100.1:4711"], proxy),
-            (proxy, ["172.18.0.9, 10.0.0.1"], proxy),                             # only trusted proxies
-            (proxy, [""], proxy),
-            (proxy, [], proxy),                                                   # no header
-            (proxy, ["2001:db8:1:2:aaaa:bbbb:cccc:dddd"], "2001:db8:1:2::/64"),   # an IPv6 network is one address
-            (proxy, ["::ffff:198.51.100.1"], "198.51.100.1"),                     # IPv4 in the IPv6 form
-            ("fd00:1::5", ["198.51.100.1"], "198.51.100.1"),
-            ("::ffff:172.18.0.5", ["198.51.100.1"], "198.51.100.1"),
-            ("fe80::1%eth0", ["198.51.100.1"], "fe80::/64"),
-            (None, ["198.51.100.1"], NO_ADDRESS), ("a unix socket", [], NO_ADDRESS)):
-        assert client_address(peer=peer, forwarded=forwarded, trusted=trusted) == expected, (peer, forwarded)
-    assert client_address(peer=proxy, forwarded=["198.51.100.1"], trusted=[]) == proxy      # the default: no proxy
+    cases: list[tuple[str | None, list[str], str | None]] = [
+        ("203.0.113.9", [], "203.0.113.9"),                                   # a client with no proxy
+        ("fe80::1%eth0", [], "fe80::/64"),
+        (proxy, ["198.51.100.1"], "198.51.100.1"),
+        (proxy, ["6.6.6.6, 198.51.100.1"], "198.51.100.1"),                   # the client wrote the first one
+        (proxy, ["6.6.6.6", "198.51.100.1"], "198.51.100.1"),                 # two headers
+        (proxy, ["198.51.100.1, 10.0.0.1 ,172.18.0.9"], "198.51.100.1"),      # a second trusted proxy
+        (proxy, ["2001:db8:1:2:aaaa:bbbb:cccc:dddd"], "2001:db8:1:2::/64"),   # an IPv6 network is one address
+        (proxy, ["::ffff:198.51.100.1"], "198.51.100.1"),                     # IPv4 in the IPv6 form
+        ("fd00:1::5", ["198.51.100.1"], "198.51.100.1"),
+        ("::ffff:172.18.0.5", ["198.51.100.1"], "198.51.100.1"),
+        (None, ["198.51.100.1"], NO_ADDRESS), ("a unix socket", [], NO_ADDRESS),
+        # The address of the client is not known.
+        ("203.0.113.9", ["198.51.100.1"], None),                              # a sender that is not trusted
+        ("172.19.0.5", ["198.51.100.1"], None),
+        (proxy, ["198.51.100.1, unknown"], None),                             # no address
+        (proxy, ["198.51.100.1:4711"], None),
+        (proxy, ["172.18.0.9, 10.0.0.1"], None),                              # only trusted proxies
+        (proxy, [""], None),
+        (proxy, [], None)]                                                    # no header
+    for peer, forwarded, expected in cases:
+        found = client_address(peer=peer, forwarded=forwarded, trusted=trusted)
+        assert found.address == expected, (peer, forwarded)
+        assert (TRUSTED_PROXIES_KEY in found.problem) is (expected is None)   # the cause names the key
+    not_trusted = client_address(peer="172.19.0.5", forwarded=["hunter2, 198.51.100.1"], trusted=trusted)
+    assert "the sender 172.19.0.5 " in not_trusted.problem and "hunter2" not in not_trusted.problem
+    no_client = client_address(peer=proxy, forwarded=["hunter2"], trusted=trusted)
+    assert f"the trusted proxy {proxy} " in no_client.problem and "hunter2" not in no_client.problem
+    assert client_address(peer=proxy, forwarded=[], trusted=[]).address == proxy             # the default: no proxy
+    assert client_address(peer=proxy, forwarded=["198.51.100.1"], trusted=[]).address is None
+
+
+def test_a_login_with_no_known_address_has_only_the_limit_of_its_user_id() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=2, block_s=1800, user_attempts_max=5, clock=clock)
+    for _ in range(4):
+        assert limit.failed(user="owner", address=None) == LimitStart(address=False, user=False)
+        assert limit.refused_s(user="owner", address=None) == 0       # no block of an address
+    assert limit.tracked_addresses == 0
+    limit.succeeded(user="owner", address=None)                       # it makes no known address
+    assert limit.failed(user="owner", address=None) == LimitStart(address=False, user=True)
+    assert limit.refused_s(user="owner", address=None) == limit.refused_s(user="owner", address="new") == 1800
+    assert limit.refused_s(user="guest", address=None) == 0
 
 
 def test_the_trusted_proxies_are_a_list_of_addresses_or_networks() -> None:
-    check = bot_settings.VALIDATORS[bot_settings.TRUSTED_PROXIES_KEY]
+    check = bot_settings.VALIDATORS[TRUSTED_PROXIES_KEY]
     good: list[JsonValue] = [[], ["172.18.0.0/16"], ["172.18.0.5", "fd00:1::/64"]]
-    not_valid: list[JsonValue] = ["172.18.0.0/16", ["caddy"], [5], ["172.18.0.0/40"], None]
+    not_valid: list[JsonValue] = ["172.18.0.0/16", ["caddy"], [5], ["172.18.0.0/40"], None,
+                                  ["0.0.0.0/0"], ["172.18.0.0/16", "::/0"]]       # each sender is a proxy
     for value in good:
         check(value)
     for bad in not_valid:

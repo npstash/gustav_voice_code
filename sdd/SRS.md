@@ -168,6 +168,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The voice client shall speak the full reply or notice in the language that the Agent Broker gives. It shall not shorten a reply. This applies also to commands from other clients in the same agent session. The language of a reply or a background result becomes the current language of the conversation.
 - **Alternative Flow:**
   - A status cue plays when a reply comes → the voice client speaks the reply after the cue ends.
+  - A status cue did not start to play when a reply comes, or a notice that ends the work → the voice client drops the cue. It speaks no status of the ended work any more. An agent can give the first words of its reply as a status: the user must not hear them two times.
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
   - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
   - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
@@ -574,9 +575,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   4. livekit_bot shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
   5. A login that succeeds changes no count.
   6. The answers shall not show if a user ID exists.
-- The address of a login is the sender of the connection. If the sender is in LOGIN_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in LOGIN_TRUSTED_PROXIES. If the header is missing, or a text there is no address, the address is the sender. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
-- livekit_bot shall log a WARNING with the address at the start of a block, and a WARNING with the user ID at the start of a limit. No other log line shall hold an address. No log line shall hold a user ID that the user store does not have. In a flood of refused logins, one line can give the number of the lines that are not in the log.
-- **Exception Flow:** A proxy that is not in LOGIN_TRUSTED_PROXIES sends the header → livekit_bot ignores the header and logs one WARNING in the life of the process.
+- The address of a login is the sender of the connection. If the sender is in LOGIN_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in LOGIN_TRUSTED_PROXIES. A sender that is not in LOGIN_TRUSTED_PROXIES and sends no such header is the client. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
+- livekit_bot shall log a WARNING with the address at the start of a block, and a WARNING with the user ID at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a user ID that the user store does not have. In a flood of refused logins, one line can give the number of the lines that are not in the log.
+- **Exception Flow:** The address of the client is not known: a sender that is not in LOGIN_TRUSTED_PROXIES sends the header, or the header of a sender in LOGIN_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the user ID applies, and the login makes no known address. livekit_bot logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
 - Remaining risk:
   - One address gets at most LOGIN_ATTEMPTS_MAX (5) password checks in each LOGIN_BLOCK (30 min), for all user IDs together: 240 in a day.
   - Many addresses together get at most LOGIN_USER_ATTEMPTS_MAX (20) password checks of one user ID in each LOGIN_BLOCK (30 min): 960 in a day. Only a known address of the user ID gets more.
@@ -585,7 +586,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The limit of a user ID does not hold a person at a known address of that user ID; the block of the address holds. There, the answer to a wrong password during a limit shows that the user ID exists.
   - A restart of the process clears each count, block, limit and known address.
   - A sender in LOGIN_TRUSTED_PROXIES can give each address in the header.
-  - Behind a proxy that is not in LOGIN_TRUSTED_PROXIES, all clients count as one address: LOGIN_ATTEMPTS_MAX (5) failed logins block each login.
+  - Behind a proxy that is not in LOGIN_TRUSTED_PROXIES, no address is blocked: only the limit of each user ID holds.
+  - A program that reaches an address of LOGIN_LISTEN directly, and sends the header, gets no block of its address. LOGIN_LISTEN is not reachable from the internet.
   - The owner of a large IPv6 network has many addresses. Only the limit of the user ID holds such a person.
 
 ### 6.3 Front end of the app

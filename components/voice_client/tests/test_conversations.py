@@ -8,14 +8,14 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 import pytest
-from gustaw_agent_broker_client import LogEvent, LogLevel
+from gustaw_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustaw_voice_code_voice_client import settings
 from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
 from gustaw_voice_code_voice_client.config import ConfigError
-from gustaw_voice_code_voice_client.conversation import SpeechSide
+from gustaw_voice_code_voice_client.conversation import Conversation, SpeechSide
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, OutputKind
 
@@ -320,3 +320,155 @@ def test_an_output_that_waits_goes_to_the_speech_side_of_the_new_connection(tmp_
         assert front.spoken == ["en|Third."] and {(i.text, i.sound) for i in front.items} == {("Fourth.", None), ("", 1)}
 
     run(tmp_path, store, scenario)
+
+
+COMMAND = "0d9c1a52-6f0e-4b53-9a3e-2f6f7c1d8e10"
+STATUS, REPLY = "The audio test works, and your", "The audio test works, and your sentence came through clearly."
+
+
+class AgentOf:
+    """The events of the agent of a conversation, in the order that a test gives. The fake Agent Broker sends
+    them."""
+
+    def __init__(self, rig: Rig, conversation: Conversation):
+        self._rig, self._conversation = rig, conversation
+
+    async def _send(self, event: str, fields: JsonObject) -> None:
+        agents = self._conversation.agents
+        assert agents.session_id is not None
+        self._rig.broker.push(agents.session_id, event, {"agent": agents.agent, "session": agents.session_id, **fields})
+        await asyncio.sleep(0.05)                    # the conversation has the event now
+
+    async def works(self, status: str = STATUS) -> None:
+        await self._send(event="state", fields={"state": "working"})
+        await self._send(event="status", fields={"kind": "activity", "text": status, "language": "en"})
+
+    async def replies(self, text: str = REPLY) -> None:
+        await self._send(event="reply", fields={"command_id": COMMAND, "message": text, "language": "en"})
+
+    async def notice(self, kind: NoticeKind, text: str) -> None:
+        await self._send(event="notice", fields={"kind": kind.value, "command_id": COMMAND, "text": text,
+                                                 "language": "en"})
+
+    async def is_idle(self) -> None:
+        await self._send(event="state", fields={"state": "idle"})
+
+
+@pytest.mark.parametrize("waits_for", ["gap", "speech", "channel"])
+@pytest.mark.parametrize("cue", ["on demand", "automatic"])
+def test_a_reply_drops_a_status_cue_that_did_not_start_to_play(tmp_path: Path, store: CredentialStore,
+                                                               waits_for: str, cue: str) -> None:
+    """The agent gives the first words of its reply as a status directly before the reply. The cue of this
+    status waits; then the user hears the same words two times."""
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        agent = AgentOf(rig, conversation)
+        if cue == "automatic":
+            conversation.feedback._first_s = lambda: 0.05        # the first cue comes with the first status
+        await conversation.listen_sound()                        # the gap of the channel starts after this sound
+        if waits_for == "speech":
+            rig.voices.delay_s = 0.5                             # the speech worker makes the cue for this time
+        elif waits_for == "channel":
+            front.play_s = 0.5
+            asyncio.ensure_future(conversation.feedback.say("A message."))
+            await until(lambda: front.spoken == ["<listen>", "en|A message."])
+        await agent.works()                                      # command sent, then the status
+        if cue == "on demand":
+            asyncio.ensure_future(conversation.feedback.on_demand())
+        await asyncio.sleep(0.15)                                # the automatic cue started; each cue waits now
+        assert front.spoken[1:] in ([], ["en|A message."])
+        await agent.replies()
+        rig.voices.delay_s = 0.0
+        await asyncio.sleep(0.6)                                 # the agent still works: no cue of the old status
+        assert not await conversation.feedback.on_demand()       # also when the user speaks
+        await agent.is_idle()
+        await wait_listening(conversation)
+        heard = [text for text in front.spoken if text not in ("<listen>", "en|A message.")]
+        assert heard == [f"en|{REPLY}"]
+
+    run(tmp_path, store, scenario, changes={"outputs.voice.gap_s": 0.5 if waits_for == "gap" else 0,
+                                            "feedback.narration_first_s": 30, "feedback.narration_interval_s": 1,
+                                            "feedback.status_cooldown_s": 0})
+
+
+def test_a_status_cue_that_plays_ends_before_the_reply(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        agent = AgentOf(rig, conversation)
+        front.play_s = 0.3
+        await agent.works(status="Reading the file. Then the tests.")
+        asyncio.ensure_future(conversation.feedback.on_demand())
+        await until(lambda: front.spoken == ["en|Reading the file."])         # the cue plays
+        await agent.replies()
+        await agent.is_idle()
+        await wait_listening(conversation)
+        assert front.spoken[:3] == ["en|Reading the file.", "en|Then the tests.", f"en|{REPLY}"]
+
+    run(tmp_path, store, scenario, changes={"feedback.narration_first_s": 30})
+
+
+def test_a_reply_drops_the_speech_items_of_a_status_cue_that_the_app_did_not_get(tmp_path: Path,
+                                                                                store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, connect=False)
+        conversation.start_connection(speech_side=SpeechSide.APP)
+        agent = AgentOf(rig, conversation)
+        await conversation.listen_sound()
+        await agent.works()
+        asyncio.ensure_future(conversation.feedback.on_demand())             # this cue waits for the gap
+        await asyncio.sleep(0.1)
+        await agent.replies()
+        await agent.is_idle()
+        await until(lambda: any(item.kind == "reply" for item in front.items))
+        assert [item.kind for item in front.items if item.kind != "sound"] == ["reply"]
+
+        front.items.clear()
+        front.release_items.clear()                                          # no playback report comes
+        asyncio.ensure_future(conversation.feedback.say("A message."))
+        await until(lambda: len(front.items) == 1)
+        await agent.works()
+        asyncio.ensure_future(conversation.feedback.on_demand())             # this cue waits for the channel
+        await asyncio.sleep(0.1)
+        await agent.replies(text="Second reply.")
+        front.release_items.set()
+        await until(lambda: any(item.text == "Second reply." for item in front.items))
+        assert [item.kind for item in front.items if item.kind != "sound"] == ["message", "reply"]
+
+        front.items.clear()
+        await agent.is_idle()
+        await wait_listening(conversation)
+        await asyncio.sleep(0.35)                                            # the gap after the last output
+        front.items.clear()
+        front.release_items.clear()
+        await agent.works(status="Reading the file.")
+        asyncio.ensure_future(conversation.feedback.on_demand())
+        await until(lambda: [item.kind for item in front.items] == ["cue"])  # the app has the items of the cue
+        await agent.replies(text="Third reply.")
+        await asyncio.sleep(0.1)
+        assert [item.kind for item in front.items] == ["cue"]                # the reply waits for the cue
+        front.release_items.set()
+        await until(lambda: [item.kind for item in front.items if item.kind != "sound"] == ["cue", "reply"])
+
+    run(tmp_path, store, scenario, changes={"outputs.voice.gap_s": 0.3, "feedback.narration_first_s": 30,
+                                            "feedback.status_cooldown_s": 0})
+
+
+def test_only_a_notice_that_ends_the_work_drops_a_waiting_status_cue(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        agent = AgentOf(rig, conversation)
+        for kind, text, cue_spoken in ((NoticeKind.BACKGROUND_RESULT, "The build is ready.", True),
+                                       (NoticeKind.COMMAND_FAILED, "The command failed.", False)):
+            front.spoken.clear()
+            await conversation.listen_sound()
+            await agent.works(status="Reading the file.")
+            asyncio.ensure_future(conversation.feedback.on_demand())         # this cue waits for the gap
+            await asyncio.sleep(0.1)
+            await agent.notice(kind=kind, text=text)
+            await until(lambda: f"en|{text}" in front.spoken)
+            await agent.is_idle()
+            await wait_listening(conversation)
+            assert ("en|Reading the file." in front.spoken) is cue_spoken, kind
+
+    run(tmp_path, store, scenario, changes={"outputs.voice.gap_s": 0.3, "feedback.narration_first_s": 30,
+                                            "feedback.status_cooldown_s": 0})

@@ -609,10 +609,11 @@ class Connection:
 
     async def _send_entry(self, output: Output, at: float) -> None:
         """A new conversation entry. It comes after the history entries, and not a second time."""
+        # The history has the entry first: then an entry that is in no history of a Hello goes out as a new one.
+        key = await output.entry if output.entry is not None else None
         if not self._hello or self.conversation is None:
             return                              # no connection: nothing is sent and nothing is kept
         load = self._load
-        key = await output.entry if output.entry is not None else None
         entry_id = key.id if key is not None else None
         # The history entries of this load come first.
         if not await self._wait_load(event=self._loaded, load=load) \

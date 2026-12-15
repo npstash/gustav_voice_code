@@ -19,7 +19,7 @@ from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.agent_client import AgentClient
 from gustaw_voice_code_voice_client.client import Conversation
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, EntryKey, Output, OutputKind
 from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES
 
 OWNER, GUEST = "user-1", "user-2"
@@ -221,6 +221,32 @@ def test_a_second_hello_of_an_app_that_leaves_ends_after_a_wait(tmp_path: Path, 
         rig.server.app_join(user=OWNER)                           # a later join is a new connection
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         await until(lambda: any(i["type"] == "history_end" for _, _, i in session.sent[start:]))
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_entry_whose_history_write_ends_after_the_next_hello_goes_to_the_app(tmp_path: Path,
+                                                                               store: CredentialStore) -> None:
+    """The entry comes while no app is there, and it is not in the history that the next Hello reads."""
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        await until(lambda: "<listen>" in session.played)
+        rig.server.app_leave(user=OWNER, sid=sid)
+        written: asyncio.Future[EntryKey | None] = asyncio.get_running_loop().create_future()
+        channel, = connection.output_channels()
+        delivery = await channel.prepare(Output(OutputKind.REPLY, "a late entry", "en", entry=written))
+        sending = asyncio.ensure_future(delivery())
+        await asyncio.sleep(0.05)
+        rig.server.app_join(user=OWNER)
+        start = len(session.items())
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: any(item["type"] == "history_end" for item in session.items()[start:]))
+        assert not any(item.get("text") == "a late entry" for item in session.items())
+        written.set_result(EntryKey(generation=0, id=1_000_000))                 # the write ends now
+        await asyncio.wait_for(sending, 5)
+        late, = [item for item in session.items() if item.get("text") == "a late entry"]
+        assert late["history"] is False and late["id"] == 1_000_000
 
     run(tmp_path, store, scenario)
 

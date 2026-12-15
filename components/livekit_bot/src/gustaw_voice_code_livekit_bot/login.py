@@ -22,7 +22,7 @@ from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 
 from . import messages
-from .addresses import Network, client_address, is_trusted
+from .addresses import FORWARDED_FOR, Network, client_address
 from .sdk import RoomError
 from .tokens import TokenMaker, room_of
 from .users import User, UserStore, UserStoreError, is_user_id
@@ -42,7 +42,6 @@ LOGIN_IDLE_TIMEOUT_S = 15.0        # LOGIN_IDLE_TIMEOUT: a connection with no co
 LOGIN_LINGER_S = 1.0               # then the connection of a body that is not complete closes after this time
 LOGIN_LISTEN_RETRY_S = 30.0        # LOGIN_LISTEN_RETRY: the interval of the tries to open an address
 NO_USER = "an unknown user ID"     # the log never gets a user ID that the user store does not have
-FORWARDED_FOR = "X-Forwarded-For"
 
 
 class _Counts:
@@ -123,6 +122,10 @@ class LoginLimit:
     succeeded. A login that succeeds changes no count: thus a user cannot clear the count of an address for
     the guesses of another user ID.
 
+    A login with the address None has no known client address: the block and the count of an address do not
+    apply to it, and it makes no known address. Else a proxy that the configuration does not name gives all
+    clients one address, and the failed logins of one client block each client.
+
     The addresses and the user IDs each have at most ``tracked_max`` entries. ``known`` names a user ID that
     exists: its entry stays when the memory is full.
     """
@@ -150,22 +153,24 @@ class LoginLimit:
         """The number of the user IDs with a count or a limit."""
         return self._users.tracked
 
-    def refused_s(self, user: str, address: str) -> float:
+    def refused_s(self, user: str, address: str | None) -> float:
         """The seconds in which a login of a user ID from an address is refused; 0 when it is not refused."""
         now = self._clock()
-        address_s = self._addresses.blocked_s(key=address, now=now)
+        address_s = self._addresses.blocked_s(key=address, now=now) if address is not None else 0.0
         if address in self._known_addresses.get(user, ()):
             return address_s
         return max(address_s, self._users.blocked_s(key=user, now=now))
 
-    def failed(self, user: str, address: str) -> LimitStart:
+    def failed(self, user: str, address: str | None) -> LimitStart:
         """Count a failed login. Return what it starts."""
         now = self._clock()
-        return LimitStart(address=self._addresses.failed(key=address, now=now),
+        return LimitStart(address=address is not None and self._addresses.failed(key=address, now=now),
                           user=self._users.failed(key=user, now=now))
 
-    def succeeded(self, user: str, address: str) -> None:
+    def succeeded(self, user: str, address: str | None) -> None:
         """A login succeeded: the address is a known address of the user ID."""
+        if address is None:
+            return
         known = self._known_addresses.setdefault(user, OrderedDict())
         known[address] = None
         known.move_to_end(address)
@@ -244,7 +249,6 @@ class LoginEndpoint:
                  body_timeout_s: float = LOGIN_BODY_TIMEOUT_S, idle_timeout_s: float = LOGIN_IDLE_TIMEOUT_S,
                  listen_retry_s: float = LOGIN_LISTEN_RETRY_S, refused: RefusedLoginLog | None = None):
         self._trusted = list(trusted_proxies)
-        self._header_ignored = False               # the WARNING of an ignored header came
         self._body_timeout_s = body_timeout_s
         self._idle_timeout_s = idle_timeout_s
         self._listen_retry_s = listen_retry_s
@@ -332,17 +336,17 @@ class LoginEndpoint:
         except UserStoreError:
             return NO_USER
 
-    def _address_of(self, request: web.Request) -> str:
-        """The address that counts for a login."""
-        forwarded = request.headers.getall(FORWARDED_FOR, [])
-        if forwarded and not self._header_ignored and not is_trusted(peer=request.remote, trusted=self._trusted):
-            # A proxy that is not in the list makes all its clients count as one address.
-            self._header_ignored = True
-            log.warning("Login endpoint: a login has %s and its sender is no trusted proxy: the header is "
-                        "ignored. This line comes one time", FORWARDED_FOR)
-        return client_address(peer=request.remote, forwarded=forwarded, trusted=self._trusted)
+    def _address_of(self, request: web.Request) -> str | None:
+        """The address that counts for a login; None when the address of the client is not known."""
+        found = client_address(peer=request.remote, forwarded=request.headers.getall(FORWARDED_FOR, []),
+                               trusted=self._trusted)
+        if found.address is None:
+            # The sender is a proxy of the host, not a client: its address helps to correct the configuration.
+            self._refused.write(logging.WARNING, "Login endpoint: the address of a login is not known: %s. The "
+                                "block of an address does not apply to this login", found.problem)
+        return found.address
 
-    def _start_lines(self, started: LimitStart, user: str, address: str) -> None:
+    def _start_lines(self, started: LimitStart, user: str, address: str | None) -> None:
         """The start of a block and of a limit. The line of a user that exists always comes; the others count
         as refused."""
         if started.address:
