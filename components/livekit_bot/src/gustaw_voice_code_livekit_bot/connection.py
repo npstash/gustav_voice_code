@@ -16,10 +16,11 @@ from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.client import LISTENING, Conversation, SpeechSide, VoiceClient
-from gustaw_voice_code_voice_client.commands import CommandError, NotAllowed, UnknownChoice, UnknownCommand
+from gustaw_voice_code_voice_client.commands import (CommandError, CommandOutput, NotAllowed, UnknownChoice,
+                                                     UnknownCommand)
 from gustaw_voice_code_voice_client.history import HistoryEntry, entry_kind, iso_time
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputChannel, OutputKind
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputChannel, OutputKind
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.speech import SpeechItem
 
@@ -35,6 +36,9 @@ log_feedback = logs.get("feedback")
 FRONT_END = "livekit"            # the front end ID of the conversations of the app
 LOAD_WAIT_S = 20.0               # LOAD_WAIT: the longest wait of an output for the end of the first load
 USER_CHECK_S = 5.0               # USER_CHECK: the interval of the check that the user exists
+USER_MISSES = 2                  # USER_MISSES: the checks in a row without the user that end its connection
+SEND_TIMEOUT_S = 10.0            # SEND_TIMEOUT: the longest time to send one item
+PLAY_MARGIN_S = 10.0             # PLAY_MARGIN: the longest time to play audio is its length and this time
 HELLO_WAIT_S = 10.0              # HELLO_WAIT: the time after a join until a WARNING for a missing Hello
 CALL_SID = ""                    # the presence of an app whose call came before the room told its join
 JOIN_EVENT_WAIT_S = 10.0         # the longest time from a Hello to the join event of the app that sent it
@@ -87,12 +91,15 @@ class Connection:
                  touch: Callable[[], None], on_restart: Callable[[], None],
                  find_user: Callable[[], User | None], on_removed: Callable[[], None],
                  hello_wait_s: float = HELLO_WAIT_S, load_wait_s: float = LOAD_WAIT_S,
-                 user_check_s: float = USER_CHECK_S):
+                 user_check_s: float = USER_CHECK_S, send_timeout_s: float = SEND_TIMEOUT_S,
+                 play_margin_s: float = PLAY_MARGIN_S):
         self.user = user
         self._find_user = find_user
         self._on_removed = on_removed
         self._load_wait_s = load_wait_s
         self._user_check_s = user_check_s
+        self._send_timeout_s = send_timeout_s
+        self._play_margin_s = play_margin_s
         self._client = client
         self._history_load = history_load
         self._report_timeout_s = report_timeout_s
@@ -116,7 +123,7 @@ class Connection:
         self._ready = asyncio.Event()              # the catalog and the first state are sent
         self._loaded = asyncio.Event()             # the history entries are sent
         self._speech_ready = asyncio.Event()       # the sounds are sent, or the audio track is there
-        self._history_max = 0                      # the last entry ID of the history at the connect
+        self._history_last: EntryKey | None = None       # the last entry of the history at the connect
         self._generation = 0                       # changes at each end of a connection
         self._waiting: _WaitingOutput | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -171,6 +178,7 @@ class Connection:
         self._start_conversation(conversation=self.conversation)
         self._read_user(conversation=self.conversation)
         self._hello_timer = asyncio.get_running_loop().create_task(self._hello_wait())
+        self._user_timer = asyncio.get_running_loop().create_task(self._watch_user(conversation=self.conversation))
 
     def participant_left(self, identity: str, sid: str) -> None:
         if identity != self.user or sid != self._sid:
@@ -197,8 +205,8 @@ class Connection:
 
     def _started(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
-            log.error("The conversation of %s did not start; the next Hello starts it again", self.user,
-                      exc_info=task.exception())
+            log.error("The conversation of %s did not start; the next Hello or typed command starts it again",
+                      self.user, exc_info=task.exception())
 
     def _read_user(self, conversation: Conversation) -> bool:
         """Give the conversation the present administrator flag of the user. False: the user does not exist.
@@ -207,7 +215,9 @@ class Connection:
         """
         try:
             found = self._find_user()
-        except UserStoreError:
+        except Exception as exc:  # noqa: BLE001 - an error of a provider must not end a connection or its check
+            if not isinstance(exc, UserStoreError):
+                log.error("User store: the check of %s failed: %s", self.user, type(exc).__name__)
             conversation.administrator = False
             return True
         conversation.administrator = found is not None and found.administrator
@@ -218,12 +228,13 @@ class Connection:
         self._on_removed()
 
     async def _watch_user(self, conversation: Conversation) -> None:
-        """End the connection of a user that does not exist any more, also when its app calls nothing."""
-        while True:
+        """End the connection of a user that does not exist any more. One miss is not enough: the file can be
+        half-written while someone edits it."""
+        misses = 0
+        while misses < USER_MISSES:
             await asyncio.sleep(self._user_check_s)
-            if not self._read_user(conversation=conversation):
-                self._remove()
-                return
+            misses = 0 if self._read_user(conversation=conversation) else misses + 1
+        self._remove()
 
     async def _hello_wait(self) -> None:
         await asyncio.sleep(self._hello_wait_s)
@@ -277,7 +288,7 @@ class Connection:
             # The room tells the join of a participant some time after the join: a call can come first.
             self.participant_joined(identity=caller, sid=CALL_SID)
         if self.conversation is not None and not self._read_user(conversation=self.conversation):
-            self._remove()
+            # Only the check in an interval ends the connection: the file can be half-written now.
             raise RpcRefused(messages.NOT_ALLOWED, "the user does not exist")
         try:
             body = messages.parse(text=payload)
@@ -288,6 +299,7 @@ class Connection:
                 raise RpcRefused(messages.NO_HELLO, "send Hello first")
             if method == messages.TYPED:
                 typed = messages.TypedCommand.of(body=body)
+                self._start_conversation(conversation=conversation)      # again, after a failed start
                 self._spawn(self._typed(conversation=conversation, typed=typed, load=self._load))
                 return messages.encode(messages.accepted(request=typed.request))
             if method == messages.RUN:
@@ -330,7 +342,8 @@ class Connection:
         log_capture.info("Hello of %s: speech side %s, app version %s", self.user, self._side.value,
                          hello.app_version or "unknown")
         self._timer = asyncio.get_running_loop().create_task(self._segment_timer(conversation=conversation))
-        self._user_timer = asyncio.get_running_loop().create_task(self._watch_user(conversation=conversation))
+        if self._user_timer is None:            # the check of the presence, or a new one after an earlier Hello
+            self._user_timer = asyncio.get_running_loop().create_task(self._watch_user(conversation=conversation))
         self._spawn(self._start_items(conversation=conversation, load=self._load))
         return messages.welcome(conversation=conversation.key, user=self.user,
                                 administrator=conversation.administrator, speech_side=self._side.value,
@@ -354,7 +367,7 @@ class Connection:
         entries = await conversation.last_entries(count=self._history_load)
         if load != self._load or not self._hello:
             return
-        self._history_max = entries[-1].id if entries else 0
+        self._history_last = entries[-1].key if entries else None
         for entry in entries:
             await self._send_content(item=messages.entry_item(entry=entry, entry_id=entry.id, history=True),
                                      load=load, at=entry.time)
@@ -383,6 +396,8 @@ class Connection:
     async def _run(self, conversation: Conversation, run: messages.CommandRun, load: int) -> None:
         # The flag can change between the answer to the call and the run.
         if not self._read_user(conversation=conversation):
+            output = CommandOutput(command=run.command, lines=["The user does not exist."], choices=[])
+            await self._send_content(item=messages.command_output_item(request=run.request, output=output), load=load)
             return
         try:
             output = await conversation.commands.run(command=run.command, choice=run.choice, value=run.value)
@@ -463,12 +478,42 @@ class Connection:
         if session is None or not self._hello or self._side is not SpeechSide.SERVICE \
                 or not await self._wait_load(event=self._speech_ready, load=self._load):
             return
+        length_s = 0.0
         async for pcm in parts:
             if generation != self._generation:
                 return
-            await session.play(pcm)
-        if generation == self._generation:
-            await session.wait_playout()
+            part_s = len(pcm.data) / 2 / pcm.rate
+            length_s += part_s
+            if not await self._bounded(work=session.play(pcm), limit_s=part_s + self._play_margin_s):
+                self._lost(session=session, what="the audio")
+                return
+        if generation == self._generation \
+                and not await self._bounded(work=session.wait_playout(), limit_s=length_s + self._play_margin_s):
+            self._lost(session=session, what="the end of the audio")
+
+    async def _bounded(self, work: Coroutine[object, object, None], limit_s: float) -> bool:
+        """Wait for a call of the room server, at most ``limit_s``. False: it did not end. The wait does not
+        depend on the call: the SDK does not end each call on a cancel."""
+        task = asyncio.get_running_loop().create_task(work)
+        try:
+            done, _ = await asyncio.wait({task}, timeout=limit_s)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        if not done:
+            task.add_done_callback(lambda late: late.cancelled() or late.exception())      # nobody reads it
+            task.cancel()
+            return False
+        task.result()
+        return True
+
+    def _lost(self, session: RoomSession, what: str) -> None:
+        """The room does not take a call any more: leave it. The room link joins again."""
+        if self.session is not session:
+            return
+        log.warning("The room of %s did not take %s in time: the connection is lost", self.user, what)
+        self.disconnected()
+        self._spawn(session.leave())
 
     async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
         if self.session is None or not self._hello or not items:
@@ -515,10 +560,11 @@ class Connection:
         if not self._hello or self.conversation is None:
             return                              # no connection: nothing is sent and nothing is kept
         load = self._load
-        entry_id = await output.entry if output.entry is not None else None
+        key = await output.entry if output.entry is not None else None
+        entry_id = key.id if key is not None else None
         # The history entries of this load come first.
         if not await self._wait_load(event=self._loaded, load=load) \
-                or (entry_id is not None and entry_id <= self._history_max):
+                or (key is not None and self._history_last is not None and key.is_in_load(last=self._history_last)):
             return
         entry = HistoryEntry(conversation=self.conversation.key, kind=entry_kind(output=output), text=output.text,
                              agent=output.agent, original=output.original, language=output.language,
@@ -558,9 +604,12 @@ class Connection:
                 return False
             log.debug("Item %s for %s", item.get("type"), self.user)
             try:
-                await session.send_text(topic, text, self.user)
+                sent = await self._bounded(work=session.send_text(topic, text, self.user), limit_s=self._send_timeout_s)
             except Exception as exc:  # noqa: BLE001 - the room can end at each time; the history keeps the entries
                 log.warning("An item %s was not sent to %s: %s", item.get("type"), self.user, exc)
+                return False
+            if not sent:
+                self._lost(session=session, what=f"an item {item.get('type')}")
                 return False
             if load != self._load:
                 return False                    # a new Hello came during the send: its numbers start at 1

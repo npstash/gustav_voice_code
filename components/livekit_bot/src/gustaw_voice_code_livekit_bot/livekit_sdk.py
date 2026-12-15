@@ -217,11 +217,15 @@ class LivekitServer:
             raise RoomError(f"no answer to the join in {JOIN_TIMEOUT_S:.0f} s")
         try:
             connect.result()
-            session.register()
         except Exception as exc:  # noqa: BLE001 - the SDK raises its own errors for each failed join
             raise RoomError(str(exc)) from exc
+        try:
+            session.register()
+        except Exception as exc:  # noqa: BLE001 - livekit_bot is in the room, but cannot serve it: leave it
+            await session.leave()
+            events.disconnected()
+            raise RoomError(str(exc)) from exc
         return session
-
 
     @staticmethod
     def _leave_late(late: asyncio.Task[None], room: rtc.Room) -> None:

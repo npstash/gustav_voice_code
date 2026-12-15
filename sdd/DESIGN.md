@@ -318,7 +318,7 @@ History (REQ-183 to REQ-185):
 - The channel writes also when the conversation has no connection (QAS-018).
 - A conversation reads its last HISTORY_LOAD (50) entries through the conversation API (section 6.2.1).
 - The cleanup of the shared part deletes the entries older than HISTORY_RETENTION (30 days), at the start and then each HISTORY_CLEANUP_INTERVAL (24 h).
-- A failure of a write to the history store is a WARNING; the command continues. A failure of a read is an ERROR and gives no entries. After each failure, the output gets its answer without an entry ID: no other channel waits for it.
+- A failure of a write to the history store is a WARNING; the command continues. A failure of a read is an ERROR and gives no entries. After each failure, the output gets its answer without an entry key: no other channel waits for it.
 
 Parts in another language (REQ-154):
 
@@ -580,6 +580,7 @@ Owner check:
 - Limit: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the block of an unknown user ID early, but not the block of a known one. The answers then show that a user ID exists (section 11).
 - The log gets each login at INFO and each start of a block at WARNING, with the user ID. It never gets a password or a token.
 - The log gets at most LOGIN_LOG_LINES (5) lines of refused logins in LOGIN_LOG_INTERVAL (60 s). Then one WARNING gives the number of the others. While the flood goes on, the log gets only this number. The start of a block of a user of the user store always comes into the log.
+- A body that is not readable, e.g. a client that ends in the body or a wrong content encoding, gives `400` `bad_request`. A request that is no valid HTTP gets the answer of the HTTP server. The log gets only the class and the place of such an error, never a text of the request or a traceback. These lines count as refused logins.
 - After a body that is not complete, livekit_bot closes the connection in LOGIN_LINGER (1 s).
 - The endpoint listens with no TLS on each address of LOGIN_LISTEN. An address that is not available gives an ERROR. livekit_bot tries it again every LOGIN_LISTEN_RETRY (30 s); the process and discord_bot continue. Only when livekit_bot is the only front end and no address is available, the start fails.
 
@@ -612,6 +613,7 @@ Owner check:
 - A new Hello ends the output that plays or waits for a playback report, as a replaced connection does (REQ-172): the output is not sent again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
 - The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot writes a WARNING and sends nothing again: the app can have no items, and a new Hello gives them. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.10).
 - An output that comes before the end of the first load waits for it: an entry waits for `history_end`, the speech waits for the sounds or the track `speech`. When the step does not come in LOAD_WAIT (20 s), or the load ends, the output ends and is not sent. A WARNING tells the timeout. An entry stays in the history.
+- The room must take an item in SEND_TIMEOUT (10 s), and an audio part in the length of the part and PLAY_MARGIN (10 s). The playback of an output must end in the length of its audio and PLAY_MARGIN (10 s). Else the connection is lost: livekit_bot writes a WARNING, leaves the room and joins again (flow 7.11). The item is not sent again; an entry stays in the history.
 - A speech item that the room did not take ends its output at once: no playback report can come for it.
 - Each text of a message of the app and of the Agent Broker that UTF-8 cannot hold, e.g. a half of a surrogate pair, gets the replacement character U+FFFD when it enters.
 - An RPC call that livekit_bot refuses gives an RPC error with a code of section 8.9 and a short message. The app shows the message.
@@ -694,7 +696,7 @@ Conversation part, one for each conversation:
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
 | History | Gives the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first (REQ-184). Empty without a history store. |
-| Start | Reads the entry of the state file, takes the agent session of the current agent and starts the pipeline. The front end calls it one time after the open. After an error, a second call starts again: livekit_bot writes an ERROR and starts the conversation again at the next Hello. |
+| Start | Reads the entry of the state file, takes the agent session of the current agent and starts the pipeline. The front end calls it one time after the open. After an error, a second call starts again: livekit_bot writes an ERROR and starts the conversation again at the next Hello or typed command. A command that comes before the first start waits for it. When the start fails, each waiting command and each new one fails with the reason `unreachable`, until the next start. |
 | Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; the speech items of each output with the speech side `app`, with a callback for the start of the playback; each change of the state; each change of the agent, of its state, of the agent chat or of the latest status. |
 | Output channels | The front end gives its own output channels, e.g. the text channel. The voice client adds the channel `voice`, the channel `recording`, and the channel `history` when the history store is on (section 5.1). |
 
@@ -712,7 +714,7 @@ Conversation part, one for each conversation:
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice` and an `input` with the mode `voice`; it writes an `input` as a quote block.
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
 - The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
-- The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7). It gives the ID of the entry to the output: the content channel sends it with the entry.
+- The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7). It gives the key of the entry to the output: the generation of the history file and the ID. The content channel sends the ID with the entry.
 - A spoken `input` that did not go to the agent has a mark. Its text is the texts of the models. The text channel of discord_bot writes it with `(not sent)` before the text.
 - A channel that fails writes a WARNING to the log. The other channels continue.
 
@@ -1468,7 +1470,7 @@ erDiagram
 - `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (QAS-018).
 - A read gives the last HISTORY_LOAD (50) entries of one conversation, the oldest first.
 - The cleanup deletes the entries with a `time` older than HISTORY_RETENTION (30 days).
-- When SQLite tells that the file is damaged or no database, the store gives it the name `history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>`, writes an ERROR and starts a new file. The write runs again in the new file. Another error, e.g. a full disk, does not move the file.
+- When SQLite tells that the file is damaged or no database, the store gives it the name `history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>`, writes an ERROR and starts a new file. The write runs again in the new file. The IDs of the new file start again: each new file gives the store a new generation in the process. The content channel compares the IDs of one generation only. Another error, e.g. a full disk, does not move the file.
 - The file has the mode 0600. The history goes to no other system than the app of its user.
 
 ### 8.8 User store file
@@ -1489,13 +1491,13 @@ users:
 | `users.<user ID>.password` | The password as plain text, at least PASSWORD_MIN (8 characters) |
 | `users.<user ID>.administrator` | Optional, default `false`. `true` gives the global commands (REQ-167). No log goes to the app |
 
-- The file has the mode 640. Its owner is the service user. It is not in git. A file that each user of the host can read gives a WARNING at each read of a changed file.
+- The file has the mode 640. Its owner is the service user. It is not in git. A file that each user of the host can read gives a WARNING at a read of a changed file, at most one time in USER_STORE_ERROR_REPEAT (60 s).
 - The deployment project keeps a copy with `<SECRET>` in place of each password.
-- The provider reads the file again at the next use when its modification time or its size changed. A file that is not valid, e.g. no YAML or no UTF-8, gives `503` `unavailable` and an ERROR in the log; the provider keeps no earlier content.
+- The provider reads the file again at the next use when its modification time or its size changed. A file that is not valid, e.g. no YAML or no UTF-8, gives `503` `unavailable` and an ERROR in the log; the provider keeps no earlier content. This applies to each error of the YAML library.
 - An ERROR gives only the class of the error, its line and its column. It never gives a text of the file: the text can hold a password. The same ERROR comes again after USER_STORE_ERROR_REPEAT (60 s) at the earliest.
-- A user with a password shorter than PASSWORD_MIN (8 characters) is not valid: the provider writes an ERROR with the number of the entry and skips the user.
+- A user with a password shorter than PASSWORD_MIN (8 characters) is not valid: the provider writes an ERROR with the number of the entry and skips the user. A password that UTF-8 cannot hold is not valid too.
 - livekit_bot reads the administrator flag at each join of the app, at each call of the app and again when a command runs. Thus a removed flag applies at once to an open connection.
-- A deleted user loses its connection: at its next call, or after USER_CHECK (5 s) at the latest. The call gets the error `not_allowed`. livekit_bot leaves the room, and no login is possible. The conversation and its history stay.
+- livekit_bot refuses each call of a deleted user at once with `not_allowed`. It checks the user of each app in the room every USER_CHECK (5 s). After USER_MISSES (2) checks in a row without the user, it leaves the room. One miss is not enough: the file can be half-written while someone edits it. No login is possible. The conversation and its history stay.
 - While the file is not valid, a connection stays, but no user has a global command.
 - A changed password applies at the next login. It does not end a connection.
 
@@ -1822,6 +1824,9 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | LOGIN_LOG_INTERVAL | 60 | s | — | Time after which one log line gives the number of the other refused logins |
 | LOGIN_LISTEN_RETRY | 30 | s | — | Interval of the tries to open an address of LOGIN_LISTEN that is not available |
 | USER_CHECK | 5 | s | — | Interval of the check that the user of a connection exists |
+| USER_MISSES | 2 | checks | — | Checks in a row without the user that end its connection |
+| SEND_TIMEOUT | 10 | s | — | Maximum time to send one item into the room |
+| PLAY_MARGIN | 10 | s | — | Time that the playback of an audio can take more than its length |
 | USER_STORE_ERROR_REPEAT | 60 | s | — | Minimum time until the same ERROR of the user store comes again |
 | LOAD_WAIT | 20 | s | — | Maximum wait of an output for the end of the first load |
 | RPC_ANSWER_MAX | 1 | s | — | Maximum time of livekit_bot to answer an RPC call |

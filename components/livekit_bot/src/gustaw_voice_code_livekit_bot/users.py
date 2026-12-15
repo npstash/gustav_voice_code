@@ -10,6 +10,7 @@ import hmac
 import secrets
 import stat as stat_module
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,7 @@ from gustaw_agent_broker_client import messages as broker_messages
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
 from ruamel.yaml import YAML
-from ruamel.yaml.error import MarkedYAMLError, YAMLError
+from ruamel.yaml.error import MarkedYAMLError
 
 log = logs.get("watchdog")
 
@@ -75,6 +76,15 @@ def _failure(exc: Exception) -> str:
     return f"{type(exc).__name__}{place}"
 
 
+def _can_encode(text: str) -> bool:
+    """UTF-8 can hold the text: YAML can escape a half of a surrogate pair."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 class FileUserStore:
     """The provider ``file``: the users of a YAML file."""
 
@@ -82,6 +92,7 @@ class FileUserStore:
         self.path = path
         self._clock = clock
         self._logged: tuple[str, float] | None = None    # the last error in the log and its time
+        self._warned_at = float("-inf")                  # the time of the last WARNING for the mode of the file
         self._stamp: tuple[int, int] | None = None       # the modification time and the size of the read file
         self._users: dict[str, _Record] = {}
         # An unknown user ID is compared with this value: it takes the same time as a wrong password.
@@ -96,10 +107,14 @@ class FileUserStore:
             stamp = (stat.st_mtime_ns, stat.st_size)
             if stamp == self._stamp:
                 return
-            if stat.st_mode & stat_module.S_IROTH:
+            now = self._clock()
+            if stat.st_mode & stat_module.S_IROTH and now - self._warned_at >= ERROR_REPEAT_S:
+                self._warned_at = now
                 log.warning("User store: each user of the machine can read %s: set its mode to 640", self.path)
-            data = YAML(typ="safe").load(self.path.read_text(encoding="utf-8"))
-        except (OSError, YAMLError, ValueError) as exc:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")          # a warning of the library quotes the line
+                data = YAML(typ="safe").load(self.path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001 - the library raises also errors that are not its own, e.g. KeyError
             failure = _failure(exc=exc)
         if failure is not None:
             # Outside of the handler: the error has no link to the error of the library and its text.
@@ -116,6 +131,9 @@ class FileUserStore:
             elif not isinstance(password, str) or len(password) < PASSWORD_MIN:
                 log.error("User store: the entry %d has no password of at least %d characters; the user is skipped",
                           number, PASSWORD_MIN)
+            elif not _can_encode(text=password):
+                log.error("User store: the password of the entry %d is not a text of UTF-8; the user is skipped",
+                          number)
             elif not isinstance(administrator, bool):
                 log.error("User store: administrator of the entry %d is not true or false; the user is skipped",
                           number)
@@ -138,7 +156,7 @@ class FileUserStore:
         self._load()
         record = self._users.get(user)
         expected = record.password if record is not None else self._no_user
-        same = hmac.compare_digest(password.encode(), expected.encode())
+        same = hmac.compare_digest(password.encode(errors="surrogatepass"), expected.encode())
         if record is None or not same:
             return None
         return User(id=user, administrator=record.administrator)

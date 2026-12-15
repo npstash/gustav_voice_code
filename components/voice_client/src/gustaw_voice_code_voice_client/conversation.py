@@ -156,6 +156,7 @@ class Conversation:
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
         self._started = False
+        self._start_failed = False         # then each command is refused until the next start
 
     # --- lifecycle -----------------------------------------------------------------------
 
@@ -167,12 +168,26 @@ class Conversation:
         if self._started:
             return
         self._started = True
+        self._start_failed = False
         try:
             await self.agents.start()
         except BaseException:
             self._started = False
+            self._start_failed = True
+            self._refuse_jobs()
             raise
         self._tasks.append(asyncio.get_running_loop().create_task(self._pipeline()))
+
+    def _refuse_jobs(self) -> None:
+        """The start failed: nothing runs the commands that wait. The conversation does not stay in Working."""
+        while not self._jobs.empty():
+            job = self._jobs.get_nowait()
+            if job.on_failed is not None:
+                job.on_failed("unreachable")
+            if job.done is not None and not job.done.done():
+                job.done.set_result(False)
+        self._pipeline_busy = False
+        self._update_state()
 
     async def close(self) -> None:
         for task in self._tasks:
@@ -373,7 +388,7 @@ class Conversation:
 
     def utterance(self, speaker: str, utterance: Utterance) -> bool:
         """A finished utterance. Return False if the conversation does not listen now."""
-        if self.state != LISTENING:
+        if self.state != LISTENING or self._start_failed:
             return False
         self.reset_segmenters()
         self._pipeline_busy = True
@@ -389,11 +404,18 @@ class Conversation:
 
         The future gives True when the agent accepted the command. ``on_queued(True)`` comes when
         the command starts to wait for the busy agent, ``on_queued(False)`` when it stops.
-        ``on_failed(reason)`` gives the reason of a failed delivery.
+        ``on_failed(reason)`` gives the reason of a failed delivery. A conversation whose start failed
+        refuses the command; before the first start it waits.
         """
         text = clean_text(text=text)
         log_server.info("Typed command of %s: %s", self.key, text)
         done: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        if self._start_failed:
+            log_server.warning("The conversation %s did not start: the command is refused", self.key)
+            if on_failed is not None:
+                on_failed("unreachable")
+            done.set_result(False)
+            return done
         self._pipeline_busy = True
         self._update_state()
         self._jobs.put_nowait(Job(speaker, text=text, mode=mode, on_queued=on_queued, on_failed=on_failed, done=done))

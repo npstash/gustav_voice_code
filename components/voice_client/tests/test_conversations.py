@@ -264,9 +264,22 @@ def test_a_conversation_whose_start_failed_can_start_again(tmp_path: Path, store
         async def fail() -> None:
             raise RuntimeError("the state file is not readable")
 
-        monkeypatch.setattr(conversation.agents, "start", fail)
+        reasons: list[str] = []
+        early = conversation.typed(OWNER, "before the start", TEXT_MODE, None, reasons.append)
+        assert not early.done()                                  # it waits for the start
+
+        async def fail_later() -> None:
+            waits.append(conversation.typed(OWNER, "during the start", TEXT_MODE, None, reasons.append))
+            await fail()
+
+        waits: list[asyncio.Future[bool]] = []
+        monkeypatch.setattr(conversation.agents, "start", fail_later)
         with pytest.raises(RuntimeError):
             await conversation.start()
+        assert [job.done() and job.result() for job in (early, waits[0])] == [False, False]
+        assert early.done() and waits[0].done() and reasons == ["unreachable", "unreachable"]
+        assert not await conversation.typed(OWNER, "after the failure", TEXT_MODE)
+        await wait_listening(conversation)                       # the state does not stay Working
         monkeypatch.setattr(conversation.agents, "start", start)
         await conversation.start()
         await conversation.agents.wait_state(lambda s: s is not None, 5)

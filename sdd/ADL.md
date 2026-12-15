@@ -434,3 +434,12 @@
 - 20261215-54 Opus-5.5 756d20fa545d A conversation whose start failed starts again at the next Hello
 - 20261215-55 Opus-5.5 756d20fa545d No event and no command of a stored agent session goes through before its user is known
 - 20261215-56 Opus-5.5 756d20fa545d A user store file that each user of the host can read gives a WARNING and stays in use
+- 20261215-57 Opus-5.5 e2d9eefd16de One call or one check without the user does not end a connection; USER_MISSES checks in a row every USER_CHECK end it; this replaces 20261215-47
+- 20261215-58 Opus-5.5 e2d9eefd16de A call of a user that is not in the user store is refused at once
+- 20261215-59 Opus-5.5 e2d9eefd16de The check of the user runs for each app in the room, also before its Hello
+- 20261215-60 Opus-5.5 e2d9eefd16de The log gets only the class and the place of an error of the HTTP server of the login endpoint, counted as a refused login
+- 20261215-61 Opus-5.5 e2d9eefd16de A user whose password UTF-8 cannot hold is skipped
+- 20261215-62 Opus-5.5 e2d9eefd16de The key of a history entry has the generation of its file; only IDs of one generation are compared
+- 20261215-63 Opus-5.5 e2d9eefd16de A room that does not take an item in SEND_TIMEOUT, or audio in its length and PLAY_MARGIN, is a lost connection
+- 20261215-64 Opus-5.5 e2d9eefd16de After a failed start of a conversation, each command fails with the reason unreachable until the next start
+- 20261215-65 Opus-5.5 e2d9eefd16de A typed command of the app starts a conversation again whose start failed

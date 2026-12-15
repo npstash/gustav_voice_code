@@ -181,6 +181,47 @@ def test_a_body_that_does_not_end_is_refused_after_a_time(tmp_path: Path, store:
     run(tmp_path, store, scenario)
 
 
+async def raw(request: bytes) -> bytes:
+    """Send bytes and close the sending side. Return the answer."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", 38993)
+    writer.write(request)
+    writer.write_eof()
+    answer = await asyncio.wait_for(reader.read(), 5)
+    writer.close()
+    return answer
+
+
+def test_requests_that_are_not_readable_write_no_traceback_and_no_text_of_them(
+        tmp_path: Path, store: CredentialStore, capfd: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._refused = RefusedLoginLog(lines=5, interval_s=0.4)
+        await rig.bot.endpoint.start(addresses=["127.0.0.1"], port=38993)
+        head = b"POST /v1/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        for _ in range(10):
+            await raw(head + b"Content-Length: 100\r\n\r\n{\"password\": \"hunter2")                # ends in the body
+            answer = await raw(head + b"Content-Encoding: gzip\r\nContent-Length: 12\r\n\r\nhunter2horse")
+            assert answer.startswith(b"HTTP/1.1 400")
+            await raw(b"hunter2 horse\r\n\r\n")                                                     # no HTTP
+            await raw(head + b"hunter2 horse\r\n\r\n")                                              # a bad header
+            await raw(head + b"Content-Length: hunter2\r\n\r\n")
+        rig.users.broken_with = RuntimeError("hunter2")                                             # an own error
+        body = b'{"user": "user-1", "password": "hunter2"}'
+        answer = await raw(head + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+        assert answer.startswith(b"HTTP/1.1 500") and b"hunter2" not in answer
+        rig.users.broken_with = None
+        await asyncio.sleep(0.6)
+        assert (await login(client, OWNER, "password-1"))[0] == 200
+
+    lines = run(tmp_path, store, scenario)
+    written = [line for line in lines if "is not readable" in line or "a request failed" in line]
+    assert 1 <= len(written) <= 5
+    assert any("more refused logins" in line for line in lines)
+    output = capfd.readouterr()
+    text = "\n".join(lines) + output.out + output.err + caplog.text         # caplog: the loggers of each library
+    assert "Traceback" not in text and "hunter2" not in text
+
+
 def test_half_of_a_surrogate_pair_in_a_login_is_a_wrong_password(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: BotRig, client: Client) -> None:
         response = await client.post("/v1/login", data=b'{"user": "user-1", "password": "half \\ud83d"}')

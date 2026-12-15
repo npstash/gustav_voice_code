@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputKind
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0
@@ -30,9 +30,10 @@ def test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first(t
         ids = []
         for number in range(6):
             clock.now = NOW + number
-            ids.append(await store.add(entry=HistoryEntry(conversation=APP, kind="reply", text=f"reply {number}",
-                                                          agent="claude", language="en", agent_session="ses_1",
-                                                          agent_chat="chat_1", command_id=f"cmd_{number}")))
+            key = await store.add(entry=HistoryEntry(conversation=APP, kind="reply", text=f"reply {number}",
+                                                     agent="claude", language="en", agent_session="ses_1",
+                                                     agent_chat="chat_1", command_id=f"cmd_{number}"))
+            ids.append(key.id)
             await store.add(entry=HistoryEntry(conversation=OTHER, kind="typed", text=f"other {number}",
                                                agent="opencode"))
         assert ids == sorted(ids) and len(set(ids)) == 6                    # the IDs give the order
@@ -105,7 +106,7 @@ def test_the_channel_history_stores_inputs_replies_and_notices_with_their_origin
         assert all((e.agent, e.agent_session, e.agent_chat, e.language) == ("claude", "ses_1", None, "en")
                    for e in entries)
         # Each output gets the ID of its entry, for a channel that sends the entry to a front end.
-        assert [output.entry.result() for output in outputs if output.entry is not None] == [e.id for e in entries]
+        assert [output.entry.result() for output in outputs if output.entry is not None] == [e.key for e in entries]
         await store.close()
 
     asyncio.run(scenario())
@@ -152,11 +153,11 @@ def test_a_damaged_file_gets_another_name_and_a_new_file_starts(tmp_path: Path,
             if first == "read":
                 assert await store.last(conversation=APP, count=5) == []
             entry = HistoryEntry(conversation=APP, kind="reply", text="after", agent="claude")
-            assert await store.add(entry=entry) == 1
+            assert await store.add(entry=entry) == EntryKey(generation=1, id=1)
             assert [e.text for e in await store.last(conversation=APP, count=5)] == ["after"]
             aside = folder / "history.sqlite.damaged-20261130-005320"
             assert aside.read_bytes().startswith(b"this is no database")
-            assert await store.add(entry=entry) == 2               # the new file stays
+            assert await store.add(entry=entry) == EntryKey(generation=1, id=2)               # the new file stays
             await store.close()
 
     with caplog.at_level("ERROR", logger="voice_code"):

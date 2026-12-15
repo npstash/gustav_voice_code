@@ -1,8 +1,13 @@
 """Unit tests of livekit_bot: the user store, the login limit, the token maker and the room messages."""
+import asyncio
+import importlib
 import json
 import logging
 import os
+import sys
 import traceback
+import types
+import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -14,6 +19,7 @@ from gustaw_voice_code_livekit_bot import messages
 from gustaw_voice_code_livekit_bot.login import LoginLimit
 from gustaw_voice_code_livekit_bot.messages import MessageError
 from gustaw_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
+from gustaw_voice_code_livekit_bot.sdk import RoomError
 from gustaw_voice_code_livekit_bot.users import FileUserStore, User, UserStoreError, make_store
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 from gustaw_voice_code_voice_client.pcm import Pcm
@@ -188,6 +194,10 @@ MALFORMED = {
     "a leading !": f"users:\n  owner:\n    password: !{SECRET} x\n",
     "a tab": f"users:\n  owner:\n\tpassword: {SECRET}\n",
     "a password that is no user ID as a key": "users:\n  Hunter2horse!:\n    password: short\n",
+    "a wrong tag": f"users:\n  owner:\n    password: !!bool {SECRET}\n",
+    "an anchor two times": f"users:\n  owner:\n    password: &a {SECRET} &a\n  other: &a\n    password: &a {SECRET}\n"
+                           "    administrator: 1\n",
+    "a deep nesting": f"users:\n  owner:\n    password: {SECRET}\n    x: " + "[" * 5000 + "\n",
     "the password as a key": f"users:\n  {SECRET}:\n  owner:\n    password: short\n",
 }
 
@@ -218,7 +228,10 @@ def test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password(tmp_path:
     path.write_text(MALFORMED[form], encoding="utf-8")
     store = FileUserStore(path=path)
     try:
-        assert store.check(user="owner", password=SECRET) is None
+        with warnings.catch_warnings(record=True) as shown:
+            warnings.simplefilter("always")
+            store.check(user="owner", password="no password")
+        assert shown == []                                      # a warning of the library quotes the line
     except UserStoreError as exc:
         text = "".join(traceback.format_exception(exc))         # also the causes and the contexts of the error
         assert SECRET not in text and "hunter2" not in text
@@ -285,3 +298,71 @@ def test_the_login_limit_has_a_maximum_of_user_ids_and_keeps_the_ones_that_exist
     for number in range(200):
         limit.failed(user=f"random-{number}")
     assert limit.failed(user="owner")                                            # its count stayed in the flood
+
+
+def test_a_password_that_utf_8_cannot_hold_skips_its_user_only(tmp_path: Path, collected: list[str]) -> None:
+    path = tmp_path / "users.yaml"
+    path.write_text('users:\n  owner:\n    password: "hunter2horse \\ud83d"\n  guest:\n    password: a long password\n',
+                    encoding="utf-8")
+    store = FileUserStore(path=path)
+    assert store.check(user="owner", password="hunter2horse \ud83d") is None and store.find(user="owner") is None
+    assert store.check(user="guest", password="half \ud83d") is None
+    assert store.check(user="guest", password="a long password") == User(id="guest", administrator=False)
+    assert any("the password of the entry 1 is not a text of UTF-8" in line for line in collected)
+    assert not any("hunter2" in line for line in collected)
+
+
+def test_the_warning_for_the_mode_of_the_user_store_comes_one_time_in_a_minute(tmp_path: Path,
+                                                                             collected: list[str]) -> None:
+    path = tmp_path / "users.yaml"
+    path.write_text(MALFORMED["a wrong tag"], encoding="utf-8")
+    path.chmod(0o644)
+    clock = Clock()
+    store = FileUserStore(path=path, clock=clock)
+    for seconds in (0, 1, 1, 60):                                # each check reads the file that is not valid
+        clock.now += seconds
+        with pytest.raises(UserStoreError):
+            store.find(user="owner")
+    assert sum("each user of the machine can read" in line for line in collected) == 2
+
+
+def test_a_failed_registration_leaves_the_room_before_the_join_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The module of the LiveKit SDK with a fake of the SDK: livekit_bot must not stay in a room it cannot serve."""
+    left: list[str] = []
+
+    class Participant:
+        def register_rpc_method(self, method: str, handler: object) -> None:
+            raise RuntimeError("no registration")
+
+    class Room:
+        local_participant = Participant()
+        name = "room"
+
+        def on(self, event: str, handler: object) -> None:
+            pass
+
+        async def connect(self, url: str, token: str, options: object) -> None:
+            pass
+
+        async def disconnect(self) -> None:
+            left.append("the room")
+
+    class Events:
+        def disconnected(self) -> None:
+            left.append("the connection")
+
+    rtc = types.ModuleType("livekit.rtc")
+    setattr(rtc, "Room", Room)
+    setattr(rtc, "RoomOptions", lambda auto_subscribe: None)
+    monkeypatch.setitem(sys.modules, "livekit.rtc", rtc)
+    name = "gustaw_voice_code_livekit_bot.livekit_sdk"
+    earlier = sys.modules.pop(name, None)
+    try:
+        server = importlib.import_module(name).LivekitServer()
+        with pytest.raises(RoomError, match="no registration"):
+            asyncio.run(server.join("ws://example.org", "token", Events()))
+    finally:
+        sys.modules.pop(name, None)
+        if earlier is not None:
+            sys.modules[name] = earlier
+    assert left == ["the room", "the connection"]

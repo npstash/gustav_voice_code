@@ -14,8 +14,10 @@ from gustaw_voice_code_livekit_bot.messages import RpcRefused
 from gustaw_voice_code_livekit_bot.sdk import RoomError
 from gustaw_voice_code_livekit_bot.users import User
 from gustaw_voice_code_voice_client import logs
+from gustaw_voice_code_voice_client.agent_client import AgentClient
 from gustaw_voice_code_voice_client.client import Conversation
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE
 from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES
 
 OWNER, GUEST = "user-1", "user-2"
@@ -645,22 +647,132 @@ def test_a_removed_administrator_flag_applies_at_once(tmp_path: Path, store: Cre
 
 def test_the_connection_of_a_deleted_user_ends(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
+        rig.bot.connection_of(user=OWNER)._user_check_s = 0.1
         session, _, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
         rig.users.users.pop(OWNER)
-        assert await code_of(rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "x"})) == \
-            messages.NOT_ALLOWED
+        for method in (messages.TYPED, messages.HELLO):
+            assert await code_of(rig.server.call(OWNER, method, {"request": "r1", "text": "x", "protocol": 1})) == \
+                messages.NOT_ALLOWED
+        assert not session.left                                   # one miss is not enough
         await until(lambda: session.left)                         # livekit_bot leaves the room: the app sees it
         assert not conversation.connected and rig.bot.rooms.users() == [] and rig.rig.broker.commands == []
 
-        guest = rig.bot.connection_of(user=GUEST)
-        guest._user_check_s = 0.1
-        guest_session, _, _ = await rig.connect(user=GUEST, administrator=False)
+        rig.bot.connection_of(user=GUEST)._user_check_s = 0.1
+        guest_session = await rig.login(user=GUEST, administrator=False)
+        rig.server.app_join(user=GUEST)                           # an app that sends no Hello
         await asyncio.sleep(0.3)
         assert not guest_session.left
-        rig.users.users.pop(GUEST)                                # the app calls nothing
+        rig.users.users.pop(GUEST)
         await until(lambda: guest_session.left)
-        assert not conversation_of(rig, GUEST).connected and rig.bot.rooms.users() == []
+        assert rig.bot.rooms.users() == []
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_user_that_is_missing_for_a_short_time_keeps_its_connection(tmp_path: Path, store: CredentialStore) -> None:
+    """The file of the user store is half-written while someone edits it, or the provider fails."""
+    async def scenario(rig: BotRig) -> None:
+        connection = rig.bot.connection_of(user=OWNER)
+        connection._user_check_s = 0.3
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        for _ in range(2):                                        # one miss, two times, but not in a row
+            user = rig.users.users.pop(OWNER)
+            call = rig.server.call(OWNER, messages.RUN, {"request": "c1", "command": "restart_bot"})
+            assert await code_of(call) == messages.NOT_ALLOWED    # the refusal comes at once
+            await until(lambda: not conversation.administrator)
+            conversation.administrator = True
+            await until(lambda: not conversation.administrator)   # the check in the interval: the first miss
+            rig.users.users[OWNER] = user
+            await until(lambda: conversation.administrator)
+        rig.users.broken_with = KeyError("a part of the file")
+        await asyncio.sleep(0.7)
+        assert not conversation.administrator
+        rig.users.broken_with = None
+        await until(lambda: conversation.administrator)           # the check did not end
+        assert not session.left and conversation.connected
+        assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "x"}) == {"request": "r1"}
+        rig.users.users.pop(OWNER)
+        await until(lambda: session.left)
+
+    run(tmp_path, store, scenario)
+
+
+def test_new_entries_come_after_a_damaged_history_file_was_replaced(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        _, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        for number in range(3):
+            assert await conversation.typed(OWNER, f"old {number}", TEXT_MODE)
+            await wait_listening(conversation)
+        rig.server.app_leave(user=OWNER, sid=sid)
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})        # this load ends with a high ID
+        session = rig.server.sessions[f"voice_code.{OWNER}"]
+        await until(lambda: session.types()[-1:] == ["history_end"] or "history_end" in session.types()[-3:])
+        history = rig.rig.client.history
+        await asyncio.get_running_loop().run_in_executor(history._writer, history._close)
+        history.path.write_bytes(b"this is no database " * 500)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "new text"})
+        await until(lambda: any(i.get("text") == "reply to new text" for i in session.items()))
+        new = [(i["id"], i["text"]) for i in session.items()
+               if i["type"] == "entry" and "new text" in str(i["text"])]
+        assert new == [(1, "new text"), (2, "reply to new text")]            # the IDs of the new file
+
+    run(tmp_path, store, scenario)
+
+
+@pytest.mark.parametrize("stuck", ["send", "audio", "playout"])
+def test_a_call_of_the_room_that_does_not_end_gives_a_lost_connection(tmp_path: Path, store: CredentialStore,
+                                                                     stuck: str) -> None:
+    """A send runs under a lock: without a limit, the conversation sends nothing any more, also to a new app."""
+    async def scenario(rig: BotRig) -> None:
+        connection = rig.bot.connection_of(user=OWNER)
+        connection._send_timeout_s = connection._play_margin_s = 0.3
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        await wait_listening(conversation)
+        never = asyncio.Event()
+        if stuck == "send":
+            session.hold_sends = never
+        elif stuck == "audio":
+            session.hold_audio = never
+        else:
+            session.hold_playout = never
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"})
+        await until(lambda: session.left)
+        await until(lambda: rig.bot.rooms.joined(user=OWNER))     # the room link joined again
+        new_session = rig.server.sessions[f"voice_code.{OWNER}"]
+        assert new_session is not session
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: any(i.get("text") == "reply to run the tests" for i in new_session.items()))
+        await until(lambda: "<listen>" in new_session.played)
+
+    run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1})
+
+
+def test_a_typed_command_starts_a_conversation_again_whose_start_failed(tmp_path: Path, store: CredentialStore,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario(rig: BotRig) -> None:
+        start = AgentClient.start
+
+        async def fail(self: AgentClient) -> None:
+            raise RuntimeError("the state file is not readable")
+
+        monkeypatch.setattr(AgentClient, "start", fail)
+        session, _, _ = await rig.connect(user=OWNER)
+        await until(lambda: "history_end" in session.types())
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "first"})
+        await until(lambda: any(i.get("request") == "r1" for i in session.items()))
+        failed = next(i for i in session.items() if i.get("request") == "r1")
+        assert (failed["result"], failed["reason"]) == ("failed", "unreachable")
+        await wait_listening(conversation_of(rig, OWNER))
+        monkeypatch.setattr(AgentClient, "start", start)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r2", "text": "second"})
+        await until(lambda: any(i.get("text") == "reply to second" for i in session.items()))
 
     run(tmp_path, store, scenario)
 

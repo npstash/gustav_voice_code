@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputKind
 
 log = logs.get("watchdog")
 
@@ -64,6 +64,11 @@ class HistoryEntry:
     command_id: str | None = None
     time: str = ""                  # UTC, ISO 8601 with milliseconds; the store sets it
     id: int = 0
+    generation: int = 0             # the generation of the file of the entry
+
+    @property
+    def key(self) -> EntryKey:
+        return EntryKey(generation=self.generation, id=self.id)
 
 
 def entry_kind(output: Output) -> str:
@@ -91,6 +96,7 @@ class HistoryStore:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self._clock = clock
+        self._generation = 0               # a new one for each new file after a damage
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history")
         self._write_connection: sqlite3.Connection | None = None
 
@@ -135,6 +141,7 @@ class HistoryStore:
         aside = self.path.with_name(f"{self.path.name}.damaged-{stamp}")
         log.error("The history file %s is damaged: %s; it is now %s and a new file starts", self.path, why, aside)
         os.replace(self.path, aside)
+        self._generation += 1
         for suffix in ("-wal", "-shm"):                     # they belong to the damaged file
             part = self.path.with_name(self.path.name + suffix)
             if part.exists():
@@ -153,7 +160,7 @@ class HistoryStore:
             self._set_aside(inode=inode, why=str(exc))
         return work()
 
-    def _add(self, entry: HistoryEntry) -> int:
+    def _add(self, entry: HistoryEntry) -> EntryKey:
         connection = self._writing()
         cursor = connection.execute(
             "INSERT INTO entry (conversation, time, kind, text, original, language, notice_kind, agent, "
@@ -162,7 +169,7 @@ class HistoryStore:
              entry.original, entry.language, entry.notice_kind, entry.agent, entry.agent_session, entry.agent_chat,
              entry.command_id))
         connection.commit()
-        return int(cursor.lastrowid or 0)
+        return EntryKey(generation=self._generation, id=int(cursor.lastrowid or 0))
 
     def _delete_older(self, limit: str) -> int:
         connection = self._writing()
@@ -179,6 +186,13 @@ class HistoryStore:
     # --- a read, in its own connection ----------------------------------------------------------
 
     def _last(self, conversation: str, count: int) -> list[HistoryEntry]:
+        while True:
+            generation = self._generation
+            entries = self._read_last(conversation=conversation, count=count, generation=generation)
+            if generation == self._generation:      # else a new file started during the read
+                return entries
+
+    def _read_last(self, conversation: str, count: int, generation: int) -> list[HistoryEntry]:
         if not self.path.is_file():
             return []
         connection = sqlite3.connect(self.path, timeout=10.0)
@@ -192,14 +206,14 @@ class HistoryStore:
             raise
         finally:
             connection.close()
-        return [HistoryEntry(id=row[0], conversation=row[1], time=row[2], kind=row[3], text=row[4], original=row[5],
-                             language=row[6], notice_kind=row[7], agent=row[8], agent_session=row[9],
-                             agent_chat=row[10], command_id=row[11]) for row in reversed(rows)]
+        return [HistoryEntry(generation=generation, id=row[0], conversation=row[1], time=row[2], kind=row[3],
+                             text=row[4], original=row[5], language=row[6], notice_kind=row[7], agent=row[8],
+                             agent_session=row[9], agent_chat=row[10], command_id=row[11]) for row in reversed(rows)]
 
     # --- the API --------------------------------------------------------------------------------
 
-    async def add(self, entry: HistoryEntry) -> int:
-        """Store an entry. Return its ID. The IDs increase in the order of the calls."""
+    async def add(self, entry: HistoryEntry) -> EntryKey:
+        """Store an entry. Return its key. The IDs of one file increase in the order of the calls."""
         return await asyncio.get_running_loop().run_in_executor(self._writer, self._write,
                                                                 lambda: self._add(entry=entry))
 
@@ -247,15 +261,15 @@ class HistoryChannel:
                              agent=output.agent, original=output.original, language=output.language,
                              notice_kind=output.notice_kind, agent_session=self._agent_session(),
                              agent_chat=self._agent_chat(), command_id=output.command_id)
-        entry_id: int | None = None
+        key: EntryKey | None = None
         try:
-            entry_id = await self._store.add(entry=entry)
+            key = await self._store.add(entry=entry)
         except (sqlite3.Error, OSError, ValueError) as exc:
             log.warning("The history of %s did not store a %s: %s", self._conversation, entry.kind, exc)
         finally:
             # Another channel waits for the ID: it gets an answer after each failure.
             if output.entry is not None and not output.entry.done():
-                output.entry.set_result(entry_id)
+                output.entry.set_result(key)
 
         async def nothing() -> None:
             pass

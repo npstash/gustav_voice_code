@@ -13,6 +13,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from aiohttp import web
 from gustaw_voice_code_voice_client import logs
@@ -145,6 +146,26 @@ class RefusedLoginLog:
             self._timer = None
 
 
+class _ServerLogger(logging.Logger):
+    """The logger of the HTTP server. The text and the traceback of its errors can hold a part of a request: the
+    log gets only the class and the place of an error, counted as a refused login."""
+
+    def __init__(self, refused: RefusedLoginLog):
+        super().__init__(name="login_endpoint", level=logging.WARNING)
+        self._refused = refused
+
+    def handle(self, record: logging.LogRecord) -> None:
+        error = record.exc_info[1] if record.exc_info else None
+        if error is None:
+            self._refused.write(logging.WARNING, "Login endpoint: the HTTP server gave a message")
+            return
+        trace = error.__traceback__
+        while trace is not None and trace.tb_next is not None:
+            trace = trace.tb_next
+        place = f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}" if trace is not None else "unknown"
+        self._refused.write(logging.WARNING, "Login endpoint: a request failed: %s at %s", type(error).__name__, place)
+
+
 def _answer(status: int, body: JsonObject, headers: dict[str, str] | None = None) -> web.Response:
     return web.json_response(body, status=status, headers=headers)
 
@@ -178,7 +199,8 @@ class LoginEndpoint:
 
         ``needed``: no other front end runs. Then OSError comes when no address is available.
         """
-        self._runner = web.AppRunner(self.app(), access_log=None, lingering_time=LOGIN_LINGER_S)
+        self._runner = web.AppRunner(self.app(), access_log=None, lingering_time=LOGIN_LINGER_S,
+                                     logger=_ServerLogger(refused=self._refused))
         await self._runner.setup()
         errors: dict[str, str] = {}
         closed = await self._open(runner=self._runner, addresses=addresses, port=port, errors=errors)
@@ -242,6 +264,11 @@ class LoginEndpoint:
             body = messages.LoginRequest.of(body=messages.parse(text=raw.decode()))
         except TimeoutError:
             answer = _answer(400, messages.login_error("bad_request", "The login is not complete."))
+            answer.force_close()
+            return answer
+        except (web.RequestPayloadError, ConnectionError) as exc:
+            self._refused.write(logging.INFO, "Login endpoint: a body is not readable: %s", type(exc).__name__)
+            answer = _answer(400, messages.login_error("bad_request", "The login is not readable."))
             answer.force_close()
             return answer
         except web.HTTPRequestEntityTooLarge:

@@ -35,6 +35,8 @@ class FakeSession:
         self.cleared = 0
         self.left = False
         self.hold_sends: asyncio.Event | None = None            # a send waits until it is set
+        self.hold_audio: asyncio.Event | None = None            # the audio track takes nothing until it is set
+        self.hold_playout: asyncio.Event | None = None          # the end of the audio waits until it is set
 
     async def send_text(self, topic: str, text: str, identity: str) -> None:
         if self.server.down or self.left:
@@ -52,11 +54,14 @@ class FakeSession:
         self.speech_track = False
 
     async def play(self, pcm: Pcm) -> None:
+        if self.hold_audio is not None:
+            await self.hold_audio.wait()
         if self.speech_track:
             self.played.append(pcm.data.decode())
 
     async def wait_playout(self) -> None:
-        pass
+        if self.hold_playout is not None:
+            await self.hold_playout.wait()
 
     def clear_playback(self) -> None:
         self.cleared += 1
@@ -124,13 +129,17 @@ class FakeServer:
 
 
 class FakeUsers:
-    """A user store in memory. ``broken``: the store is not readable."""
+    """A user store in memory. ``broken``: the store is not readable. ``broken_with``: an error of the provider
+    that is not its own."""
 
     def __init__(self, users: dict[str, tuple[str, bool]]):
         self.users = users
         self.broken = False
+        self.broken_with: Exception | None = None
 
     def check(self, user: str, password: str) -> User | None:
+        if self.broken_with is not None:
+            raise self.broken_with
         if self.broken:
             raise UserStoreError("the user store is not readable")
         found = self.users.get(user)
@@ -139,6 +148,8 @@ class FakeUsers:
         return User(id=user, administrator=found[1])
 
     def find(self, user: str) -> User | None:
+        if self.broken_with is not None:
+            raise self.broken_with
         if self.broken:
             raise UserStoreError("the user store is not readable")
         found = self.users.get(user)
