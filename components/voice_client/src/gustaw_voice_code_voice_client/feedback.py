@@ -4,18 +4,21 @@
 ``parts(sentence, language)`` makes the PCM parts of one sentence.
 The output channel ``voice`` makes the parts of a text in order and starts the playback after PREBUFFER
 of speech: the next parts are made while the stream plays.
+With the speech side ``app``, the channel makes no speech: it gives the speech items of each output.
+Without a voice connection, the channel delivers nothing.
 """
 from __future__ import annotations
 
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
 from gustaw_voice_code_voice_client.pcm import Pcm
+from gustaw_voice_code_voice_client.speech import SpeechItem
 
 log = logs.get("feedback")
 
@@ -75,6 +78,10 @@ async def single(pcm: Pcm) -> AsyncIterator[Pcm]:
     yield pcm
 
 
+async def _nothing() -> None:
+    """The delivery of an output that the channel does not deliver."""
+
+
 class SpeechChannel:
     """The output channel ``voice``: each output is played as one stream of parts (REQ-034).
 
@@ -88,10 +95,18 @@ class SpeechChannel:
     default_gap_s = 0.0
 
     def __init__(self, play: Callable[[AsyncIterator[Pcm]], Awaitable[None]],
-                 parts: Callable[[str, str], AsyncIterator[Pcm]], prebuffer_s: float = PREBUFFER_S):
+                 parts: Callable[[str, str], AsyncIterator[Pcm]], prebuffer_s: float = PREBUFFER_S, *,
+                 connected: Callable[[], bool] = lambda: True,
+                 items: Callable[[Output], Sequence[SpeechItem]] | None = None,
+                 speak_items: Callable[[Sequence[SpeechItem]], Awaitable[None]] | None = None):
+        """``connected()``: the conversation has a voice connection. ``items(output)`` gives the speech items
+        of an output when the front end makes the speech, else no items; ``speak_items`` gives them to it."""
         self._play = play
         self._parts = parts
         self._prebuffer_s = prebuffer_s
+        self._connected = connected
+        self._items = items
+        self._speak_items = speak_items
 
     def accepts(self, output: Output) -> bool:
         if output.kind is OutputKind.INPUT:
@@ -99,6 +114,12 @@ class SpeechChannel:
         return output.pcm is not None if output.kind is OutputKind.SOUND else bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
+        if not self._connected():
+            return _nothing
+        if self._items is not None and self._speak_items is not None:
+            items, speak_items = self._items(output), self._speak_items
+            if items:
+                return lambda: speak_items(items)
         if output.pcm is not None:
             pcm = output.pcm
             return lambda: self._play(single(pcm))
@@ -168,8 +189,13 @@ class Feedback:
         """Give a text to each channel that accepts its kind. Return when each channel delivered it."""
         await self.outputs.send(Output(kind, text, language or self.language))
 
-    async def sound(self, pcm: Pcm) -> None:
-        await self.outputs.send(Output(OutputKind.SOUND, pcm=pcm))
+    async def send(self, output: Output) -> None:
+        """Give an output to each channel that accepts it. Return when each channel delivered it."""
+        await self.outputs.send(output)
+
+    async def sound(self, pcm: Pcm, number: int = 0) -> None:
+        """Play a sound. ``number``: 1, 2 or 3 for a sound of the voice client."""
+        await self.outputs.send(Output(OutputKind.SOUND, pcm=pcm, sound=number))
 
     async def say_key(self, key: str) -> None:
         await self.say(message(key, self.language))

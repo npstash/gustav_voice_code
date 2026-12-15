@@ -5,13 +5,12 @@ memory. The libraries are imported only here.
 """
 from __future__ import annotations
 
-import functools
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -21,8 +20,10 @@ if TYPE_CHECKING:   # the libraries load when an engine loads
 
 from gustaw_voice_code_voice_client import logs
 
-from .multilingual import Span, WordFrequency, spans
+from . import sounds
+from .multilingual import Span, WordfreqFrequency
 from .pcm import Pcm, from_float
+from .speech import Engines, Part, VoiceSynthesizer, sentence_parts
 
 feedback_log = logs.get("feedback")
 segmenter_log = logs.get("segmenter")
@@ -32,65 +33,6 @@ VAD_FRAME = 512          # samples: 32 ms at 16 kHz
 VAD_CONTEXT = 64         # samples of the frame before, that Silero needs
 
 
-class VoiceSynthesizer(Protocol):
-    """Text to speech. Each sentence language has one voice for each part language.
-
-    PiperVoices implements it; tests give a fake.
-    """
-
-    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
-        """Load the voices. ``models``: the file of each voice name. ``roles``: for each sentence language,
-        the voice name of each part language."""
-        ...
-
-    def languages(self) -> set[str]:
-        """The sentence languages."""
-        ...
-
-    def part_languages(self, language: str) -> set[str]:
-        """The part languages that a sentence of ``language`` has a voice for, with ``language`` itself."""
-        ...
-
-    def speak(self, text: str, language: str) -> Pcm:
-        """The speech of one sentence with the voice of the language."""
-        ...
-
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Pcm:
-        """The method phonemes (REQ-154): the voice of ``language`` speaks the sentence, each span of another
-        language with the pronunciation rules of the voice that the sentence language has for that language."""
-        ...
-
-    def speak_span(self, span: Span, language: str) -> Pcm:
-        """The method split (REQ-154): one span with the voice that the sentence language ``language`` has for
-        the language of the span, at the sample rate of the voice of ``language``, without long silence at
-        its ends."""
-        ...
-
-
-Part = Callable[[], Pcm]          # makes the speech of one part
-
-
-def sentence_parts(voices: VoiceSynthesizer, words: WordFrequency, text: str, language: str,
-                   method: str) -> list[Part]:
-    """The parts of the speech of one sentence, in order (REQ-034, REQ-154).
-
-    A sentence without a span in another language, and the methods phonemes and none, give one part.
-    The method split gives one part for each span with a word.
-    """
-    if method != "none":
-        found = spans(text, language, voices.part_languages(language), words)
-        if any(span.language != language for span in found):
-            feedback_log.debug("Mixed languages (%s, %s): %s", language, method,
-                               " | ".join(f"{s.language}:{s.text.strip()}" for s in found if s.text.strip()))
-            if method == "phonemes":
-                return [functools.partial(voices.speak_phonemes, found, language)]
-            if method == "split":
-                return [functools.partial(voices.speak_span, span, language)
-                        for span in found if _WORD_CHAR.search(span.text)]
-    return [functools.partial(voices.speak, text, language)]
-
-
-_WORD_CHAR = re.compile(r"\w")
 _PHONEME_END = ".,;:!?¡¿…"
 
 
@@ -258,3 +200,14 @@ class VadStream:
 
     def is_speech(self, frame_pcm16: bytes) -> bool:
         return self.probability(frame_pcm16) >= self.vad.threshold
+
+
+def default_engines(threads: int, languages: Sequence[str], vad_model: Path, vad_threshold: float) -> Engines:
+    """The engines of the service: Piper, the word frequencies of wordfreq, Silero and the sounds."""
+    return Engines(voices=PiperVoices(threads), words=WordfreqFrequency(languages),
+                   vad=SileroVad(vad_model, vad_threshold),
+                   sounds={1: sounds.listen_sound(), 2: sounds.work_sound(), 3: sounds.sent_sound()})
+
+
+__all__ = ["Engines", "Part", "PiperVoices", "SileroVad", "VadStream", "VoiceSynthesizer", "default_engines",
+           "sentence_parts"]

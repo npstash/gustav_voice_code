@@ -21,7 +21,8 @@ services:
     security_opt:
       - no-new-privileges:true
     # The secrets that the credential daemon does not give: GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN,
-    # GUSTAW_VOICE_CODE_BROKER_USERNAME, GUSTAW_VOICE_CODE_BROKER_PASSWORD and GUSTAW_VOICE_CODE_HF_TOKEN.
+    # GUSTAW_VOICE_CODE_BROKER_USERNAME, GUSTAW_VOICE_CODE_BROKER_PASSWORD, GUSTAW_VOICE_CODE_HF_TOKEN,
+    # GUSTAW_VOICE_CODE_LIVEKIT_API_KEY and GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET.
     # Not necessary with the credential daemon.
     env_file:
       - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_voice_code/gustaw_voice_code.env
@@ -32,13 +33,13 @@ services:
       - /home/gustaw_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
-      # The configuration: local.yaml (the menus write it) and the certificate of the Agent Broker.
+      # The configuration: local.yaml (the menus write it), the certificate of the Agent Broker and users.yaml.
       - type: bind
         source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_voice_code
         target: /home/gustaw_voice_code/.config/gustaw_voice_code
         bind:
           create_host_path: false
-      # The logs and the state file.
+      # The logs, the state file, the history store and the recordings.
       - type: bind
         source: ${HOST_STATE_HOME:?run prepare.sh}/gustaw_voice_code
         target: /home/gustaw_voice_code/.local/state/gustaw_voice_code

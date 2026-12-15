@@ -3,7 +3,7 @@ name: Release image
 # A tag gustaw_voice_code-vX.Y.Z builds the image ghcr.io/npstash/gustaw_voice_code:X.Y.Z from the files of the
 # tag, pushes it with the tags X.Y.Z and latest, and publishes a GitHub release with the deploy bundle
 # gustaw_voice_code-deploy-X.Y.Z.tar.gz and SHA256SUMS. The tests of each component run first. The tag version
-# must equal the version in components/discord_bot/pyproject.toml.
+# must equal the version in components/process/pyproject.toml.
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        component: [components/voice_client, components/discord_bot]
+        component: [components/voice_client, components/discord_bot, components/livekit_bot, components/process]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,9 +42,9 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version="$(python3 -c 'import tomllib; print(tomllib.load(open("components/discord_bot/pyproject.toml", "rb"))["project"]["version"])')"
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("components/process/pyproject.toml", "rb"))["project"]["version"])')"
           if [ "$TAG" != "$SERVICE-v$version" ]; then
-            echo "The tag $TAG does not match the version $version of components/discord_bot/pyproject.toml." >&2
+            echo "The tag $TAG does not match the version $version of components/process/pyproject.toml." >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -60,7 +60,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          base_tag="$(sed -n 's/^ARG[[:space:]]\{1,\}BASE_IMAGE=//p' components/discord_bot/Dockerfile | head -n 1)"
+          base_tag="$(sed -n 's/^ARG[[:space:]]\{1,\}BASE_IMAGE=//p' components/process/Dockerfile | head -n 1)"
           docker pull -q "$base_tag"
           base_ref="$base_tag@$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$base_tag" \
               | sed -n "s|^${base_tag%:*}@||p" | head -n 1)"
@@ -74,7 +74,7 @@ jobs:
               --label "org.opencontainers.image.source=$REPOSITORY" \
               --label "org.opencontainers.image.version=$VERSION" \
               -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
-              -f components/discord_bot/Dockerfile .
+              -f components/process/Dockerfile .
       - name: Push the image
         env:
           VERSION: ${{ steps.version.outputs.version }}

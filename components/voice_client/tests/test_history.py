@@ -1,0 +1,165 @@
+"""CI tests of the history store: the conversation entries of all conversations in one SQLite file."""
+import asyncio
+import sqlite3
+import stat
+from pathlib import Path
+
+import pytest
+
+from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputKind
+
+NOW = 1_796_000_000.0           # 2026-11-30 UTC
+DAY = 86400.0
+APP, OTHER = "livekit/user-1", "livekit/user-2"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        clock = Clock()
+        store = HistoryStore(path=tmp_path / "state" / "history.sqlite", clock=clock)
+        assert await store.last(conversation=APP, count=5) == []           # no file yet
+        ids = []
+        for number in range(6):
+            clock.now = NOW + number
+            key = await store.add(entry=HistoryEntry(conversation=APP, kind="reply", text=f"reply {number}",
+                                                     agent="claude", language="en", agent_session="ses_1",
+                                                     agent_chat="chat_1", command_id=f"cmd_{number}"))
+            ids.append(key.id)
+            await store.add(entry=HistoryEntry(conversation=OTHER, kind="typed", text=f"other {number}",
+                                               agent="opencode"))
+        assert ids == sorted(ids) and len(set(ids)) == 6                    # the IDs give the order
+        last = await store.last(conversation=APP, count=4)
+        assert [entry.text for entry in last] == ["reply 2", "reply 3", "reply 4", "reply 5"]
+        assert [entry.id for entry in last] == ids[2:]
+        assert last[-1] == HistoryEntry(conversation=APP, kind="reply", text="reply 5", agent="claude", language="en",
+                                        agent_session="ses_1", agent_chat="chat_1", command_id="cmd_5",
+                                        time="2026-11-30T00:53:25.000+00:00", id=ids[5])
+        assert [entry.text for entry in await store.last(conversation=OTHER, count=50)] == [
+            f"other {number}" for number in range(6)]
+        path = tmp_path / "state" / "history.sqlite"
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600                   # only the process user reads it
+        connection = sqlite3.connect(path)
+        try:
+            assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            assert connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone() == ("1",)
+        finally:
+            connection.close()
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_cleanup_deletes_the_entries_older_than_the_retention(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        clock = Clock()
+        store = HistoryStore(path=tmp_path / "history.sqlite", clock=clock)
+        for age_days in (40, 31, 29, 1):
+            clock.now = NOW - age_days * DAY
+            await store.add(entry=HistoryEntry(conversation=APP, kind="notice", text=f"{age_days} days", agent="claude"))
+        clock.now = NOW
+        assert await store.delete_older(retention_days=30) == 2
+        assert [entry.text for entry in await store.last(conversation=APP, count=50)] == ["29 days", "1 days"]
+        assert await store.delete_older(retention_days=30) == 0
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_channel_history_stores_inputs_replies_and_notices_with_their_original_texts(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        store = HistoryStore(path=tmp_path / "history.sqlite", clock=Clock())
+        channel = HistoryChannel(store=store, conversation=APP, agent_session=lambda: "ses_1",
+                                 agent_chat=lambda: None)
+        loop = asyncio.get_running_loop()
+        outputs = [
+            Output(OutputKind.INPUT, "git push", "en", mode=VOICE_MODE, original="git push, do it", agent="claude",
+                   entry=loop.create_future()),
+            Output(OutputKind.INPUT, "Yes. / Tak.", "en", mode=VOICE_MODE, original="Yes.", not_sent=True,
+                   agent="claude", entry=loop.create_future()),
+            Output(OutputKind.INPUT, "run the tests", "en", mode=TEXT_MODE, agent="claude",
+                   entry=loop.create_future()),
+            Output(OutputKind.REPLY, "Pushed.\n\n```\nmain -> main\n```", "en", command_id="cmd_1", agent="claude",
+                   entry=loop.create_future()),
+            Output(OutputKind.NOTICE, "The agent stopped.", "en", notice_kind="lifecycle", agent="claude",
+                   entry=loop.create_future())]
+        for kind in (OutputKind.MESSAGE, OutputKind.CUE, OutputKind.SOUND):
+            assert not channel.accepts(Output(kind, "a text"))              # no cue, no message, no sound
+        for output in outputs:
+            assert channel.accepts(output)
+            await (await channel.prepare(output))()
+        entries = await store.last(conversation=APP, count=50)
+        assert [(e.kind, e.text, e.original, e.notice_kind, e.command_id) for e in entries] == [
+            ("spoken", "git push", "git push, do it", None, None),
+            ("not_sent", "Yes. / Tak.", "Yes.", None, None),
+            ("typed", "run the tests", None, None, None),
+            ("reply", "Pushed.\n\n```\nmain -> main\n```", None, None, "cmd_1"),
+            ("notice", "The agent stopped.", None, "lifecycle", None)]
+        assert all((e.agent, e.agent_session, e.agent_chat, e.language) == ("claude", "ses_1", None, "en")
+                   for e in entries)
+        # Each output gets the ID of its entry, for a channel that sends the entry to a front end.
+        assert [output.entry.result() for output in outputs if output.entry is not None] == [e.key for e in entries]
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_failure_of_the_store_gives_no_entry_id_and_does_not_stop_the_output(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        folder = tmp_path / "history.sqlite"
+        folder.mkdir()                                                       # the file cannot be made
+        store = HistoryStore(path=folder, clock=Clock())
+        channel = HistoryChannel(store=store, conversation=APP, agent_session=lambda: None, agent_chat=lambda: None)
+        output = Output(OutputKind.REPLY, "Pushed.", "en", agent="claude",
+                        entry=asyncio.get_running_loop().create_future())
+        await (await channel.prepare(output))()
+        assert output.entry is not None and output.entry.result() is None
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_each_failure_of_a_store_gives_the_output_an_answer(tmp_path: Path) -> None:
+    """A text that SQLite cannot store: without an answer, the channel that waits for the ID stops for ever."""
+    async def scenario() -> None:
+        store = HistoryStore(path=tmp_path / "history.sqlite", clock=Clock())
+        channel = HistoryChannel(store=store, conversation=APP, agent_session=lambda: None, agent_chat=lambda: None)
+        output = Output(OutputKind.REPLY, "half \ud83d", "en", agent="claude",
+                        entry=asyncio.get_running_loop().create_future())
+        await (await channel.prepare(output))()
+        assert output.entry is not None and output.entry.done() and output.entry.result() is None
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_damaged_file_gets_another_name_and_a_new_file_starts(tmp_path: Path,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
+        for first in ("write", "read"):
+            folder = tmp_path / first
+            folder.mkdir()
+            path = folder / "history.sqlite"
+            path.write_bytes(b"this is no database " * 500)
+            store = HistoryStore(path=path, clock=Clock())
+            if first == "read":
+                assert await store.last(conversation=APP, count=5) == []
+            entry = HistoryEntry(conversation=APP, kind="reply", text="after", agent="claude")
+            assert await store.add(entry=entry) == EntryKey(generation=1, id=1)
+            assert [e.text for e in await store.last(conversation=APP, count=5)] == ["after"]
+            aside = folder / "history.sqlite.damaged-20261130-005320"
+            assert aside.read_bytes().startswith(b"this is no database")
+            assert await store.add(entry=entry) == EntryKey(generation=1, id=2)               # the new file stays
+            await store.close()
+
+    with caplog.at_level("ERROR", logger="voice_code"):
+        asyncio.run(scenario())
+    assert sum("is damaged" in record.getMessage() for record in caplog.records) == 2

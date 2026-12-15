@@ -1,7 +1,7 @@
 """The output channels of the voice client.
 
-An ``Output`` is one item for the user: a reply, a notice, a message of the voice client, a status cue or a
-sound. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
+An ``Output`` is one item for the user: a reply, a notice, a message of the voice client, a status cue, a
+sound or a command of the user as text. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
 output to each channel that accepts it. Each channel delivers one output at a time, in the order of the
 calls. Between the end of one delivery and the start of the next, a channel waits for its gap.
 The gap of a channel is the key ``outputs.<channel ID>.gap_s``, or the default gap of the channel.
@@ -30,15 +30,53 @@ class OutputKind(enum.StrEnum):
     MESSAGE = "message"      # a message of the voice client, e.g. "The agent is busy."
     CUE = "cue"              # a status cue while the agent works
     SOUND = "sound"          # a sound of the voice client
-    INPUT = "input"          # a spoken command of the user as text, for a channel that shows the conversation
+    INPUT = "input"          # a command of the user as text, for a channel that shows the conversation
+
+
+VOICE_MODE, TEXT_MODE = "voice", "text"      # the mode of an input: spoken or typed
+
+
+@dataclass(frozen=True)
+class EntryKey:
+    """A stored entry. ``generation``: the number of the history file in the process. A new file after a damage
+    has a new generation, and its IDs start again."""
+    generation: int
+    id: int
+
+    def is_in_load(self, last: EntryKey) -> bool:
+        """The entry was in the history that ends with ``last``."""
+        return self.generation == last.generation and self.id <= last.id
 
 
 @dataclass(frozen=True)
 class Output:
+    """One item for the user.
+
+    ``sound``: the number of the sound of a SOUND. ``mode``: the mode of an INPUT. ``original``: for a spoken
+    input, the transcription before the guard. ``not_sent``: a spoken input that did not go to the agent.
+    ``notice_kind``: the kind of a NOTICE of an agent. ``entry`` gives the key of the history entry of the
+    output, or None when the history store failed; it is None for an output without a history entry.
+    """
     kind: OutputKind
     text: str = ""
     language: str = "en"
     pcm: Pcm | None = None   # only for SOUND
+    sound: int = 0
+    mode: str = ""
+    original: str | None = None
+    not_sent: bool = False
+    notice_kind: str | None = None
+    command_id: str | None = None
+    agent: str = ""
+    entry: asyncio.Future[EntryKey | None] | None = None
+
+
+NOT_SENT = "(not sent)"         # the mark of a spoken command that did not go to the agent
+
+
+def shown_text(output: Output) -> str:
+    """The text of an output for a channel that shows it as plain text: a command that was not sent gets a mark."""
+    return f"{NOT_SENT} {output.text}" if output.not_sent else output.text
 
 
 class OutputChannel(Protocol):
