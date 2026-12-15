@@ -65,6 +65,8 @@ def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: 
         assert await code_of(rig.server.call(OWNER, messages.HELLO, {"protocol": 1}, caller=GUEST)) == \
             messages.BAD_REQUEST
         welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})      # no speech side: service
+        load = welcome.pop("load")
+        assert isinstance(load, int) and load > 0
         assert welcome == {"protocol": 1, "conversation": f"livekit/{OWNER}", "user": OWNER, "administrator": True,
                            "speech_side": "service"}
         conversation = conversation_of(rig, OWNER)
@@ -140,19 +142,60 @@ def test_a_hello_of_a_new_presence_before_its_join_event_gets_the_start_items(tm
         assert [item["seq"] for item in items] == list(range(1, len(items) + 1)) and conversation.connected
         await wait_listening(conversation)
 
-        # A join event that comes after the start items went: the items go again, to the presence of the Hello.
+        # A join event that comes after the start items went: the presence is the one of the Hello; no item goes
+        # a second time, because seq has no reuse in one load.
         start = len(session.sent)
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})      # the known presence is fresh
         await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
+        await wait_listening(conversation)
+        await asyncio.sleep(0.1)
         start = len(session.sent)
         newest = rig.server.app_join(user=OWNER)
-        await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
-        again = [item for _, _, item in session.sent[start:]]
-        assert again[0]["type"] == "catalog" and again[0]["seq"] == 1 and conversation.connected
+        await asyncio.sleep(0.3)
+        assert session.sent[start:] == [] and conversation.connected
         rig.server.app_leave(user=OWNER, sid=new_sid)
         assert conversation.connected
         rig.server.app_leave(user=OWNER, sid=newest)
         assert not conversation.connected
+
+    run(tmp_path, store, scenario)
+
+
+def test_each_hello_has_a_new_load_number_and_no_item_of_an_earlier_load_follows_its_welcome(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, welcome = await rig.connect(user=OWNER, speech_side="app")
+        _, _, other = await rig.connect(user=GUEST, administrator=False)
+        conversation = conversation_of(rig, OWNER)
+        first = welcome["load"]
+        assert isinstance(first, int) and isinstance(other["load"], int) and other["load"] > first   # one counter
+        await until(lambda: len(session.items(messages.SPEECH_TOPIC)) == 2)      # sound 1 waits for its report
+        assert {item["load"] for _, _, item in session.sent} == {first}          # content items and speech items
+        session_id = conversation.agents.session_id
+        assert session_id is not None
+        rig.rig.broker.sessions[session_id]["state"] = "working"                 # the next typed command waits
+        rig.rig.broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "working"})
+        await until(lambda: conversation.agent_working)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "while busy"})
+        await until(lambda: any(i.get("request") == "r1" for i in session.items()))
+        before = len(session.sent)
+        again = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": "app"})
+        second = again["load"]
+        assert isinstance(second, int) and second > other["load"]                # never used again
+        rig.rig.broker.sessions[session_id]["state"] = "idle"                    # the command of the first load goes
+        rig.rig.broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "idle"})
+        await until(lambda: any(i.get("text") == "reply to while busy" for _, _, i in session.sent[before:]))
+        await asyncio.sleep(0.2)
+        after = [item for _, _, item in session.sent[before:]]
+        assert {item["load"] for item in after} == {second}                      # no item of the first load
+        content = [item for item in after if "seq" in item]
+        assert [item["seq"] for item in content] == list(range(1, len(content) + 1))
+        assert not any(item.get("request") == "r1" for item in content)          # its delivery belongs to load 1
+        # The output that waited for a playback report ended with the first load: it is not sent again.
+        speech = [item for item in after if item["type"] == "speech"]
+        assert [item["kind"] for item in speech][:1] == ["sound"] and all(item["load"] == second for item in speech)
+        typed = [(i["kind"], i["history"]) for i in content if i["type"] == "entry" and i["text"] == "while busy"]
+        assert typed == [("typed", True)]                                        # it is in the history of the load
 
     run(tmp_path, store, scenario)
 

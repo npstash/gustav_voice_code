@@ -166,9 +166,10 @@ def login_error(error: str, message: str, retry_after_s: int | None = None) -> J
     return body
 
 
-def welcome(conversation: str, user: str, administrator: bool, speech_side: str) -> JsonObject:
+def welcome(conversation: str, user: str, administrator: bool, speech_side: str, load: int) -> JsonObject:
+    """``load``: the number of this Hello. Each item of the connection that it starts carries it."""
     return {"protocol": PROTOCOL, "conversation": conversation, "user": user, "administrator": administrator,
-            "speech_side": speech_side}
+            "speech_side": speech_side, "load": load}
 
 
 def accepted(request: str | None) -> JsonObject:

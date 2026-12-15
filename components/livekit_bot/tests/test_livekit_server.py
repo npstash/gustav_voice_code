@@ -175,6 +175,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
         await server.start()
         rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script, load=load_with_bot, changes={
             "livekit.url": URL, "livekit.public_url": URL, "livekit.rejoin_s": 2.0, "login.port": LOGIN_PORT,
+            "livekit.room_keep_s": 600.0,           # the room stays in the list for the whole outage
             "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
             "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"}})
         logs.add_handler(logging.StreamHandler(sys.stderr))       # the log of the bot, for a failed run
@@ -194,6 +195,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             await asyncio.sleep(1.0)
             assert first.content == [] and first.loud_frames == 0               # nothing before Hello
             welcome = await first.call(messages.HELLO, {"protocol": 1, "speech_side": "service"})
+            load = welcome.pop("load")
             assert welcome == {"protocol": 1, "conversation": f"livekit/{OWNER}", "user": OWNER,
                                "administrator": True, "speech_side": "service"}
             await until(lambda: "history_end" in first.types(), timeout=10)
@@ -210,6 +212,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             ordered = sorted(first.content, key=lambda item: int(str(item["seq"])))
             assert [item["seq"] for item in ordered] == list(range(1, len(ordered) + 1))
             assert first.content == ordered                                     # the text streams kept the order
+            assert {item["load"] for item in ordered} == {load}
             kinds = [(i.get("kind"), i.get("result")) for i in ordered if i["type"] in ("entry", "delivery")]
             assert kinds == [("typed", None), (None, "accepted"), ("reply", None)]
             assert first.loud_frames > before + 10                              # the speech of the reply is heard

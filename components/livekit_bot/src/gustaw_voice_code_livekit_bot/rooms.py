@@ -94,6 +94,8 @@ class RoomLink:
                 except RoomError as exc:
                     log.warning("LiveKit: no join of the room %s: %s; the next try comes in %s s",
                                 room_of(user=user), exc, self._rejoin_s)
+                except Exception:  # noqa: BLE001 - the tries have no limit: an error must not end the loop
+                    log.exception("LiveKit: the join of the room %s failed", room_of(user=user))
 
     async def _keep_loop(self) -> None:
         """Leave a room ROOM_KEEP after the last connection or login of its user."""

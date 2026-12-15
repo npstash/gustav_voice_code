@@ -569,10 +569,12 @@ Owner check:
 | Speech item | livekit_bot → app | Text stream, topic `voice_code.speech` | `SpeechItem` | One item in each text stream: `speech` or `sounds` (REQ-180, REQ-182). Only with the speech side `app`. |
 
 - LiveKit keeps the order of the text streams of one sender, but an SDK can give two text streams, or two RPC calls, to its handlers at the same time. Thus no side depends on the arrival order of two streams or of two calls. The receiver puts the content items in the order of `seq`, and the speech items of one output in the order of `index`.
-- `seq` is 1 for the first content item after each Hello and increases by 1 for each sent item, with no gap and no reuse. An item that is not sent takes no number.
+- `seq` is 1 for the first content item of each load and increases by 1 for each sent item, with no gap and no reuse. An item that is not sent takes no number.
 - livekit_bot answers each RPC call from the state at the arrival of the call. The playback reports of one output can come in each order: the end of the last item ends the output.
 - Each Hello starts the connection again: the Welcome, then the start items with `seq` from 1. A second Hello on the same connection is allowed, e.g. after a reconnect of the SDK of the app or after the error `no_hello`. The audio track `speech` stays.
-- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: if the start items went before it, livekit_bot sends them again with `seq` from 1. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.10).
+- Each accepted Hello gets a load number: `load` of the Welcome. One counter of the process gives the numbers; a number is never used again in the life of the process. Each content item and each speech item carries the `load` of the Hello that was the last one when the item was made. livekit_bot sends no item of an earlier load after a new Hello: a sender of an earlier load stops. The app drops an item whose `load` is not the `load` of its last Welcome.
+- A new Hello ends the output that plays or waits for a playback report, as a replaced connection does (REQ-172): the output is not sent again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
+- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot writes a WARNING and sends nothing again: the app can have no items, and a new Hello gives them. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.10).
 - An RPC call that livekit_bot refuses gives an RPC error with a code of section 8.9 and a short message. The app shows the message.
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent: livekit_bot writes a WARNING. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
@@ -583,7 +585,7 @@ Owner check:
 
 | Use | Description |
 | --- | --- |
-| Signalling | WebSocket to LIVEKIT_URL (`ws://127.0.0.1:7880`), with a token of livekit_bot for each room. |
+| Signalling | WebSocket to LIVEKIT_URL (`ws://127.0.0.1:7880`), with a token of livekit_bot for each room. A join without an answer in JOIN_TIMEOUT (15 s) failed. |
 | Media | UDP to the media port of the server. ICE over TCP is not used. |
 | Tokens | livekit_bot makes all tokens with the API key and the API secret of the server (section 8.5). It calls no server API. |
 | Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through Caddy. The local file of the host gives it. `LoginResult` gives it to the app. |
@@ -1450,6 +1452,7 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | | `speech_side` | string? | `service` or `app`; missing gives `service` (REQ-179) |
 | | `app_version` | string? | The version of the app, for the log |
 | `Welcome` | `protocol` | integer | `1` |
+| | `load` | integer | The load number of this Hello (section 6.1) |
 | | `conversation` | string | The key of the conversation, `livekit/<user ID>` |
 | | `user` | string | The user ID |
 | | `administrator` | boolean | The user gets the global commands (REQ-167) |
@@ -1480,7 +1483,8 @@ RPC errors of livekit_bot:
 | Schema | Field | Type | Content |
 | --- | --- | --- | --- |
 | Envelope | `type` | string | The type of the item |
-| | `seq` | integer | 1 for the first item after a Hello, then +1 for each item, with no gap: the receiver puts the items in this order |
+| | `load` | integer | The load number of the Hello of the item (section 6.1) |
+| | `seq` | integer | 1 for the first item of a load, then +1 for each item, with no gap: the receiver puts the items in this order |
 | | `time` | string | UTC, ISO 8601 with milliseconds: the time of the event |
 | `state` | `state` | string | `Listening`, `Working` or `Speaking` |
 | | `muted` | boolean | The track `microphone` of the app is muted |
@@ -1527,6 +1531,7 @@ RPC errors of livekit_bot:
 | Schema | Field | Type | Content |
 | --- | --- | --- | --- |
 | `speech` | `type` | string | `speech` |
+| | `load` | integer | The load number of the Hello of the item |
 | | `output` | string | The ID of the output, unique in the conversation |
 | | `index` | integer | 0 for the first item of the output, then +1 |
 | | `last` | boolean | The last item of the output |
@@ -1536,6 +1541,7 @@ RPC errors of livekit_bot:
 | | `parts` | list of `SpeechPart` | The parts of the sentence in their order; one part with the language of the sentence when no part is in another language |
 | | `sound` | integer? | `sound` only: 1, 2 or 3 |
 | `sounds` | `type` | string | `sounds` |
+| | `load` | integer | The load number of the Hello of the item |
 | | `sounds` | list of `Sound` | Sounds 1, 2 and 3 |
 | `SpeechPart` | `text` | string | The text of the part |
 | | `language` | string | The language of the part |
@@ -1739,6 +1745,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | JOIN_EVENT_WAIT | 10 | s | — | Maximum time from a Hello to the join event of its participant |
 | PRESENCE_GRACE | 2 | s | — | Wait of a Hello for a join event when livekit_bot knows only an older participant |
 | SUBSCRIBE_WAIT | 5 | s | — | Maximum wait for the app to get the track `speech` before the first audio |
+| JOIN_TIMEOUT | 15 | s | — | Maximum wait of livekit_bot for the answer of the LiveKit server to a join |
 | ENTRY_TEXT_MAX | 256 | KiB | — | Maximum text of a content item `entry`; a longer text is cut |
 | PASSWORD_MIN | 8 | characters | — | Minimum length of a password of the user store |
 | RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |

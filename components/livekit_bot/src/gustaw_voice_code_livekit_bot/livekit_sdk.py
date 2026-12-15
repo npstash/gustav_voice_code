@@ -17,6 +17,7 @@ SPEECH_TRACK = "speech"
 SOURCE_RATE = 48000          # the rate of the audio source; the SDK converts a part with another rate
 QUEUE_MS = 1000              # the audio that the source holds: capture_frame waits when it is full
 FRAME_MS = 20
+JOIN_TIMEOUT_S = 15.0       # the longest wait for the answer of the server to a join
 SUBSCRIBE_WAIT_S = 5.0      # the longest wait for the app to subscribe to the track speech
 
 
@@ -195,12 +196,28 @@ class LivekitServer:
     async def join(self, url: str, token: str, events: RoomEvents) -> LivekitSession:
         room = rtc.Room()
         session = LivekitSession(room=room, events=events)
+        # A join at the start of the server can stay without an answer, and the SDK does not end it on a
+        # cancel. Thus the wait has a limit, and a join that is too late is left again.
+        connect = asyncio.get_running_loop().create_task(
+            room.connect(url, token, rtc.RoomOptions(auto_subscribe=True)))
+        done, _ = await asyncio.wait({connect}, timeout=JOIN_TIMEOUT_S)
+        if not done:
+            connect.add_done_callback(lambda late: self._leave_late(late=late, room=room))
+            connect.cancel()
+            raise RoomError(f"no answer to the join in {JOIN_TIMEOUT_S:.0f} s")
         try:
-            await room.connect(url, token, rtc.RoomOptions(auto_subscribe=True))
+            connect.result()
+            session.register()
         except Exception as exc:  # noqa: BLE001 - the SDK raises its own errors for each failed join
             raise RoomError(str(exc)) from exc
-        session.register()
         return session
+
+
+    @staticmethod
+    def _leave_late(late: asyncio.Task[None], room: rtc.Room) -> None:
+        """A join that got its answer after the limit: leave the room, the room link joined again already."""
+        if not late.cancelled() and late.exception() is None:
+            asyncio.get_running_loop().create_task(room.disconnect())
 
 
 __all__ = ["LivekitServer", "LivekitSession"]

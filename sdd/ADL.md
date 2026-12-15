@@ -397,3 +397,7 @@
 - 20261215-17 Fable-5.2 4bf2bd2f31c2 A login in a break of the room connection gives 503; the login endpoint starts when at least one address of LOGIN_LISTEN is available
 - 20261215-18 Fable-5.2 4bf2bd2f31c2 When one front end ends, the process stops the others and ends with its exit code; on SIGTERM it stops each front end and ends with 0; livekit_bot leaves each room when it stops
 - 20261215-19 Fable-5.2 4bf2bd2f31c2 With livekit_bot on, a LIVEKIT_PUBLIC_URL that is empty or not a wss address stops the start
+- 20261215-20 Fable-5.2 13e32d223ff1 The Welcome carries a load number from one counter of the process, never used again; each content item and each speech item carries the load of its Hello; livekit_bot sends no item of an earlier load after a new Hello
+- 20261215-21 Fable-5.2 13e32d223ff1 A new Hello ends the output that plays or waits for a playback report; it is not sent again
+- 20261215-22 Fable-5.2 13e32d223ff1 A join event in JOIN_EVENT_WAIT after a Hello ends no connection and sends no item a second time
+- 20261215-23 Fable-5.2 13e32d223ff1 A join of a room has a time limit JOIN_TIMEOUT; a join that gets its answer later is left again
