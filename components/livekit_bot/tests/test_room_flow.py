@@ -102,6 +102,88 @@ def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: 
     run(tmp_path, store, scenario)
 
 
+def test_a_hello_before_the_room_tells_the_join_starts_the_connection(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=OWNER)
+        welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})     # no join event came yet
+        assert welcome["conversation"] == f"livekit/{OWNER}"
+        conversation = conversation_of(rig, OWNER)
+        await asyncio.sleep(0.2)
+        assert conversation.connected and session.sent == []        # the items wait until the room knows the app
+        sid = rig.server.app_join(user=OWNER)                                       # the event of the same join
+        await until(lambda: "<listen>" in session.played)
+        assert conversation.connected and rig.bot.connection_of(user=OWNER).present
+        assert session.types().count("catalog") == 1                                # no second start
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert not conversation.connected and not rig.bot.connection_of(user=OWNER).present
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_hello_of_a_new_presence_before_its_join_event_gets_the_start_items(tmp_path: Path,
+                                                                             store: CredentialStore) -> None:
+    """The app joined again, e.g. after a full reconnect: its Hello comes before the room tells the new join."""
+    async def scenario(rig: BotRig) -> None:
+        session, old_sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        await until(lambda: "<listen>" in session.played)
+        connection._sid_at -= 60                                  # the known presence is old
+        start = len(session.sent)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await asyncio.sleep(0.3)
+        assert session.sent[start:] == []                         # the items wait for the join event
+        new_sid = rig.server.app_join(user=OWNER)
+        rig.server.app_leave(user=OWNER, sid=old_sid)             # the earlier presence leaves: no end
+        await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
+        items = [item for _, _, item in session.sent[start:]]
+        assert [item["seq"] for item in items] == list(range(1, len(items) + 1)) and conversation.connected
+        await wait_listening(conversation)
+
+        # A join event that comes after the start items went: the items go again, to the presence of the Hello.
+        start = len(session.sent)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})      # the known presence is fresh
+        await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
+        start = len(session.sent)
+        newest = rig.server.app_join(user=OWNER)
+        await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
+        again = [item for _, _, item in session.sent[start:]]
+        assert again[0]["type"] == "catalog" and again[0]["seq"] == 1 and conversation.connected
+        rig.server.app_leave(user=OWNER, sid=new_sid)
+        assert conversation.connected
+        rig.server.app_leave(user=OWNER, sid=newest)
+        assert not conversation.connected
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_second_hello_on_the_same_connection_starts_the_first_load_again(tmp_path: Path,
+                                                                          store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"})
+        await wait_listening(conversation)
+        await until(lambda: any(i.get("text") == "reply to run the tests" for i in session.items()))
+        for _ in range(2):                                       # e.g. after each reconnect of the SDK of the app
+            start = len(session.sent)
+            welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+            assert welcome["conversation"] == conversation.key
+            await until(lambda: any(item["type"] == "history_end" for _, _, item in session.sent[start:]))
+            await wait_listening(conversation)
+            await asyncio.sleep(0.1)
+            items = [item for _, _, item in session.sent[start:]]
+            assert [item["seq"] for item in items] == list(range(1, len(items) + 1))     # from 1, with no gap
+            assert [item["type"] for item in items[:5]] == ["catalog", "state", "entry", "entry", "history_end"]
+            assert [(i["kind"], i["history"]) for i in items[2:4]] == [("typed", True), ("reply", True)]
+            assert conversation.connected and session.speech_track and rig.bot.connection_of(user=OWNER).present
+        assert rig.server.joins == [f"voice_code.{OWNER}"]
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert not conversation.connected
+
+    run(tmp_path, store, scenario)
+
+
 def test_speech_of_the_app_gives_an_utterance_and_the_reply_is_played_in_the_room(tmp_path: Path,
                                                                                  store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
@@ -319,6 +401,7 @@ def test_a_new_connection_of_the_user_replaces_the_earlier_one(tmp_path: Path, s
         await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "a long command"})
         await until(lambda: conversation.agent_working or len(rig.rig.broker.commands) == 1)
         before = len(session.sent)
+        rig.bot.connection_of(user=OWNER)._hello_at -= 60                        # device 1 connected some time ago
         second_sid = rig.server.app_join(user=OWNER)                             # device 2, the same identity
         assert not conversation.connected                                        # the earlier connection ended
         rig.server.app_leave(user=OWNER, sid=first_sid)                          # the server removes device 1

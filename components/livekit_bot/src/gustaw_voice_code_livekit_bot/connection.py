@@ -32,6 +32,10 @@ log_feedback = logs.get("feedback")
 
 FRONT_END = "livekit"            # the front end ID of the conversations of the app
 HELLO_WAIT_S = 10.0              # HELLO_WAIT: the time after a join until a WARNING for a missing Hello
+CALL_SID = ""                    # the presence of an app whose call came before the room told its join
+JOIN_EVENT_WAIT_S = 10.0         # the longest time from a Hello to the join event of the app that sent it
+FRESH_PRESENCE_S = 10.0          # a Hello in this time after a join event comes from that presence
+PRESENCE_GRACE_S = 2.0           # the wait of a Hello for a join event when an older presence is known
 SEGMENT_CHECK_S = 0.05           # the interval of the check for the end of an utterance without audio frames
 
 
@@ -85,11 +89,15 @@ class Connection:
         self.conversation: Conversation | None = None
         self._opening: asyncio.Task[None] | None = None
         self._sid: str | None = None               # the presence of the app in the room
+        self._sid_at = 0.0                         # the time of the join event of the presence
+        self._hello_at = float("-inf")             # the time of the last Hello
+        self._seen_wait_s = JOIN_EVENT_WAIT_S
         self._hello = False
         self._side = SpeechSide.SERVICE
         self.is_muted = False
         self._seq = 0
         self._send_lock = asyncio.Lock()
+        self._seen = asyncio.Event()               # the room told the join of the app
         self._ready = asyncio.Event()              # the catalog and the first state are sent
         self._loaded = asyncio.Event()             # the history entries are sent
         self._history_max = 0                      # the last entry ID of the history at the connect
@@ -122,12 +130,26 @@ class Connection:
         self.session = session
 
     def participant_joined(self, identity: str, sid: str) -> None:
-        if identity != self.user:
+        if identity != self.user or sid == self._sid:
+            return
+        now = time.monotonic()
+        if self._hello and sid != CALL_SID and now - self._hello_at <= JOIN_EVENT_WAIT_S:
+            # The room tells a join some time after it: this is the presence of the app that sent the Hello.
+            self._sid, self._sid_at = sid, now
+            if not self._seen.is_set():
+                self._seen.set()                # the start items waited for this event
+            elif self.conversation is not None:
+                # The start items went to a presence that the room did not know: they go again.
+                self._generation += 1
+                self._ready.clear()
+                self._loaded.clear()
+                self._seq = 0
+                self._spawn(self._start_items(conversation=self.conversation, generation=self._generation))
             return
         if self._sid is not None:
             log_capture.info("Connection of %s: a new connection replaces the earlier one", self.user)
             self._end(reason="replaced")
-        self._sid = sid
+        self._sid, self._sid_at = sid, now
         self._touch()
         log_capture.info("The app of %s joined its room", self.user)
         if self.conversation is None:
@@ -157,8 +179,11 @@ class Connection:
         if self._sid is not None and not self._hello:
             log.warning("The app of %s sent no Hello in %.0f s", self.user, self._hello_wait_s)
 
-    def _end(self, reason: str) -> None:
-        """End the connection of the conversation: a waiting output ends, the playback stops."""
+    def _end(self, reason: str, keep_track: bool = False) -> None:
+        """End the connection of the conversation: a waiting output ends, the playback stops.
+
+        ``keep_track``: the audio track stays, for a new Hello of the same connection.
+        """
         if self._hello_timer is not None:
             self._hello_timer.cancel()
             self._hello_timer = None
@@ -177,7 +202,7 @@ class Connection:
         session = self.session
         if session is not None:
             session.clear_playback()
-            if self._side is SpeechSide.SERVICE:
+            if self._side is SpeechSide.SERVICE and not keep_track:
                 self._spawn(session.stop_speech())
         if self.conversation is not None:
             self.conversation.end_connection()
@@ -193,6 +218,9 @@ class Connection:
     async def rpc(self, method: str, caller: str, payload: str) -> str:
         if caller != self.user:
             raise RpcRefused(messages.BAD_REQUEST, "only the user of the room can call")
+        if self._sid is None:
+            # The room tells the join of a participant some time after the join: a call can come first.
+            self.participant_joined(identity=caller, sid=CALL_SID)
         try:
             body = messages.parse(text=payload)
             if method == messages.HELLO:
@@ -223,11 +251,21 @@ class Connection:
         conversation = self.conversation
         if conversation is None or self._sid is None:
             raise RpcRefused(messages.BAD_REQUEST, "the app is not in the room")
+        side = SpeechSide(hello.speech_side)
         if self._hello:
-            self._end(reason="a new Hello")         # each Hello starts the connection again
-        self._side = SpeechSide(hello.speech_side)
+            # Each Hello starts the connection again: the first load comes again, with seq from 1.
+            self._end(reason="a new Hello", keep_track=side is SpeechSide.SERVICE)
+        self._side = side
         self._seq = 0
         self._hello = True
+        now = time.monotonic()
+        self._hello_at = now
+        # The room sends a text only to a presence that it knows. A fresh join event is the join of this app.
+        # Else the Hello can come from a new presence: its join event comes later.
+        self._seen.clear()
+        if self._sid != CALL_SID and now - self._sid_at <= FRESH_PRESENCE_S:
+            self._seen.set()
+        self._seen_wait_s = JOIN_EVENT_WAIT_S if self._sid == CALL_SID else PRESENCE_GRACE_S
         conversation.start_connection(speech_side=self._side)
         log_capture.info("Hello of %s: speech side %s, app version %s", self.user, self._side.value,
                          hello.app_version or "unknown")
@@ -241,6 +279,9 @@ class Connection:
         if self._opening is not None:
             with contextlib.suppress(Exception):
                 await self._opening
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._seen.wait(), self._seen_wait_s)
+        self._seen.set()
         if generation != self._generation:
             return
         await self._send_content(item=messages.catalog_item(commands=conversation.commands.catalog()))
@@ -423,12 +464,14 @@ class Connection:
             if len(text.encode()) > messages.ITEM_MAX:
                 log.warning("An item %s for %s is larger than 1 MiB: it is not sent", item.get("type"), self.user)
                 return
-            if topic == messages.CONTENT_TOPIC:
-                self._seq += 1
+            log.debug("Item %s for %s", item.get("type"), self.user)
             try:
                 await session.send_text(topic, text, self.user)
             except Exception as exc:  # noqa: BLE001 - the room can end at each time; the history keeps the entries
                 log.warning("An item %s was not sent to %s: %s", item.get("type"), self.user, exc)
+                return
+            if topic == messages.CONTENT_TOPIC:
+                self._seq += 1                  # only a sent item takes a number: the numbers have no gap
 
 
 __all__ = ["Connection", "ContentChannel", "FRONT_END", "HELLO_WAIT_S"]

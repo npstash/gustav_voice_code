@@ -17,6 +17,7 @@ SPEECH_TRACK = "speech"
 SOURCE_RATE = 48000          # the rate of the audio source; the SDK converts a part with another rate
 QUEUE_MS = 1000              # the audio that the source holds: capture_frame waits when it is full
 FRAME_MS = 20
+SUBSCRIBE_WAIT_S = 5.0      # the longest wait for the app to subscribe to the track speech
 
 
 class LivekitSession:
@@ -29,13 +30,24 @@ class LivekitSession:
         self._readers: dict[str, asyncio.Task[None]] = {}      # the reader of each subscribed audio track
         self._source: rtc.AudioSource | None = None
         self._publication: rtc.LocalTrackPublication | None = None
-        room.on("participant_connected", self._joined)
-        room.on("participant_disconnected", self._left)
-        room.on("track_subscribed", self._subscribed)
-        room.on("track_unsubscribed", self._unsubscribed)
-        room.on("track_muted", self._muted)
-        room.on("track_unmuted", self._unmuted)
-        room.on("disconnected", self._disconnected)
+        room.on("participant_connected", self._logged(self._joined))
+        room.on("participant_disconnected", self._logged(self._left))
+        room.on("track_subscribed", self._logged(self._subscribed))
+        room.on("track_unsubscribed", self._logged(self._unsubscribed))
+        room.on("track_muted", self._logged(self._muted))
+        room.on("track_unmuted", self._logged(self._unmuted))
+        room.on("disconnected", self._logged(self._disconnected))
+        room.on("reconnecting", self._logged(self._broken))
+
+    @staticmethod
+    def _logged(handler):  # type: ignore[no-untyped-def]
+        """A handler of a room event that writes its failure to the log: the SDK does not."""
+        def handle(*args):  # type: ignore[no-untyped-def]
+            try:
+                handler(*args)
+            except Exception:  # noqa: BLE001
+                log.exception("LiveKit: the handler of a room event failed")
+        return handle
 
     def register(self) -> None:
         """Register the RPC methods. Give the participants that are in the room already."""
@@ -93,6 +105,20 @@ class LivekitSession:
             log.warning("LiveKit: the connection to the room %s ended: %s", self._room.name, reason)
             self._events.disconnected()
 
+    def _broken(self) -> None:
+        """The connection broke and the SDK starts its own reconnect. livekit_bot does not use it: the SDK
+        gives up after a time, and a room that it got back did not always carry the texts. The room is left;
+        the room link joins again."""
+        if self._leaving:
+            return
+        log.warning("LiveKit: the connection to the room %s broke", self._room.name)
+        self._leaving = True
+        for reader in self._readers.values():
+            reader.cancel()
+        self._readers.clear()
+        asyncio.get_running_loop().create_task(self._room.disconnect())
+        self._events.disconnected()
+
     def _read(self, track: rtc.Track, identity: str, sid: str) -> None:
         """Read an audio track as 16 kHz mono. A new track gets a new reader."""
         async def read() -> None:
@@ -120,6 +146,9 @@ class LivekitSession:
         track = rtc.LocalAudioTrack.create_audio_track(SPEECH_TRACK, self._source)
         options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
         self._publication = await self._room.local_participant.publish_track(track, options)
+        # The first audio must not play before the app gets the track.
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._publication.wait_for_subscription(), SUBSCRIBE_WAIT_S)
 
     async def stop_speech(self) -> None:
         publication, self._publication = self._publication, None

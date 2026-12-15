@@ -378,3 +378,22 @@
 - 20261214-59 Nestor 604257264b23 The app sends Hello with the protocol version and the speech side after each join; livekit_bot sends nothing before it; the voice_client API has the generic function Connection with the speech side, which starts and ends the recordings of each front end
 - 20261214-60 Nestor 604257264b23 With the speech side app, the front end returns an output when the app reports the end of its last speech item or the connection ends; without that report in PLAYBACK_REPORT_TIMEOUT the output ends with a WARNING
 - 20261214-61 Nestor 604257264b23 Each conversation has its own current language
+- 20261215-01 Fable-5.2 4bf2bd2f31c2 The open of a conversation gives the conversation at once; a separate start reads its state entry and takes the agent session; an open conversation keeps its FrontEnd and takes the new administrator flag
+- 20261215-02 Fable-5.2 4bf2bd2f31c2 The log lines of the agents go to listeners of the shared part, one time for the process, not to the FrontEnd of a conversation
+- 20261215-03 Fable-5.2 4bf2bd2f31c2 The command-line mode uses the agent selection with the state entry of the conversation cli/<DISCORD_USER>; it makes no pipeline and loads no model
+- 20261215-04 Fable-5.2 4bf2bd2f31c2 A command run gives lines and the choices of the next step; the choice 0 is Back; a choice must be a choice of the last output of the same command; a check refuses a run before it starts
+- 20261215-05 Fable-5.2 4bf2bd2f31c2 A choice of a command has an optional note; for a configuration key it tells when a change applies
+- 20261215-06 Fable-5.2 4bf2bd2f31c2 Without a voice connection the channel voice makes no speech
+- 20261215-07 Fable-5.2 4bf2bd2f31c2 The history channel gives the ID of the entry to the output; the content channel sends a new entry only after the history entries of the connect, and not when its ID is in them
+- 20261215-08 Fable-5.2 4bf2bd2f31c2 The section history with HISTORY_LOAD belongs to voice_client; livekit_bot reads HISTORY_LOAD through the API
+- 20261215-09 Fable-5.2 4bf2bd2f31c2 A front end keeps the references of its secrets in its own section: livekit.api_key and livekit.api_secret
+- 20261215-10 Fable-5.2 4bf2bd2f31c2 The token of the app allows to publish only from the source microphone
+- 20261215-11 Fable-5.2 4bf2bd2f31c2 livekit_bot uses the LiveKit SDK only behind the interface of a room server; livekit-api makes the tokens with no server and is in the test requirements
+- 20261215-12 Fable-5.2 4bf2bd2f31c2 livekit_bot does not use the reconnect of the SDK: when the SDK reports a broken connection, livekit_bot leaves the room and joins again with its own loop
+- 20261215-13 Fable-5.2 4bf2bd2f31c2 A Hello can come before the join event of its app: livekit_bot answers at once and sends the start items when it knows the participant; a join event in JOIN_EVENT_WAIT after a Hello is the participant of that Hello
+- 20261215-14 Fable-5.2 4bf2bd2f31c2 Each Hello starts the connection again with seq from 1; a second Hello on the same connection keeps the track speech
+- 20261215-15 Fable-5.2 4bf2bd2f31c2 seq of the content items has no gap: only a sent item takes a number
+- 20261215-16 Fable-5.2 4bf2bd2f31c2 livekit_bot publishes the track speech and waits at most SUBSCRIBE_WAIT until the app gets it, before the first audio
+- 20261215-17 Fable-5.2 4bf2bd2f31c2 A login in a break of the room connection gives 503; the login endpoint starts when at least one address of LOGIN_LISTEN is available
+- 20261215-18 Fable-5.2 4bf2bd2f31c2 When one front end ends, the process stops the others and ends with its exit code; on SIGTERM it stops each front end and ends with 0; livekit_bot leaves each room when it stops
+- 20261215-19 Fable-5.2 4bf2bd2f31c2 With livekit_bot on, a LIVEKIT_PUBLIC_URL that is empty or not a wss address stops the start

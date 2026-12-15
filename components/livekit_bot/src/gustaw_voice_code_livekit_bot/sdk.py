@@ -34,7 +34,7 @@ class RoomEvents(Protocol):
         ...
 
     def disconnected(self) -> None:
-        """The connection to the room ended without a request of livekit_bot."""
+        """The connection to the room ended or broke, without a request of livekit_bot."""
         ...
 
     async def rpc(self, method: str, caller: str, payload: str) -> str:
@@ -50,7 +50,7 @@ class RoomSession(Protocol):
         ...
 
     async def start_speech(self) -> None:
-        """Publish the audio track ``speech``."""
+        """Publish the audio track ``speech``. Return when a participant gets it, or after a short wait."""
         ...
 
     async def stop_speech(self) -> None:

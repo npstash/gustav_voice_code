@@ -7,6 +7,7 @@ the exit code of that front end: 3 asks Docker for a restart.
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import Sequence
 
 from gustaw_voice_code_discord_bot import settings as discord_settings
@@ -57,9 +58,19 @@ async def run(client: VoiceClient, fronts: Sequence[tuple[str, RunningFrontEnd]]
                       ", ".join(name for name, _ in fronts))
     await asyncio.to_thread(client.load_models)
     await client.start()
+    loop = asyncio.get_running_loop()
+
+    def terminate() -> None:
+        """SIGTERM, e.g. of a deploy: each front end stops cleanly, e.g. livekit_bot leaves its rooms."""
+        log_watchdog.info("The process got SIGTERM: the front ends stop")
+        for _, front in fronts:
+            loop.create_task(front.stop())
+
+    loop.add_signal_handler(signal.SIGTERM, terminate)
     try:
         return await supervise(fronts=fronts)
     finally:
+        loop.remove_signal_handler(signal.SIGTERM)
         await client.close()
 
 

@@ -78,9 +78,12 @@ def api_secret(conf: cfg.ConfigFile) -> SecretRef:
 
 def check(conf: cfg.ConfigFile) -> None:
     """The checks of a configuration for the start of livekit_bot. Raise ConfigError."""
-    if not conf.get_str(PUBLIC_URL_KEY):
+    public_url = conf.get_str(PUBLIC_URL_KEY)
+    if not public_url:
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY} is empty: give the address of the LiveKit server for the app in "
                               f"{voice_settings.LOCAL_CONFIG}")
+    if not public_url.startswith("wss://"):
+        raise cfg.ConfigError(f"{PUBLIC_URL_KEY}: '{public_url}' is not a wss URL: the app accepts only wss")
 
 
 def users_file(conf: cfg.ConfigFile) -> Path:

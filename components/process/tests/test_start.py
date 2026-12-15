@@ -1,5 +1,7 @@
 """Tests of the start of the process: the configuration of all components and the front ends."""
 import asyncio
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +77,8 @@ def test_the_start_needs_a_front_end_and_the_discord_user(tmp_path: Path) -> Non
     both = "discord:\n  user: owner\nfrontends:\n  livekit: true\n"
     with pytest.raises(ConfigError, match="livekit.public_url is empty"):
         settings.load_for_start(local_path=local_file(tmp_path, both))
+    with pytest.raises(ConfigError, match="is not a wss URL"):
+        settings.load_for_start(local_path=local_file(tmp_path, both + "livekit:\n  public_url: ws://example.org\n"))
     conf = settings.load_for_start(local_path=local_file(
         tmp_path, both + "livekit:\n  public_url: wss://livekit.example.org\n"))
     assert [front.name for front in settings.enabled(conf=conf)] == ["discord", "livekit"]
@@ -146,6 +150,24 @@ def test_the_process_loads_the_models_one_time_and_runs_each_front_end(tmp_path:
     assert isinstance(voices, FakeVoices) and isinstance(vad, FakeVad) and isinstance(transcriber, FakeTranscriber)
     assert (voices.loads, vad.loads, transcriber.loads) == (1, 1, 1)      # one time for both front ends
     assert code == 3 and events[:2] == ["discord runs", "livekit runs"] and events[-1] == "discord ended"
+
+
+def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario() -> tuple[int, list[str]]:
+        logs.setup({}, None, voice_settings.COMPONENTS)
+        point_settings_at(tmp_path=tmp_path)
+        cert = make_tls_files(tmp_path / "tls").cert
+        conf = settings.load(local_path=local_file(
+            tmp_path, f"server:\n  ca_file: {cert.as_posix()}\n  url: https://127.0.0.1:9\ndiscord:\n  user: owner\n"))
+        client = VoiceClient(conf, CREDENTIALS, store, engines=fake_engines())
+        client.transcriber = FakeTranscriber()
+        events: list[str] = []
+        fronts = [("discord", FakeFrontEnd("discord", events)), ("livekit", FakeFrontEnd("livekit", events))]
+        asyncio.get_running_loop().call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
+        return await start.run(client=client, fronts=fronts), events
+
+    code, events = asyncio.run(scenario())
+    assert code == 0 and sorted(events[2:]) == ["discord ended", "discord stops", "livekit ended", "livekit stops"]
 
 
 def test_cli_stops_with_an_empty_discord_user(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
