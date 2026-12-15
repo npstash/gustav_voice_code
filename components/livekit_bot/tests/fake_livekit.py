@@ -1,6 +1,7 @@
 """A fake room server for the tests, and a rig with livekit_bot, a voice client with fakes and a fake app."""
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -33,12 +34,15 @@ class FakeSession:
         self.played: list[str] = []
         self.cleared = 0
         self.left = False
+        self.hold_sends: asyncio.Event | None = None            # a send waits until it is set
 
     async def send_text(self, topic: str, text: str, identity: str) -> None:
         if self.server.down or self.left:
             raise RoomError("the room is not connected")
         item = json.loads(text)
         assert isinstance(item, dict)
+        if self.hold_sends is not None:
+            await self.hold_sends.wait()
         self.sent.append((topic, identity, item))
 
     async def start_speech(self) -> None:
@@ -76,6 +80,7 @@ class FakeServer:
         self.joins: list[str] = []                 # the room of each join of livekit_bot
         self.failed_joins = 0
         self.sessions: dict[str, FakeSession] = {}
+        self.hold_joins: asyncio.Event | None = None            # the answer to a join waits until it is set
         self._sid = 0
 
     async def join(self, url: str, token: str, events: RoomEvents) -> FakeSession:
@@ -85,6 +90,8 @@ class FakeServer:
         claims = jwt.decode(token, API_SECRET, algorithms=["HS256"])
         room = str(claims["video"]["room"])
         self.joins.append(room)
+        if self.hold_joins is not None:
+            await self.hold_joins.wait()
         session = self.sessions[room] = FakeSession(server=self, room=room, events=events)
         return session
 
@@ -130,6 +137,12 @@ class FakeUsers:
         if found is None or found[0] != password:
             return None
         return User(id=user, administrator=found[1])
+
+    def find(self, user: str) -> User | None:
+        if self.broken:
+            raise UserStoreError("the user store is not readable")
+        found = self.users.get(user)
+        return User(id=user, administrator=found[1]) if found is not None else None
 
 
 class BotRig:

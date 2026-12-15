@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from gustaw_agent_broker_client import Chat
 from gustaw_voice_code_voice_client.commands import Choice, Command, CommandOutput
 from gustaw_voice_code_voice_client.history import HistoryEntry
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.speech import SpeechItem
 
@@ -63,14 +63,14 @@ def _text(body: JsonObject, key: str) -> str:
     value = body.get(key)
     if not isinstance(value, str):
         raise MessageError(f"the field {key} must be a text")
-    return value
+    return clean_text(text=value)
 
 
 def _optional_text(body: JsonObject, key: str) -> str | None:
     value = body.get(key)
     if value is not None and not isinstance(value, str):
         raise MessageError(f"the field {key} must be a text")
-    return value
+    return clean_text(text=value) if value is not None else None
 
 
 def _integer(body: JsonObject, key: str) -> int:
@@ -248,4 +248,5 @@ def sounds_item(sounds: Sequence[tuple[int, Pcm]]) -> JsonObject:
 
 
 def encode(item: JsonObject) -> str:
-    return json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    """The text of a message. Each text in it is one that UTF-8 can hold."""
+    return clean_text(text=json.dumps(item, ensure_ascii=False, separators=(",", ":")))

@@ -57,8 +57,9 @@ class FrontEndStart(Protocol):
         """Raise ConfigError for a configuration with which the front end cannot start."""
         ...
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
-        """Make the front end. It opens its conversations with ``client``."""
+    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
+             alone: bool) -> RunningFrontEnd:
+        """Make the front end. It opens its conversations with ``client``. ``alone``: no other front end is on."""
         ...
 
 

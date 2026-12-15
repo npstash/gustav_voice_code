@@ -1,14 +1,17 @@
 """The login endpoint of livekit_bot: ``POST /v1/login`` gives a token for the room of a user.
 
 It checks the user with the user store, counts the failed logins of each user ID and blocks a user ID after
-too many. It never writes a password or a token to the log.
+too many. It never writes a password or a token to the log. The endpoint is public: the memory of the counts
+and the log lines of refused logins have a limit.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import time
-from collections import deque
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 
 from aiohttp import web
@@ -25,47 +28,121 @@ log = logs.get("watchdog")
 LOGIN_PATH = "/v1/login"
 LOGIN_BODY_MAX = 4 * 1024          # LOGIN_BODY_MAX
 LOGIN_WINDOW_S = 60.0              # LOGIN_WINDOW: the time in which the failed logins count
+LOGIN_TRACKED_MAX = 100000         # LOGIN_TRACKED_MAX: the most user IDs with a count or a block
+LOGIN_LOG_LINES = 5                # LOGIN_LOG_LINES: the lines of refused logins in LOGIN_LOG_INTERVAL
+LOGIN_LOG_INTERVAL_S = 60.0        # LOGIN_LOG_INTERVAL: then one line gives the number of the other ones
+LOGIN_BODY_TIMEOUT_S = 5.0         # LOGIN_BODY_TIMEOUT: the longest time to get the body of a login
+LOGIN_LINGER_S = 1.0               # then the connection of a body that is not complete closes after this time
+LOGIN_LISTEN_RETRY_S = 30.0        # LOGIN_LISTEN_RETRY: the interval of the tries to open an address
 
 
 class LoginLimit:
-    """The failed logins of each user ID in a sliding time, and the blocks. All in memory."""
+    """The failed logins of each user ID in a sliding time, and the blocks. All in memory.
+
+    It holds at most ``tracked_max`` user IDs. When it is full, the oldest count goes, then the oldest block;
+    the entry of a user ID that exists (``known``) stays.
+    """
 
     def __init__(self, attempts_max: int, block_s: float, window_s: float = LOGIN_WINDOW_S,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, *, tracked_max: int = LOGIN_TRACKED_MAX,
+                 known: Callable[[str], bool] = lambda user: False):
         self._attempts_max = attempts_max
         self._block_s = block_s
         self._window_s = window_s
         self._clock = clock
-        self._failed: dict[str, deque[float]] = {}
-        self._blocked_until: dict[str, float] = {}
+        self._tracked_max = tracked_max
+        self._known = known
+        # Both are in the order of their time: the first entry ends first.
+        self._failed: OrderedDict[str, list[float]] = OrderedDict()
+        self._blocked_until: OrderedDict[str, float] = OrderedDict()
+
+    @property
+    def tracked(self) -> int:
+        """The number of the user IDs with a count or a block."""
+        return len(self._failed) + len(self._blocked_until)
+
+    def _drop_expired(self, now: float) -> None:
+        while self._blocked_until and next(iter(self._blocked_until.values())) <= now:
+            self._blocked_until.popitem(last=False)
+        while self._failed and next(iter(self._failed.values()))[-1] <= now - self._window_s:
+            self._failed.popitem(last=False)
+
+    def _make_room(self) -> None:
+        """Drop the oldest entry of a user ID that does not exist, when the limit is full."""
+        if self.tracked < self._tracked_max:
+            return
+        for entries in (self._failed, self._blocked_until):
+            oldest = next((user for user in entries if not self._known(user)), None)
+            if oldest is not None:
+                del entries[oldest]
+                return
 
     def blocked_s(self, user: str) -> float:
         """The seconds until the end of the block of a user ID; 0 when it is not blocked."""
+        now = self._clock()
+        self._drop_expired(now=now)
         until = self._blocked_until.get(user)
-        if until is None:
-            return 0.0
-        left = until - self._clock()
-        if left <= 0:
-            del self._blocked_until[user]
-            return 0.0
-        return left
+        return until - now if until is not None else 0.0
 
     def failed(self, user: str) -> bool:
         """Count a failed login. Return True when it starts a block."""
         now = self._clock()
-        times = self._failed.setdefault(user, deque())
+        self._drop_expired(now=now)
+        if user not in self._failed:
+            self._make_room()
+        times = self._failed.setdefault(user, [])
+        self._failed.move_to_end(user)
         times.append(now)
         while times and times[0] <= now - self._window_s:
-            times.popleft()
+            times.pop(0)
         if len(times) < self._attempts_max:
             return False
         del self._failed[user]
         self._blocked_until[user] = now + self._block_s
+        self._blocked_until.move_to_end(user)
         return True
 
     def succeeded(self, user: str) -> None:
         """A login succeeded: the count of the user ID starts again at 0."""
         self._failed.pop(user, None)
+
+
+class RefusedLoginLog:
+    """The log lines of refused logins: the first lines of an interval, then one line with the number of the
+    other ones. A flood of logins must not push the useful lines out of the log."""
+
+    def __init__(self, lines: int = LOGIN_LOG_LINES, interval_s: float = LOGIN_LOG_INTERVAL_S):
+        self._lines = lines
+        self._interval_s = interval_s
+        self._written = 0
+        self._other = 0
+        self._timer: asyncio.TimerHandle | None = None
+
+    def write(self, level: int, text: str, *args: object) -> None:
+        if self._timer is None:
+            self._timer = asyncio.get_running_loop().call_later(self._interval_s, self._end_interval)
+        if self._written < self._lines:
+            self._written += 1
+            log.log(level, text, *args)
+        else:
+            self._other += 1
+
+    def _end_interval(self) -> None:
+        self._timer = None
+        other, self._written, self._other = self._other, 0, 0
+        if other:
+            log.warning("Login endpoint: %d more refused logins in the last %.0f s", other, self._interval_s)
+            # The flood goes on: the next interval starts with no free line.
+            self._written = self._lines
+            self._timer = asyncio.get_running_loop().call_later(self._interval_s, self._end_interval)
+
+    def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._end_interval()
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
 
 def _answer(status: int, body: JsonObject, headers: dict[str, str] | None = None) -> web.Response:
@@ -77,7 +154,12 @@ class LoginEndpoint:
     RoomError when that is not possible."""
 
     def __init__(self, users: UserStore, tokens: TokenMaker, limit: LoginLimit, public_url: str,
-                 join: Callable[[User], Awaitable[None]]):
+                 join: Callable[[User], Awaitable[None]], *, body_timeout_s: float = LOGIN_BODY_TIMEOUT_S,
+                 listen_retry_s: float = LOGIN_LISTEN_RETRY_S, refused: RefusedLoginLog | None = None):
+        self._body_timeout_s = body_timeout_s
+        self._listen_retry_s = listen_retry_s
+        self._refused = refused if refused is not None else RefusedLoginLog()
+        self._retry: asyncio.Task[None] | None = None
         self._users = users
         self._tokens = tokens
         self._limit = limit
@@ -90,30 +172,78 @@ class LoginEndpoint:
         app.router.add_post(LOGIN_PATH, self.handle)
         return app
 
-    async def start(self, addresses: list[str], port: int) -> None:
-        """Listen on each address. An address that is not available gives a WARNING; no address raises OSError."""
-        self._runner = web.AppRunner(self.app(), access_log=None)
+    async def start(self, addresses: list[str], port: int, *, needed: bool = False) -> None:
+        """Listen on each address. An address that is not available gives an ERROR; the endpoint tries it again
+        every LOGIN_LISTEN_RETRY. The process goes on: the other front ends do not need the login.
+
+        ``needed``: no other front end runs. Then OSError comes when no address is available.
+        """
+        self._runner = web.AppRunner(self.app(), access_log=None, lingering_time=LOGIN_LINGER_S)
         await self._runner.setup()
-        failures: list[str] = []
+        errors: dict[str, str] = {}
+        closed = await self._open(runner=self._runner, addresses=addresses, port=port, errors=errors)
+        if needed and len(closed) == len(addresses):
+            raise OSError("the login endpoint listens on no address: " + "; ".join(errors.values()))
+        if closed:
+            self._retry = asyncio.get_running_loop().create_task(
+                self._open_later(runner=self._runner, addresses=closed, port=port, errors=errors))
+
+    async def _open(self, runner: web.AppRunner, addresses: list[str], port: int,
+                    errors: dict[str, str]) -> list[str]:
+        """Open the addresses. Return the ones that are not available. ``errors``: the last reason of each one;
+        the log gets a reason one time."""
+        closed: list[str] = []
         for address in addresses:
             try:
-                await web.TCPSite(self._runner, address, port).start()
+                await web.TCPSite(runner, address, port).start()
                 log.info("Login endpoint listens on %s:%d", address, port)
             except OSError as exc:
-                failures.append(f"{address}:{port}: {exc}")
-                log.warning("Login endpoint: no listen on %s:%d: %s", address, port, exc)
-        if len(failures) == len(addresses):
-            raise OSError("the login endpoint listens on no address: " + "; ".join(failures))
+                closed.append(address)
+                if errors.get(address) != str(exc):
+                    errors[address] = str(exc)
+                    log.error("Login endpoint: no listen on %s:%d: %s; the next try comes in %.0f s", address, port,
+                              exc, self._listen_retry_s)
+        return closed
+
+    async def _open_later(self, runner: web.AppRunner, addresses: list[str], port: int,
+                          errors: dict[str, str]) -> None:
+        while addresses:
+            await asyncio.sleep(self._listen_retry_s)
+            addresses = await self._open(runner=runner, addresses=addresses, port=port, errors=errors)
 
     async def stop(self) -> None:
+        if self._retry is not None:
+            self._retry.cancel()
+            self._retry = None
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
+        self._refused.close()
+
+    def _block_line(self, user: str) -> None:
+        """The start of a block. The line of a user that exists always comes; the others count as refused."""
+        text = "Login of %s is blocked: too many failed logins"
+        if self.known(user=user):
+            log.warning(text, user)
+        else:
+            self._refused.write(logging.WARNING, text, user)
+
+    def known(self, user: str) -> bool:
+        """The user ID exists. An unreadable store gives True: nothing is dropped for it."""
+        try:
+            return self._users.find(user=user) is not None
+        except UserStoreError:
+            return True
 
     async def handle(self, request: web.Request) -> web.Response:
         try:
-            raw = await request.read()
+            async with asyncio.timeout(self._body_timeout_s):
+                raw = await request.read()
             body = messages.LoginRequest.of(body=messages.parse(text=raw.decode()))
+        except TimeoutError:
+            answer = _answer(400, messages.login_error("bad_request", "The login is not complete."))
+            answer.force_close()
+            return answer
         except web.HTTPRequestEntityTooLarge:
             return _answer(400, messages.login_error("bad_request", "The login is too large."))
         except (messages.MessageError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -124,7 +254,7 @@ class LoginEndpoint:
         blocked_s = self._limit.blocked_s(user=user)
         if blocked_s > 0:
             seconds = math.ceil(blocked_s)
-            log.info("Login of %s refused: blocked for %d s more", user, seconds)
+            self._refused.write(logging.INFO, "Login of %s refused: blocked for %d s more", user, seconds)
             return _answer(429, messages.login_error("blocked", "Too many failed logins. Try again later.",
                                                       retry_after_s=seconds), {"Retry-After": str(seconds)})
         try:
@@ -132,9 +262,9 @@ class LoginEndpoint:
         except UserStoreError:
             return _answer(503, messages.login_error("unavailable", "The service is not available."))
         if found is None:
-            log.info("Login of %s failed", user)
+            self._refused.write(logging.INFO, "Login of %s failed", user)
             if self._limit.failed(user=user):
-                log.warning("Login of %s is blocked: too many failed logins", user)
+                self._block_line(user=user)
             return _answer(401, messages.login_error("invalid_login", "The user ID or the password is wrong."))
         try:
             await self._join(found)
@@ -148,4 +278,5 @@ class LoginEndpoint:
             expires_in_s=int(self._tokens.ttl_s)))
 
 
-__all__ = ["LOGIN_BODY_MAX", "LOGIN_PATH", "LOGIN_WINDOW_S", "LoginEndpoint", "LoginLimit"]
+__all__ = ["LOGIN_BODY_MAX", "LOGIN_PATH", "LOGIN_TRACKED_MAX", "LOGIN_WINDOW_S", "LoginEndpoint", "LoginLimit",
+           "RefusedLoginLog"]

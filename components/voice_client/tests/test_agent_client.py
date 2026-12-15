@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import ChatEvent, HttpBrokerClient, LogEvent, ReplyEvent, Session, SessionState
+from gustaw_agent_broker_client import (BrokerUnreachableError, ChatEvent, HttpBrokerClient, LogEvent, ReplyEvent, Session,
+                                        SessionState)
 from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
@@ -405,6 +406,46 @@ def test_stored_session_of_another_user_is_deleted_and_replaced(tmp_path: Path) 
         assert client.session_id is not None and client.session_id != session_id
         assert [body["user"] for body in setup.creates()] == [USER]
         assert setup.stored()["sessions"] == {"claude": client.session_id}
+
+    run(tmp_path, scenario)
+
+
+class FailingReads(HttpBrokerClient):
+    """A broker client whose first reads of a session and first settings get no answer, as with a broker that
+    starts later."""
+    failures = 0
+
+    async def get_session(self, agent: str, session_id: str) -> Session:
+        if self.failures > 0:
+            self.failures -= 1
+            raise BrokerUnreachableError("no answer")
+        return await super().get_session(agent=agent, session_id=session_id)
+
+    async def set_session_settings(self, agent: str, session_id: str, model: str | None = None,
+                                   effort: str | None = None, instructions: str | None = None) -> Session:
+        raise BrokerUnreachableError("no answer")
+
+
+def test_a_session_of_another_user_is_replaced_also_when_the_broker_is_down_at_the_start(tmp_path: Path) -> None:
+    """The open cannot read the user: no event and no command goes through before the user is known."""
+    async def scenario(setup: Setup) -> None:
+        session_id = setup.broker.add_session(agent="claude", client="voice_code", user="someone-else",
+                                              workspace="voice_code_workspace")
+        setup.store({"agent": "claude", "sessions": {"claude": session_id}})
+        broker = FailingReads(setup.broker.url, USERNAME, PASSWORD, "voice_code", cert_file=setup.broker.tls.cert,
+                              reconnect_interval=0.2)
+        broker.failures = 3                                          # the open, the connect, the first check
+        client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
+                             lambda: setup.agent_settings, user=USER, on_event=setup.events.append, owns_link=True)
+        setup.client = client
+        await client.start()
+        assert client.session_id == session_id and client.state is None      # the user is not known yet
+        await client.send_command("run the tests", "text", timeout_s=WAIT_S)
+        assert client.session_id not in (None, session_id) and session_id not in setup.broker.sessions
+        assert [body["user"] for body in setup.creates()] == [USER]
+        assert not any(getattr(event, "session", None) == session_id for event in setup.events)
+        assert [r.path for r in setup.broker.requests if r.path.endswith("/commands")] == [
+            f"/agents/claude/sessions/{client.session_id}/commands"]
 
     run(tmp_path, scenario)
 

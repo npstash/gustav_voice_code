@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Awaitable, Callable
 
+import livekit.rtc as rtc
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.pcm import MODEL_RATE, Pcm
-from livekit import rtc
 
 from . import messages
 from .sdk import RoomError, RoomEvents
@@ -41,11 +42,11 @@ class LivekitSession:
         room.on("reconnecting", self._logged(self._broken))
 
     @staticmethod
-    def _logged(handler):  # type: ignore[no-untyped-def]
+    def _logged[**P](handler: Callable[P, None]) -> Callable[P, None]:
         """A handler of a room event that writes its failure to the log: the SDK does not."""
-        def handle(*args):  # type: ignore[no-untyped-def]
+        def handle(*args: P.args, **kwargs: P.kwargs) -> None:
             try:
-                handler(*args)
+                handler(*args, **kwargs)
             except Exception:  # noqa: BLE001
                 log.exception("LiveKit: the handler of a room event failed")
         return handle
@@ -53,7 +54,7 @@ class LivekitSession:
     def register(self) -> None:
         """Register the RPC methods. Give the participants that are in the room already."""
         for method in messages.METHODS:
-            self._room.local_participant.register_rpc_method(method)(self._handler(method=method))
+            self._room.local_participant.register_rpc_method(method, self._handler(method=method))
         for participant in self._room.remote_participants.values():
             self._joined(participant)
             for publication in participant.track_publications.values():
@@ -62,7 +63,7 @@ class LivekitSession:
                     self._read(track=track, identity=participant.identity, sid=publication.sid)
                     self._events.muted(participant.identity, publication.muted)
 
-    def _handler(self, method: str):  # type: ignore[no-untyped-def]
+    def _handler(self, method: str) -> Callable[[rtc.RpcInvocationData], Awaitable[str]]:
         async def handle(data: rtc.RpcInvocationData) -> str:
             try:
                 return await self._events.rpc(method, data.caller_identity, data.payload)
@@ -168,10 +169,14 @@ class LivekitSession:
         step = pcm.rate * FRAME_MS // 1000 * 2
         for start in range(0, len(pcm.data), step):
             chunk = pcm.data[start:start + step]
-            if self._source is not source:
+            if not self._plays(source=source):
                 return
             await source.capture_frame(rtc.AudioFrame(data=chunk, sample_rate=pcm.rate, num_channels=1,
                                                       samples_per_channel=len(chunk) // 2))
+
+    def _plays(self, source: rtc.AudioSource) -> bool:
+        """The audio track still has this source."""
+        return self._source is source
 
     async def wait_playout(self) -> None:
         if self._source is not None:
@@ -200,7 +205,12 @@ class LivekitServer:
         # cancel. Thus the wait has a limit, and a join that is too late is left again.
         connect = asyncio.get_running_loop().create_task(
             room.connect(url, token, rtc.RoomOptions(auto_subscribe=True)))
-        done, _ = await asyncio.wait({connect}, timeout=JOIN_TIMEOUT_S)
+        try:
+            done, _ = await asyncio.wait({connect}, timeout=JOIN_TIMEOUT_S)
+        except asyncio.CancelledError:          # livekit_bot stops during the join
+            connect.add_done_callback(lambda late: self._leave_late(late=late, room=room))
+            connect.cancel()
+            raise
         if not done:
             connect.add_done_callback(lambda late: self._leave_late(late=late, room=room))
             connect.cancel()

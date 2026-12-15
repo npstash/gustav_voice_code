@@ -27,7 +27,7 @@ from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailable
                                         SessionState, StateEvent, StatusEvent, UnauthorizedError,
                                         WorkspaceNotFoundError)
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.jsontypes import JsonValue
+from gustaw_voice_code_voice_client.jsontypes import JsonValue, clean_text
 from gustaw_voice_code_voice_client.state import ConversationState, StateFile
 
 log = logs.get("server_client")
@@ -77,6 +77,19 @@ def _json_value(value: object) -> JsonValue:
 def event_body(event: Event) -> dict[str, JsonValue]:
     """The fields of an event as JSON values. Enums give their value, times give ISO 8601."""
     return {key: _json_value(value=value) for key, value in dataclasses.asdict(event).items()}
+
+
+def clean_event[T](event: T) -> T:
+    """The event with texts that UTF-8 can hold: an agent can cut a text inside a character."""
+    if isinstance(event, ReplyEvent):
+        return dataclasses.replace(event, message=clean_text(text=event.message))
+    if isinstance(event, (NoticeEvent, StatusEvent)):
+        return dataclasses.replace(event, text=clean_text(text=event.text))
+    if isinstance(event, LogEvent):
+        return dataclasses.replace(event, message=clean_text(text=event.message))
+    if isinstance(event, ChatEvent) and event.chat.title is not None:
+        return dataclasses.replace(event, chat=dataclasses.replace(event.chat, title=clean_text(text=event.chat.title)))
+    return event
 
 
 class AgentClientError(RuntimeError):
@@ -208,7 +221,7 @@ class BrokerLink:
                 if isinstance(event, InvalidEvent):
                     log.error("Broker event not correct: %s", event.error)
                     continue
-                await self.dispatch(event=event)
+                await self.dispatch(event=clean_event(event=event))
         except asyncio.CancelledError:
             raise
         except BrokerError as exc:
@@ -289,6 +302,8 @@ class AgentClient:
         self._session_lock = asyncio.Lock()
         # An old session client after a change of agent: set when its agent works no more.
         self._old_done: dict[int, asyncio.Event] = {}
+        # False: the user of the stored session is not known yet, e.g. the broker did not answer at the open.
+        self._verified = True
 
     @classmethod
     def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path, state_path: Path,
@@ -326,6 +341,7 @@ class AgentClient:
         """Take the current agent of the state file and open its session. Listen to the broker stream."""
         self.stored.load()
         self.agent = self.stored.agent or self.default_agent
+        self.link.unsubscribe(self._broker_event)      # a second start after a failure
         self.link.subscribe(self._broker_event)
         if self._owns_link:
             self.link.start()
@@ -389,12 +405,14 @@ class AgentClient:
             stored = None if force_new else self.stored.sessions.get(agent)
             session: SessionClient
             chat: Chat | None = None
+            verified = True
             if stored is not None:
                 listener, owner = self._listener()
                 session = self.broker.session(agent, stored, on_connection=listener)
                 owner.append(session)
                 log.info("Session %s of the agent %s", stored, agent)
                 info = await self._send_instructions(session=session)
+                verified = info is not None
                 if info is not None and info.user != self.user:
                     # Two users never share an agent session: the session of the other user is gone for this one.
                     log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s: "
@@ -408,6 +426,7 @@ class AgentClient:
             if stored is None:
                 session, chat = await self._new_session(agent=agent)
             self.session = session
+            self._verified = verified
             self._set_chat(chat=chat)
             await self._set_state(None)
             self._session_task = asyncio.get_running_loop().create_task(self._session_events(session))
@@ -426,6 +445,50 @@ class AgentClient:
             await self.broker.delete_session(agent=session.agent, session_id=session.session_id)
         except BrokerError as exc:
             log.warning("The session %s of the agent %s was not deleted: %s", session.session_id, session.agent, exc)
+
+    async def _replace_foreign(self, session: SessionClient, user: str) -> None:
+        """The current session belongs to another user: delete it and create a new one."""
+        if session is not self.session:
+            return
+        log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s: "
+                    "it is deleted and a new session starts", session.session_id, session.agent, user, self.user)
+        self.session = None
+        self.connected = False
+        self._set_chat(chat=None)
+        await self._set_state(None)
+        await self._delete_foreign(session=session)
+        try:
+            await self._open_session(force_new=True)
+        except BrokerError as exc:
+            log.warning("No new session of the agent %s: %s", self.agent, exc)
+
+    async def _verify(self, session: SessionClient) -> None:
+        """Read the user of a stored session that the open could not read. Replace a session of another user.
+
+        Raise BrokerError while the broker does not answer. No event of the session and no command goes
+        through before.
+        """
+        if self._verified or session is not self.session:
+            return
+        info = await self.broker.get_session(agent=session.agent, session_id=session.session_id)
+        if session is not self.session:
+            return
+        if info.user != self.user:
+            await self._replace_foreign(session=session, user=info.user)
+        else:
+            self._verified = True
+
+    async def _wait_verified(self, session: SessionClient) -> bool:
+        """Wait until the user of the session is known. False: the session is not the current one any more."""
+        while not self._verified and session is self.session:
+            try:
+                await self._verify(session=session)
+            except NotFoundError:
+                await self._session_gone(session=session)
+            except BrokerError as exc:
+                log.warning("The user of the session %s is not known: %s", session.session_id, exc)
+                await asyncio.sleep(RETRY_PAUSE_S)
+        return session is self.session
 
     async def _send_instructions(self, session: SessionClient) -> Session | None:
         """Give the instructions to a stored session. The agent applies them only when they differ.
@@ -455,6 +518,9 @@ class AgentClient:
         """Read the current chat after a connect of the session stream: a connect gives no ``chat`` event."""
         changes = self._chat_changes
         info = await self._read_session(session=session)
+        if info is not None and info.user != self.user:
+            await self._replace_foreign(session=session, user=info.user)
+            return
         # A newer chat from a select answer, an event or an open wins over this answer.
         if info is not None and session is self.session and changes == self._chat_changes \
                 and info.chat.id != self.chat_id:
@@ -499,6 +565,8 @@ class AgentClient:
     async def ensure_session(self) -> SessionClient:
         if self.session is None:
             await self._open_session()
+        if self.session is not None:
+            await self._verify(session=self.session)
         if self.session is None:
             raise AgentClientError("no session")
         return self.session
@@ -549,6 +617,9 @@ class AgentClient:
                 if isinstance(event, InvalidEvent):
                     log.error("Event not correct: %s", event.error)
                     continue
+                if session is self.session and not await self._wait_verified(session=session):
+                    return                      # the session of another user: no event of it goes through
+                event = clean_event(event=event)
                 if session is self.session and isinstance(event, StateEvent):
                     await self._set_state(event.state)
                 if session is self.session and isinstance(event, ChatEvent):

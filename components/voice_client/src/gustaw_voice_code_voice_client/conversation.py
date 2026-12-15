@@ -24,7 +24,7 @@ from gustaw_voice_code_voice_client.agent_client import AgentClient, DeliveryFai
 from gustaw_voice_code_voice_client.commands import Commands
 from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel, message, sentences
 from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputChannel, OutputKind, Outputs
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.recording import Recorder, RecordingChannel
@@ -93,16 +93,22 @@ class Conversation:
     """The conversation of one front end and one user. ``user`` is its user at the Agent Broker.
 
     ``history``: the history store is on. ``administrator``: the user gets the global commands.
+    ``agent_log_status``: an ERROR log line of the current agent is a status cue. A log line names no agent
+    session: it can come from the work of another user. Thus it is a status only while ``agent_shared(agent)``
+    is false: no other conversation has this agent as its current agent.
     """
 
     def __init__(self, shared: SharedPart, *, front_end: str, user: str, front: FrontEnd, history: bool,
-                 administrator: bool):
+                 administrator: bool, agent_log_status: bool = False,
+                 agent_shared: Callable[[str], bool] = lambda agent: False):
         self.shared = shared
         self.front_end = front_end
         self.user = user
         self.key = conversation_key(front_end=front_end, user=user)
         self.front = front
         self.administrator = administrator
+        self._agent_log_status = agent_log_status
+        self._agent_shared = agent_shared
         self.values = shared.values
         self.language = self.values.get_str("language.default")
         self.speech_side = SpeechSide.SERVICE
@@ -154,11 +160,18 @@ class Conversation:
     # --- lifecycle -----------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Read the entry of the state file, take the agent session and start the pipeline. One time."""
+        """Read the entry of the state file, take the agent session and start the pipeline. One time.
+
+        After an error, a second call starts again.
+        """
         if self._started:
             return
         self._started = True
-        await self.agents.start()
+        try:
+            await self.agents.start()
+        except BaseException:
+            self._started = False
+            raise
         self._tasks.append(asyncio.get_running_loop().create_task(self._pipeline()))
 
     async def close(self) -> None:
@@ -305,7 +318,8 @@ class Conversation:
                       command_id: str | None = None) -> Output:
         """An output that is a conversation entry: an input, a reply or a notice."""
         entry = asyncio.get_running_loop().create_future() if self.history is not None else None
-        return Output(kind, text, language or self.language, mode=mode, original=original, not_sent=not_sent,
+        return Output(kind, clean_text(text=text), language or self.language, mode=mode,
+                      original=clean_text(text=original) if original is not None else None, not_sent=not_sent,
                       notice_kind=notice_kind, command_id=command_id, agent=self.agents.agent, entry=entry)
 
     async def last_entries(self, count: int) -> list[HistoryEntry]:
@@ -377,6 +391,7 @@ class Conversation:
         the command starts to wait for the busy agent, ``on_queued(False)`` when it stops.
         ``on_failed(reason)`` gives the reason of a failed delivery.
         """
+        text = clean_text(text=text)
         log_server.info("Typed command of %s: %s", self.key, text)
         done: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._pipeline_busy = True
@@ -528,7 +543,8 @@ class Conversation:
             asyncio.get_running_loop().create_task(self._speak_reply(event))
         elif isinstance(event, LogEvent):
             # An ERROR line of the current agent is also a status for the cues. Other levels are never spoken.
-            if event.level.value == "ERROR" and current:
+            if event.level.value == "ERROR" and current and self._agent_log_status \
+                    and not self._agent_shared(event.agent):
                 self.feedback.on_status({"kind": "error", "text": event.message})
         elif isinstance(event, ChatEvent):
             if current:

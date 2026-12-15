@@ -4,6 +4,8 @@ import sqlite3
 import stat
 from pathlib import Path
 
+import pytest
+
 from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind
 
@@ -122,3 +124,41 @@ def test_a_failure_of_the_store_gives_no_entry_id_and_does_not_stop_the_output(t
         await store.close()
 
     asyncio.run(scenario())
+
+
+def test_each_failure_of_a_store_gives_the_output_an_answer(tmp_path: Path) -> None:
+    """A text that SQLite cannot store: without an answer, the channel that waits for the ID stops for ever."""
+    async def scenario() -> None:
+        store = HistoryStore(path=tmp_path / "history.sqlite", clock=Clock())
+        channel = HistoryChannel(store=store, conversation=APP, agent_session=lambda: None, agent_chat=lambda: None)
+        output = Output(OutputKind.REPLY, "half \ud83d", "en", agent="claude",
+                        entry=asyncio.get_running_loop().create_future())
+        await (await channel.prepare(output))()
+        assert output.entry is not None and output.entry.done() and output.entry.result() is None
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_damaged_file_gets_another_name_and_a_new_file_starts(tmp_path: Path,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
+        for first in ("write", "read"):
+            folder = tmp_path / first
+            folder.mkdir()
+            path = folder / "history.sqlite"
+            path.write_bytes(b"this is no database " * 500)
+            store = HistoryStore(path=path, clock=Clock())
+            if first == "read":
+                assert await store.last(conversation=APP, count=5) == []
+            entry = HistoryEntry(conversation=APP, kind="reply", text="after", agent="claude")
+            assert await store.add(entry=entry) == 1
+            assert [e.text for e in await store.last(conversation=APP, count=5)] == ["after"]
+            aside = folder / "history.sqlite.damaged-20261130-005320"
+            assert aside.read_bytes().startswith(b"this is no database")
+            assert await store.add(entry=entry) == 2               # the new file stays
+            await store.close()
+
+    with caplog.at_level("ERROR", logger="voice_code"):
+        asyncio.run(scenario())
+    assert sum("is damaged" in record.getMessage() for record in caplog.records) == 2

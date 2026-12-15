@@ -23,10 +23,11 @@ RESTART = 3
 
 
 class LivekitBot:
-    """The front end of the app. ``server`` is the room server; ``users`` is the user store."""
+    """The front end of the app. ``server`` is the room server; ``users`` is the user store. ``alone``: no other
+    front end runs in the process."""
 
     def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
-                 server: RoomServer | None = None, users: UserStore | None = None):
+                 server: RoomServer | None = None, users: UserStore | None = None, alone: bool = False):
         # The token library and the SDK load only here: the command-line mode does not need them.
         from .login import LoginEndpoint, LoginLimit
         from .rooms import RoomLink
@@ -34,6 +35,7 @@ class LivekitBot:
         from .users import make_store
 
         self.client = client
+        self._alone = alone
         conf, values = client.conf, client.values
         key, secret = bot_settings.api_key(conf), bot_settings.api_secret(conf)
         self.tokens = TokenMaker(api_key=store.get_secret(vault=creds.vault, system=key.system, key=key.key),
@@ -51,11 +53,13 @@ class LivekitBot:
         self.endpoint = LoginEndpoint(
             users=self.users, tokens=self.tokens, public_url=values.get_str(bot_settings.PUBLIC_URL_KEY),
             limit=LoginLimit(attempts_max=values.get_int("login.attempts_max"),
-                             block_s=values.get_float("login.block_min") * 60),
+                             block_s=values.get_float("login.block_min") * 60,
+                             known=lambda user: self.endpoint.known(user=user)),
             join=self.rooms.join)
         self._listen = [str(address) for address in values.get_list("login.listen")]
         self._port = values.get_int("login.port")
         self._ended: asyncio.Future[int] | None = None
+        self._removals: set[asyncio.Task[None]] = set()
 
     def connection_of(self, user: str) -> Connection:
         """The one connection object of a user. It stays for the life of the process."""
@@ -64,8 +68,15 @@ class LivekitBot:
             self._connections[user] = Connection(
                 user=user, client=self.client, history_load=values.get_int("history.load"),
                 report_timeout_s=values.get_float("livekit.playback_report_timeout_s"),
-                touch=lambda: self.rooms.touch(user=user), on_restart=self._restart)
+                touch=lambda: self.rooms.touch(user=user), on_restart=self._restart,
+                find_user=lambda: self.users.find(user=user), on_removed=lambda: self._remove(user=user))
         return self._connections[user]
+
+    def _remove(self, user: str) -> None:
+        """The user does not exist any more: leave its room. The task is not one of the connection, which ends."""
+        task = asyncio.get_running_loop().create_task(self.rooms.remove(user=user))
+        self._removals.add(task)
+        task.add_done_callback(self._removals.discard)
 
     def _end(self, code: int) -> None:
         if self._ended is not None and not self._ended.done():
@@ -80,7 +91,7 @@ class LivekitBot:
         """Run the login endpoint and the room link until the front end stops. Return the exit code."""
         self._ended = asyncio.get_running_loop().create_future()
         try:
-            await self.endpoint.start(addresses=self._listen, port=self._port)
+            await self.endpoint.start(addresses=self._listen, port=self._port, needed=self._alone)
             self.rooms.start()
             return await self._ended
         finally:
@@ -107,8 +118,9 @@ class LivekitStart:
     def check(self, conf: cfg.ConfigFile) -> None:
         bot_settings.check(conf=conf)
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
-        return LivekitBot(client, creds, store)
+    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
+             alone: bool) -> RunningFrontEnd:
+        return LivekitBot(client, creds, store, alone=alone)
 
 
 __all__ = ["LivekitBot", "LivekitStart", "NAME"]

@@ -337,7 +337,7 @@ def test_the_app_runs_the_commands_of_its_conversation(tmp_path: Path, store: Cr
         await until(lambda: any(i.get("request") == "c2" for i in session.items()))
         selected = next(i for i in session.items() if i.get("request") == "c2")
         assert selected["lines"] == ["The current agent is opencode."] and selected["choices"] == []
-        await until(lambda: session.items()[-1].get("agent") == "opencode")       # a new state item
+        await until(lambda: any(i["type"] == "state" and i["agent"] == "opencode" for i in session.items()))
         assert "command_output" not in guest_session.types()                      # only its own conversation
         assert conversation_of(rig, GUEST).agent == "claude"
 
@@ -589,3 +589,195 @@ def test_livekit_bot_leaves_a_room_after_room_keep_without_a_connection(tmp_path
         assert not kept.left and rig.bot.rooms.joined(user=OWNER)
 
     run(tmp_path, store, scenario, changes={"livekit.room_keep_s": 1})
+
+
+def test_a_send_in_progress_does_not_take_a_number_of_the_next_load(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        await asyncio.sleep(0.1)
+        session.hold_sends = asyncio.Event()
+        conversation.front.on_agent()                             # a state item: its send waits
+        await asyncio.sleep(0.05)
+        start = len(session.sent)
+        welcome = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        session.hold_sends.set()
+        await until(lambda: any(i["type"] == "history_end" for _, _, i in session.sent[start:]))
+        items = [i for _, _, i in session.sent[start:] if i["load"] == welcome["load"]]
+        assert [i["seq"] for i in items] == list(range(1, len(items) + 1)) and items[0]["type"] == "catalog"
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_removed_administrator_flag_applies_at_once(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, sid, welcome = await rig.connect(user=OWNER)
+        call = rig.server.call
+        assert welcome["administrator"] is True
+        await call(OWNER, messages.RUN, {"request": "c1", "command": "configuration"})
+        rig.users.users[OWNER] = ("password-1", False)            # the owner of the service removes the flag
+        assert await code_of(call(OWNER, messages.RUN, {"request": "c2", "command": "configuration", "choice": 1,
+                                                        "value": "x"})) == messages.NOT_ALLOWED
+        # A Hello that comes before the join event of a new presence.
+        rig.users.users[OWNER] = ("password-1", True)
+        rig.server.app_leave(user=OWNER, sid=sid)
+        rig.users.users[OWNER] = ("password-1", False)
+        welcome = await call(OWNER, messages.HELLO, {"protocol": 1})
+        assert welcome["administrator"] is False
+        assert await code_of(call(OWNER, messages.RUN, {"request": "c3", "command": "configuration"})) == \
+            messages.NOT_ALLOWED
+        rig.server.app_join(user=OWNER)
+        rig.users.users[OWNER] = ("password-1", True)
+        # The flag goes between the answer to the call and the run.
+        await call(OWNER, messages.RUN, {"request": "c4", "command": "restart_bot"})
+        rig.users.users[OWNER] = ("password-1", False)
+        await asyncio.sleep(0.2)
+        assert not rig.rig.client.restart_requested
+        assert not any(i.get("request") == "c4" for i in session.items())
+        rig.users.broken = True                                   # the store is not readable: no global command
+        assert await code_of(call(OWNER, messages.RUN, {"request": "c5", "command": "restart_bot"})) == \
+            messages.NOT_ALLOWED
+        assert await call(OWNER, messages.TYPED, {"request": "r1", "text": "still here"}) == {"request": "r1"}
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_connection_of_a_deleted_user_ends(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        rig.users.users.pop(OWNER)
+        assert await code_of(rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "x"})) == \
+            messages.NOT_ALLOWED
+        await until(lambda: session.left)                         # livekit_bot leaves the room: the app sees it
+        assert not conversation.connected and rig.bot.rooms.users() == [] and rig.rig.broker.commands == []
+
+        guest = rig.bot.connection_of(user=GUEST)
+        guest._user_check_s = 0.1
+        guest_session, _, _ = await rig.connect(user=GUEST, administrator=False)
+        await asyncio.sleep(0.3)
+        assert not guest_session.left
+        rig.users.users.pop(GUEST)                                # the app calls nothing
+        await until(lambda: guest_session.left)
+        assert not conversation_of(rig, GUEST).connected and rig.bot.rooms.users() == []
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_output_before_the_end_of_the_first_load_waits_for_it(tmp_path: Path, store: CredentialStore) -> None:
+    """With the speech side app, an item that is sent too early is lost, and its report never comes."""
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": "app"})     # no join event yet
+        conversation = conversation_of(rig, OWNER)
+        say = asyncio.get_running_loop().create_task(conversation.feedback.say("An early output.", "en"))
+        await asyncio.sleep(0.2)
+        assert session.sent == []
+        rig.server.app_join(user=OWNER)
+        await until(lambda: len(session.items(messages.SPEECH_TOPIC)) == 2)
+        speech = session.items(messages.SPEECH_TOPIC)
+        assert [(i["type"], i.get("text")) for i in speech] == [("sounds", None), ("speech", "An early output.")]
+        await rig.server.call(OWNER, messages.PLAYBACK, {"output": speech[1]["output"], "index": 0, "event": "ended"})
+        await asyncio.wait_for(say, 5)
+
+        # The first load does not end: the output ends after LOAD_WAIT, not after the report timeout.
+        connection = rig.bot.connection_of(user=OWNER)
+        connection._load_wait_s = 0.3
+        connection._sid_at -= 60
+        connection._hello_at -= 60
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1, "speech_side": "app"})
+        await asyncio.wait_for(conversation.feedback.say("Not sent.", "en"), 2)
+        assert not any(i.get("text") == "Not sent." for i in session.items(messages.SPEECH_TOPIC))
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_join_that_gets_its_answer_after_the_room_left_the_list_is_left(tmp_path: Path,
+                                                                        store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        await rig.login(user=OWNER)
+        rig.server.stop()
+        rig.server.down = False
+        rig.server.hold_joins = asyncio.Event()
+        joins = len(rig.server.joins)
+        await until(lambda: len(rig.server.joins) > joins)        # the try of the own loop waits for the answer
+        await until(lambda: rig.bot.rooms.users() == [], timeout=5)                # ROOM_KEEP ends
+        rig.server.hold_joins.set()
+        await asyncio.sleep(0.2)
+        assert rig.server.sessions == {} and not rig.bot.rooms.joined(user=OWNER)  # livekit_bot left again
+        assert rig.bot.connection_of(user=OWNER).session is None
+
+    run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1, "livekit.room_keep_s": 1})
+
+
+def test_a_login_after_room_keep_waits_for_the_late_join_of_the_same_room(tmp_path: Path,
+                                                                        store: CredentialStore) -> None:
+    """Two joins with one identity end each other: the late join must not end the room of the new login."""
+    async def scenario(rig: BotRig) -> None:
+        await rig.login(user=OWNER)
+        rig.server.stop()
+        rig.server.down = False
+        hold = rig.server.hold_joins = asyncio.Event()
+        joins = len(rig.server.joins)
+        await until(lambda: len(rig.server.joins) > joins)        # the own loop waits for the answer
+        await until(lambda: rig.bot.rooms.users() == [], timeout=5)                # ROOM_KEEP ends
+        again = asyncio.get_running_loop().create_task(rig.login(user=OWNER))
+        await asyncio.sleep(0.2)
+        assert len(rig.server.joins) == joins + 1                 # no second join at the same time
+        hold.set()
+        session = await again
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: "<listen>" in session.played)
+        assert not session.left and rig.bot.connection_of(user=OWNER).session is session
+
+    run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1, "livekit.room_keep_s": 1})
+
+
+def test_a_hello_that_the_app_repeats_before_the_join_event_gives_the_start_items_one_time(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=OWNER)
+        loads = [(await rig.server.call(OWNER, messages.HELLO, {"protocol": 1}))["load"] for _ in range(3)]
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"})
+        assert session.sent == []
+        rig.server.app_join(user=OWNER)
+        await until(lambda: any(i.get("text") == "reply to run the tests" for i in session.items()))
+        assert {i["load"] for i in session.items()} == {loads[-1]}
+        assert session.types().count("catalog") == session.types().count("history_end") == 1
+        assert [i["seq"] for i in session.items()] == list(range(1, len(session.items()) + 1))
+        assert conversation_of(rig, OWNER).connected and len(rig.rig.broker.commands) == 1
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_failed_start_of_a_conversation_is_in_the_log_and_the_next_hello_starts_it_again(
+        tmp_path: Path, store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines: list[str] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+
+    async def scenario(rig: BotRig) -> None:
+        handler = Collector()
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        start = Conversation.start
+
+        async def fail(self: Conversation) -> None:
+            raise RuntimeError("the state file is not readable")
+
+        try:
+            monkeypatch.setattr(Conversation, "start", fail)
+            session, _, _ = await rig.connect(user=OWNER)
+            await until(lambda: "history_end" in session.types())
+            assert any("did not start" in line for line in lines)
+            monkeypatch.setattr(Conversation, "start", start)
+            await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+            await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"})
+            await until(lambda: any(i.get("text") == "reply to run the tests" for i in session.items()))
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+
+    run(tmp_path, store, scenario)

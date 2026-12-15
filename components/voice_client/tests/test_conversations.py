@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 from gustaw_agent_broker_client import LogEvent, LogLevel
 from maya_auth import CredentialStore
-from voice_rig import Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
+from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustaw_voice_code_voice_client import settings
 from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
 from gustaw_voice_code_voice_client.config import ConfigError
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, OutputKind
 
 OWNER, GUEST = "user-1", "user-2"
@@ -190,8 +190,7 @@ def test_a_lifecycle_notice_of_the_broker_stream_goes_to_each_conversation_with_
         assert other_front.text.posted == []                      # its current agent is another agent
         assert [event.message for event in logged] == ["it failed"]      # one time, not one for each conversation
         assert logged[0].level is LogLevel.ERROR
-        assert discord.feedback.latest_status == {"kind": "error", "text": "it failed"}
-        assert other.feedback.latest_status is None
+        assert all(c.feedback.latest_status is None for c in (discord, app, other))    # two of them use this agent
 
     run(tmp_path, store, scenario)
 
@@ -205,5 +204,72 @@ def test_status_lines_of_a_conversation(tmp_path: Path, store: CredentialStore) 
             "log levels"]
         assert lines[2:5] == ["voice connection: connected", "state: Listening", "language: en"]
         assert all(component in lines[-1] for component in settings.COMPONENTS)
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_error_log_line_is_a_status_only_for_a_conversation_that_wants_it_and_has_the_agent_alone(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """A log line names no agent session: it can come from the work of another user."""
+    async def scenario(rig: Rig) -> None:
+        line = LogEvent("claude", "api", LogLevel.ERROR, "2026-12-15T08:00:00Z", "secret of a command failed")
+        app, app_front = await rig.open("livekit", GUEST)
+        await rig.client.link.dispatch(line)
+        assert app.feedback.latest_status is None and app.latest_status is None       # alone, but not wanted
+        front = FakeFront()
+        discord = rig.client.open_conversation(front_end="discord", user=OWNER, front=front, administrator=True,
+                                               agent_log_status=True)
+        await discord.start()
+        await rig.client.link.dispatch(line)
+        assert discord.feedback.latest_status is None and app.feedback.latest_status is None   # two use the agent
+        await app.agents.select_agent("opencode")
+        await rig.client.link.dispatch(line)
+        assert discord.feedback.latest_status == {"kind": "error", "text": "secret of a command failed"}
+        assert app.feedback.latest_status is None and not any("secret" in text for text in app_front.spoken)
+
+    run(tmp_path, store, scenario)
+
+
+def test_half_of_a_surrogate_pair_does_not_stop_a_conversation(tmp_path: Path, store: CredentialStore) -> None:
+    """A cut emoji in a typed command and in a reply: each text arrives, and the conversation listens again."""
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        assert await conversation.typed(OWNER, "an emoji \ud83d", TEXT_MODE)
+        await wait_listening(conversation)
+        assert front.replies == ["reply to an emoji \ufffd"]
+        session = conversation.agents.session_id
+        assert session is not None
+        notice = json.dumps({"agent": "claude", "session": session, "kind": "background_result", "command_id": None,
+                             "text": "cut \ude00 text", "language": "en"})         # JSON can escape a half
+        rig.broker.push_raw(session, f"event: notice\ndata: {notice}\n\n".encode())
+        await until(lambda: len(front.text.posted) == 2)
+        await wait_listening(conversation)
+        status = json.dumps({"agent": "claude", "session": session, "kind": "activity", "text": "half \ud83d",
+                             "language": "en"})
+        rig.broker.push_raw(session, f"event: status\ndata: {status}\n\n".encode())
+        await until(lambda: (conversation.feedback.latest_status or {}).get("text") == "half \ufffd")
+        entries = await conversation.last_entries(count=10)
+        assert [e.text for e in entries] == ["an emoji \ufffd", "reply to an emoji \ufffd", "cut \ufffd text"]
+        assert clean_text(text="\ud83d\ude00 ok") == "\U0001f600 ok"           # the two halves are one character
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_conversation_whose_start_failed_can_start_again(tmp_path: Path, store: CredentialStore,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation = rig.client.open_conversation(front_end="livekit", user=OWNER, front=FakeFront())
+        start = conversation.agents.start
+
+        async def fail() -> None:
+            raise RuntimeError("the state file is not readable")
+
+        monkeypatch.setattr(conversation.agents, "start", fail)
+        with pytest.raises(RuntimeError):
+            await conversation.start()
+        monkeypatch.setattr(conversation.agents, "start", start)
+        await conversation.start()
+        await conversation.agents.wait_state(lambda s: s is not None, 5)
+        assert await conversation.typed(OWNER, "run the tests", TEXT_MODE)
 
     run(tmp_path, store, scenario)

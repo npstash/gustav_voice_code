@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
 
@@ -27,8 +27,8 @@ KEEP_CHECK_S = 1.0           # the interval of the check for rooms that are not 
 @dataclass
 class _Room:
     connection: Connection
-    needed_at: float = 0.0                                         # the last login, join or leave of the user
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    lock: asyncio.Lock          # one lock for each user: two joins with one identity end each other
+    needed_at: float = 0.0      # the last login, join or leave of the user
 
 
 class RoomLink:
@@ -45,6 +45,7 @@ class RoomLink:
         self._room_keep_s = room_keep_s
         self._clock = clock
         self._rooms: dict[str, _Room] = {}
+        self._locks: dict[str, asyncio.Lock] = {}              # a lock stays when its room leaves the list
         self._tasks: list[asyncio.Task[None]] = []
 
     def users(self) -> list[str]:
@@ -65,16 +66,22 @@ class RoomLink:
         """Be in the room of a user, for a login. Raise RoomError when the join fails."""
         room = self._rooms.get(user.id)
         if room is None:
-            room = self._rooms[user.id] = _Room(connection=self._connection_of(user.id))
-        room.connection.administrator = user.administrator
+            room = self._rooms[user.id] = _Room(connection=self._connection_of(user.id),
+                                                   lock=self._locks.setdefault(user.id, asyncio.Lock()))
         room.needed_at = self._clock()
         await self._join(user=user.id, room=room)
 
     async def _join(self, user: str, room: _Room) -> None:
+        """Join the room. Raise RoomError when the join fails, or when the room left the list in the meantime."""
         async with room.lock:
             if room.connection.session is not None:
                 return
             session = await self._server.join(self._url, self._tokens.bot_token(user=user), room.connection)
+            if self._rooms.get(user) is not room:
+                # ROOM_KEEP ended, or the room link closed, while the server answered.
+                room.connection.disconnected()
+                await session.leave()
+                raise RoomError("the room is not needed any more")
             room.connection.attach(session=session)
             log.info("LiveKit: joined the room %s", room_of(user=user))
 
@@ -87,7 +94,7 @@ class RoomLink:
         while True:
             await asyncio.sleep(self._rejoin_s)
             for user, room in list(self._rooms.items()):
-                if room.connection.session is not None:
+                if room.connection.session is not None or self._rooms.get(user) is not room:
                     continue
                 try:
                     await self._join(user=user, room=room)
@@ -107,6 +114,15 @@ class RoomLink:
                     continue
                 del self._rooms[user]
                 await self._leave(user=user, room=room)
+
+    async def remove(self, user: str) -> None:
+        """Leave the room of a user at once: the user does not exist any more. Its app sees the leave."""
+        room = self._rooms.pop(user, None)
+        if room is not None:
+            session = room.connection.session
+            room.connection.disconnected()
+            room.connection.session = session
+            await self._leave(user=user, room=room)
 
     async def _leave(self, user: str, room: _Room) -> None:
         session, room.connection.session = room.connection.session, None

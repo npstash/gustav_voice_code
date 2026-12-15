@@ -2,10 +2,12 @@
 
 A conversation entry is a spoken command, a typed command, a reply or a notice. One writer thread writes.
 Each read uses its own connection. The file uses the write-ahead log, and only the process user can read it.
+A damaged file gets another name, and a new file starts.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import sqlite3
 import time
@@ -23,6 +25,7 @@ log = logs.get("watchdog")
 CLEANUP_INTERVAL_S = 24 * 3600        # HISTORY_CLEANUP_INTERVAL
 FILE_MODE = 0o600
 SCHEMA_VERSION = "1"
+NO_FILE = -1                          # the inode of a file that does not exist
 SPOKEN, NOT_SENT, TYPED, REPLY, NOTICE = "spoken", "not_sent", "typed", "reply", "notice"
 
 _SCHEMA = """
@@ -77,6 +80,11 @@ def iso_time(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).isoformat(timespec="milliseconds")
 
 
+def is_damage(exc: sqlite3.Error) -> bool:
+    """True if SQLite tells that the file is damaged or no database, and not e.g. that the disk is full."""
+    return type(exc) is sqlite3.DatabaseError
+
+
 class HistoryStore:
     """The SQLite file of the history. ``add`` and ``delete_older`` run on the one writer thread."""
 
@@ -98,14 +106,52 @@ class HistoryStore:
         """The connection of the writer thread. The first use makes the file and the tables."""
         if self._write_connection is None:
             connection = self._connect()
-            connection.executescript(_SCHEMA)
-            connection.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
-                               (SCHEMA_VERSION,))
-            connection.commit()
+            try:
+                connection.executescript(_SCHEMA)
+                connection.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
+                                   (SCHEMA_VERSION,))
+                connection.commit()
+            except sqlite3.Error:
+                connection.close()
+                raise
             self._write_connection = connection
         return self._write_connection
 
+    def _inode(self) -> int:
+        try:
+            return self.path.stat().st_ino
+        except OSError:
+            return NO_FILE
+
     # --- on the writer thread -----------------------------------------------------------------
+
+    def _set_aside(self, inode: int, why: str) -> None:
+        """Give the damaged file another name. ``inode``: the file that the failed call used; a file that
+        another call made since then stays."""
+        if inode == NO_FILE or inode != self._inode():
+            return
+        self._close()
+        stamp = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y%m%d-%H%M%S")
+        aside = self.path.with_name(f"{self.path.name}.damaged-{stamp}")
+        log.error("The history file %s is damaged: %s; it is now %s and a new file starts", self.path, why, aside)
+        os.replace(self.path, aside)
+        for suffix in ("-wal", "-shm"):                     # they belong to the damaged file
+            part = self.path.with_name(self.path.name + suffix)
+            if part.exists():
+                os.replace(part, aside.with_name(aside.name + suffix))
+
+    def _write[T](self, work: Callable[[], T]) -> T:
+        """Run a write. After a damage of the file, run it one time more with a new file."""
+        inode = self._inode()
+        try:
+            return work()
+        except sqlite3.Error as exc:
+            if not is_damage(exc=exc):
+                if self._write_connection is not None:
+                    self._write_connection.rollback()
+                raise
+            self._set_aside(inode=inode, why=str(exc))
+        return work()
 
     def _add(self, entry: HistoryEntry) -> int:
         connection = self._writing()
@@ -125,9 +171,10 @@ class HistoryStore:
         return cursor.rowcount
 
     def _close(self) -> None:
-        if self._write_connection is not None:
-            self._write_connection.close()
-            self._write_connection = None
+        connection, self._write_connection = self._write_connection, None
+        if connection is not None:
+            with contextlib.suppress(sqlite3.Error):
+                connection.close()
 
     # --- a read, in its own connection ----------------------------------------------------------
 
@@ -139,8 +186,10 @@ class HistoryStore:
             rows = connection.execute(
                 f"SELECT {_COLUMNS} FROM entry WHERE conversation = ? ORDER BY id DESC LIMIT ?",
                 (conversation, count)).fetchall()
-        except sqlite3.OperationalError:
-            return []                       # no entry was written yet: the file has no table
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc):
+                return []                   # no entry was written yet
+            raise
         finally:
             connection.close()
         return [HistoryEntry(id=row[0], conversation=row[1], time=row[2], kind=row[3], text=row[4], original=row[5],
@@ -151,16 +200,26 @@ class HistoryStore:
 
     async def add(self, entry: HistoryEntry) -> int:
         """Store an entry. Return its ID. The IDs increase in the order of the calls."""
-        return await asyncio.get_running_loop().run_in_executor(self._writer, self._add, entry)
+        return await asyncio.get_running_loop().run_in_executor(self._writer, self._write,
+                                                                lambda: self._add(entry=entry))
 
     async def last(self, conversation: str, count: int) -> list[HistoryEntry]:
-        """The last ``count`` entries of a conversation, the oldest first."""
-        return await asyncio.to_thread(self._last, conversation, count)
+        """The last ``count`` entries of a conversation, the oldest first. No entries when the file fails."""
+        inode = self._inode()
+        try:
+            return await asyncio.to_thread(self._last, conversation, count)
+        except (sqlite3.Error, OSError) as exc:
+            log.error("The history of %s is not readable: %s", conversation, exc)
+            if isinstance(exc, sqlite3.Error) and is_damage(exc=exc):
+                with contextlib.suppress(OSError):
+                    await asyncio.get_running_loop().run_in_executor(self._writer, self._set_aside, inode, str(exc))
+            return []
 
     async def delete_older(self, retention_days: float) -> int:
         """Delete the entries older than ``retention_days``. Return their number."""
         limit = iso_time(seconds=self._clock() - retention_days * 86400)
-        return await asyncio.get_running_loop().run_in_executor(self._writer, self._delete_older, limit)
+        return await asyncio.get_running_loop().run_in_executor(self._writer, self._write,
+                                                                lambda: self._delete_older(limit=limit))
 
     async def close(self) -> None:
         await asyncio.get_running_loop().run_in_executor(self._writer, self._close)
@@ -191,10 +250,12 @@ class HistoryChannel:
         entry_id: int | None = None
         try:
             entry_id = await self._store.add(entry=entry)
-        except (sqlite3.Error, OSError) as exc:
+        except (sqlite3.Error, OSError, ValueError) as exc:
             log.warning("The history of %s did not store a %s: %s", self._conversation, entry.kind, exc)
-        if output.entry is not None and not output.entry.done():
-            output.entry.set_result(entry_id)
+        finally:
+            # Another channel waits for the ID: it gets an answer after each failure.
+            if output.entry is not None and not output.entry.done():
+                output.entry.set_result(entry_id)
 
         async def nothing() -> None:
             pass

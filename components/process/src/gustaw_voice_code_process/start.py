@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from gustaw_voice_code_discord_bot import settings as discord_settings
 from gustaw_voice_code_voice_client import cli, gitinfo, logs
 from gustaw_voice_code_voice_client.client import VoiceClient, download_main as voice_download_main, prepare
+from gustaw_voice_code_voice_client.config import ConfigFile
+from gustaw_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustaw_voice_code_voice_client.frontend import RunningFrontEnd
 
 from . import settings
@@ -74,6 +76,13 @@ async def run(client: VoiceClient, fronts: Sequence[tuple[str, RunningFrontEnd]]
         await client.close()
 
 
+def open_fronts(conf: ConfigFile, client: VoiceClient, creds: Credentials,
+                store: CredentialStore) -> list[tuple[str, RunningFrontEnd]]:
+    """Make each front end that the configuration turns on."""
+    enabled = settings.enabled(conf=conf)
+    return [(front.name, front.open(client, creds, store, alone=len(enabled) == 1)) for front in enabled]
+
+
 def main() -> int:
     prepared = prepare(settings.load_for_start, settings.secret_refs)
     if prepared is None:
@@ -82,8 +91,7 @@ def main() -> int:
 
     async def start() -> int:
         client = VoiceClient(conf, creds, store, settings.applies_at_restart, check=settings.check)
-        fronts = [(front.name, front.open(client, creds, store)) for front in settings.enabled(conf=conf)]
-        return await run(client=client, fronts=fronts)
+        return await run(client=client, fronts=open_fronts(conf=conf, client=client, creds=creds, store=store))
 
     try:
         return asyncio.run(start())

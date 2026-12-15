@@ -152,6 +152,30 @@ def test_the_process_loads_the_models_one_time_and_runs_each_front_end(tmp_path:
     assert code == 3 and events[:2] == ["discord runs", "livekit runs"] and events[-1] == "discord ended"
 
 
+def test_a_front_end_knows_if_it_is_alone(tmp_path: Path, store: CredentialStore,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario(text: str) -> dict[str, bool]:
+        alone: dict[str, bool] = {}
+
+        def opener(name: str) -> object:
+            def open_front(*args: object, **options: bool) -> FakeFrontEnd:
+                alone[name] = options["alone"]
+                return FakeFrontEnd(name, [])
+            return open_front
+
+        for front in settings.FRONT_ENDS:
+            monkeypatch.setattr(type(front), "open", opener(front.name))
+        conf = settings.load(local_path=local_file(tmp_path, text))
+        client = VoiceClient(conf, CREDENTIALS, store, engines=fake_engines())
+        start.open_fronts(conf=conf, client=client, creds=CREDENTIALS, store=store)
+        return alone
+
+    point_settings_at(tmp_path=tmp_path)
+    cert = f"server:\n  ca_file: {make_tls_files(tmp_path / 'tls').cert.as_posix()}\n"
+    assert asyncio.run(scenario(cert + "frontends:\n  livekit: true\n")) == {"discord": False, "livekit": False}
+    assert asyncio.run(scenario(cert + "frontends:\n  discord: false\n  livekit: true\n")) == {"livekit": True}
+
+
 def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> tuple[int, list[str]]:
         logs.setup({}, None, voice_settings.COMPONENTS)
@@ -185,3 +209,10 @@ def test_the_cli_path_of_the_process_loads_no_front_end_library_and_no_audio_lib
             "print(bad)\n")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
+
+
+def test_each_launcher_is_executable() -> None:
+    components = Path(__file__).resolve().parents[2]
+    launchers = sorted(components.glob("*/run.sh"))
+    assert [path.parent.name for path in launchers] == ["discord_bot", "livekit_bot", "process", "voice_client"]
+    assert all(os.access(path, os.X_OK) for path in launchers)

@@ -1,15 +1,21 @@
 """Functional tests of the login endpoint of livekit_bot, with a fake room server and a fake user store."""
 import asyncio
 import logging
+import socket
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import aiohttp
 import jwt
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from fake_livekit import API_SECRET, BotRig, make_bot_rig
 from maya_auth import CredentialStore
+from secrets_rig import CREDENTIALS
 
+from gustaw_voice_code_livekit_bot.frontend import LivekitBot
+from gustaw_voice_code_livekit_bot.login import RefusedLoginLog
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 
@@ -62,7 +68,6 @@ def test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only(tmp_p
         claims = jwt.decode(tokens[0], API_SECRET, algorithms=["HS256"])
         assert claims["sub"] == OWNER and claims["video"]["room"] == f"voice_code.{OWNER}"
         assert rig.server.joins == [f"voice_code.{OWNER}"]          # livekit_bot joined the room of the user
-        assert rig.bot.connection_of(user=OWNER).administrator
         await login(client, OWNER, "password-1")
         assert rig.server.joins == [f"voice_code.{OWNER}"]          # it is in the room already: no second join
 
@@ -112,12 +117,9 @@ def test_failed_logins_block_a_user_id_also_for_the_right_password(tmp_path: Pat
 
     lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, "login.block_min": 1.0})
     assert lines.count(f"WARNING Login of {OWNER} is blocked: too many failed logins") == 1
-    assert "WARNING Login of nobody is blocked: too many failed logins" in lines
 
 
 def test_the_endpoint_listens_on_each_address_that_is_available(tmp_path: Path, store: CredentialStore) -> None:
-    import aiohttp
-
     async def scenario(rig: BotRig, client: Client) -> None:
         # 192.0.2.1 is no address of this machine, as a Docker bridge that does not exist.
         await rig.bot.endpoint.start(addresses=["127.0.0.1", "192.0.2.1"], port=38998)
@@ -128,4 +130,93 @@ def test_the_endpoint_listens_on_each_address_that_is_available(tmp_path: Path, 
 
     lines = run(tmp_path, store, scenario)
     assert "INFO Login endpoint listens on 127.0.0.1:38998" in lines
-    assert any(line.startswith("WARNING Login endpoint: no listen on 192.0.2.1:38998") for line in lines)
+    assert any(line.startswith("ERROR Login endpoint: no listen on 192.0.2.1:38998") for line in lines)
+
+
+def test_livekit_bot_alone_without_a_login_address_ends_with_an_error(tmp_path: Path, store: CredentialStore) -> None:
+    """No other front end runs: Docker starts the process again."""
+    async def scenario(rig: BotRig, client: Client) -> None:
+        with pytest.raises(OSError, match="listens on no address"):
+            await rig.bot.endpoint.start(addresses=["192.0.2.1"], port=38994, needed=True)
+        await rig.bot.endpoint.stop()
+        await rig.bot.endpoint.start(addresses=["127.0.0.1", "192.0.2.1"], port=38994, needed=True)   # one is enough
+        alone = LivekitBot(rig.rig.client, CREDENTIALS, store, server=rig.server, users=rig.users, alone=True)
+        with pytest.raises(OSError, match="listens on no address"):
+            await alone.run()
+
+    run(tmp_path, store, scenario, changes={"login.listen": ["192.0.2.1"]})
+
+
+def test_a_flood_of_refused_logins_gives_a_few_log_lines_and_a_number(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._refused = RefusedLoginLog(lines=5, interval_s=0.4)
+        for number in range(120):
+            await login(client, f"random-{number % 40}", "wrong")           # failed logins, blocks and refused ones
+        for _ in range(5):
+            assert (await login(client, OWNER, "wrong"))[0] == 401
+        assert (await login(client, OWNER, "password-1"))[0] == 429
+        await asyncio.sleep(1.0)
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 5})
+    written = [line for line in lines if "Login of" in line]
+    assert len(written) <= 6
+    # The block of a user that exists is always in the log.
+    assert written.count(f"WARNING Login of {OWNER} is blocked: too many failed logins") == 1
+    numbers = [int(line.split("Login endpoint: ")[1].split(" ")[0]) for line in lines if "more refused logins" in line]
+    assert numbers and sum(numbers) >= 120                                   # each other one is counted
+
+
+def test_a_body_that_does_not_end_is_refused_after_a_time(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._body_timeout_s = 0.3
+        await rig.bot.endpoint.start(addresses=["127.0.0.1"], port=38995)
+        reader, writer = await asyncio.open_connection("127.0.0.1", 38995)
+        writer.write(b"POST /v1/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                     b"Content-Length: 100\r\n\r\n{\"user\": ")
+        answer = await asyncio.wait_for(reader.read(), 5)                    # to the end: the server closes
+        writer.close()
+        assert answer.startswith(b"HTTP/1.1 400") and b"bad_request" in answer
+        assert (await login(client, OWNER, "password-1"))[0] == 200
+
+    run(tmp_path, store, scenario)
+
+
+def test_half_of_a_surrogate_pair_in_a_login_is_a_wrong_password(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        response = await client.post("/v1/login", data=b'{"user": "user-1", "password": "half \\ud83d"}')
+        assert response.status == 401
+
+    run(tmp_path, store, scenario)
+
+
+def test_livekit_bot_runs_without_its_login_address_and_opens_it_later(tmp_path: Path,
+                                                                      store: CredentialStore) -> None:
+    """An address that is not available must not end the process: the other front end runs in it."""
+    async def scenario(rig: BotRig, client: Client) -> None:
+        taken = socket.socket()
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        taken.bind(("127.0.0.1", 38996))
+        taken.listen()
+        rig.bot.endpoint._listen_retry_s = 0.1
+        running = asyncio.get_running_loop().create_task(rig.bot.run())
+        await asyncio.sleep(0.5)
+        assert not running.done()
+        taken.close()
+        async with aiohttp.ClientSession() as session:
+            for _ in range(50):
+                await asyncio.sleep(0.1)
+                try:
+                    async with session.post("http://127.0.0.1:38996/v1/login",
+                                            json={"user": OWNER, "password": "password-1"}) as response:
+                        assert response.status == 200
+                        break
+                except aiohttp.ClientConnectionError:
+                    continue
+            else:
+                raise AssertionError("the endpoint did not open the address")
+        await rig.bot.stop()
+        assert await running == 0
+
+    lines = run(tmp_path, store, scenario, changes={"login.port": 38996})
+    assert sum("ERROR Login endpoint: no listen on 127.0.0.1:38996" in line for line in lines) == 1
+    assert "INFO Login endpoint listens on 127.0.0.1:38996" in lines

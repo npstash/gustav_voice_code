@@ -2,7 +2,8 @@
 import json
 import logging
 import os
-from collections.abc import Callable
+import traceback
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import jwt
@@ -48,8 +49,8 @@ def test_the_file_provider_checks_the_users_and_reads_a_changed_file_again(tmp_p
     assert store.check(user="short", password="1234567") is None        # shorter than PASSWORD_MIN: no user
     assert store.check(user="Bad User", password="a long password") is None
     errors = [record.getMessage() for record in caplog.records]
-    assert any("short" in line and "8 characters" in line for line in errors)
-    assert any("Bad User" in line for line in errors)
+    assert any("the entry 3 has no password of at least 8 characters" in line for line in errors)
+    assert any("the key of the entry 4 is not a user ID" in line for line in errors)
     assert not any("a long password" in line or "1234567" in line for line in errors)   # no password in the log
     write(path, USERS.replace("a long password", "another password"), 2_000_000_000)
     assert store.check(user="owner", password="a long password") is None           # the change applies at once
@@ -133,6 +134,9 @@ def test_each_call_of_the_app_is_checked_against_its_schema() -> None:
     report = messages.PlaybackReport.of(body={"output": "o1", "index": 0, "event": "started"})
     assert (report.output, report.index, report.event) == ("o1", 0, "started")
     assert messages.LoginRequest.of(body={"user": "owner", "password": "x"}).user == "owner"
+    assert messages.TypedCommand.of(body={"request": "r", "text": "half \ud83d"}).text == "half \ufffd"
+    assert messages.CommandRun.of(body={"request": "r", "command": "agent", "value": "\ude00"}).value == "\ufffd"
+    assert messages.encode(item={"text": "half \ud83d"}) == '{"text":"half \ufffd"}'
     bad: list[tuple[Callable[[JsonObject], object], JsonObject]] = [
         (messages.Hello.of, {}), (messages.Hello.of, {"protocol": "1"}), (messages.Hello.of, {"protocol": True}),
         (messages.Hello.of, {"protocol": 1, "speech_side": "phone"}),
@@ -172,3 +176,112 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     assert isinstance(first, list) and isinstance(first[0], dict)
     with wave.open(io.BytesIO(base64.b64decode(str(first[0]["wav"]))), "rb") as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) == (48000, 1, 2, 100)
+
+
+SECRET = "hunter2horse"
+MALFORMED = {
+    "a key two times": f"users:\n  owner:\n    password: first {SECRET}\n    password: {SECRET}\n",
+    "an open quote": f"users:\n  owner:\n    password: \"{SECRET}\n    administrator: true\n",
+    "a colon in the value": f"users:\n  owner:\n    password: {SECRET}: more {SECRET}\n",
+    "a leading @": f"users:\n  owner:\n    password: @{SECRET}\n",
+    "a leading *": f"users:\n  owner:\n    password: *{SECRET}\n",
+    "a leading !": f"users:\n  owner:\n    password: !{SECRET} x\n",
+    "a tab": f"users:\n  owner:\n\tpassword: {SECRET}\n",
+    "a password that is no user ID as a key": "users:\n  Hunter2horse!:\n    password: short\n",
+    "the password as a key": f"users:\n  {SECRET}:\n  owner:\n    password: short\n",
+}
+
+
+class Collector(logging.Handler):
+    """Each record as a process writes it, with its traceback."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(logging.Formatter("%(levelname)s %(message)s").format(record))
+
+
+@pytest.fixture
+def collected() -> Iterator[list[str]]:
+    handler = Collector()
+    logging.getLogger("voice_code").addHandler(handler)
+    yield handler.lines
+    logging.getLogger("voice_code").removeHandler(handler)
+
+
+@pytest.mark.parametrize("form", sorted(MALFORMED))
+def test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password(tmp_path: Path, collected: list[str],
+                                                                     form: str) -> None:
+    path = tmp_path / "users.yaml"
+    path.write_text(MALFORMED[form], encoding="utf-8")
+    store = FileUserStore(path=path)
+    try:
+        assert store.check(user="owner", password=SECRET) is None
+    except UserStoreError as exc:
+        text = "".join(traceback.format_exception(exc))         # also the causes and the contexts of the error
+        assert SECRET not in text and "hunter2" not in text
+    assert any(line.startswith("ERROR User store: ") for line in collected)
+    assert not any("hunter2" in line.lower() or "horse" in line for line in collected)
+
+
+def test_a_file_that_is_no_utf_8_gives_the_error_of_the_store_and_the_place_of_a_yaml_error(
+        tmp_path: Path, collected: list[str]) -> None:
+    path = tmp_path / "users.yaml"
+    path.write_bytes(b"users:\n  owner:\n    password: caf\xe9 12345678\n")
+    with pytest.raises(UserStoreError):
+        FileUserStore(path=path).check(user="owner", password="x")
+    assert any("UnicodeDecodeError" in line for line in collected)
+    path.write_text(MALFORMED["a leading @"], encoding="utf-8")
+    with pytest.raises(UserStoreError):
+        FileUserStore(path=path).check(user="owner", password="x")
+    assert any("ScannerError in line 3, column 15" in line for line in collected)
+
+
+def test_the_same_error_of_the_user_store_is_in_the_log_one_time_in_a_minute(tmp_path: Path,
+                                                                            collected: list[str]) -> None:
+    clock = Clock()
+    store = FileUserStore(path=tmp_path / "users.yaml", clock=clock)
+    for _ in range(50):                                          # each login reads the file
+        with pytest.raises(UserStoreError):
+            store.check(user="owner", password="x")
+    assert len(collected) == 1
+    clock.now += 60
+    with pytest.raises(UserStoreError):
+        store.find(user="owner")
+    assert len(collected) == 2
+
+
+def test_a_user_store_file_that_others_can_read_gives_a_warning(tmp_path: Path, collected: list[str]) -> None:
+    path = tmp_path / "users.yaml"
+    write(path, USERS, 1_000_000_000)
+    path.chmod(0o644)
+    store = FileUserStore(path=path)
+    assert store.find(user="owner") == User(id="owner", administrator=True) and store.find(user="nobody") is None
+    assert sum(line.startswith("WARNING User store: each user of the machine can read") for line in collected) == 1
+    write(path, USERS, 2_000_000_000)
+    path.chmod(0o640)
+    collected.clear()
+    assert store.find(user="owner") is not None and not any("WARNING" in line for line in collected)
+
+
+def test_the_login_limit_has_a_maximum_of_user_ids_and_keeps_the_ones_that_exist() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=2, block_s=1800, clock=clock, tracked_max=100, known=lambda user: user == "owner")
+    assert not limit.failed(user="owner") and limit.failed(user="owner")         # the block of a user that exists
+    for number in range(5000):                                                   # random user IDs, one login each
+        limit.failed(user=f"random-{number}")
+        assert limit.tracked <= 100
+    for number in range(500):                                                    # random user IDs that get a block
+        limit.failed(user=f"blocked-{number}")
+        limit.failed(user=f"blocked-{number}")
+        assert limit.tracked <= 100
+    assert limit.blocked_s(user="owner") == 1800 and limit.blocked_s(user="blocked-499") == 1800
+    assert limit.blocked_s(user="blocked-0") == 0                                # the oldest block went
+    clock.now += 1800
+    assert limit.blocked_s(user="nobody") == 0 and limit.tracked == 0            # each ended entry is gone
+    assert not limit.failed(user="owner")
+    for number in range(200):
+        limit.failed(user=f"random-{number}")
+    assert limit.failed(user="owner")                                            # its count stayed in the flood

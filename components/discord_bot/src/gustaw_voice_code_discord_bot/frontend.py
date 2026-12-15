@@ -32,7 +32,8 @@ class DiscordStart:
         """An empty DISCORD_USER, or one that is not a user ID of the Agent Broker, stops the start."""
         bot_settings.user(conf=conf)
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
+    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
+             alone: bool) -> RunningFrontEnd:
         # The Discord and audio libraries load only here: the command-line mode does not need them.
         from .bot import VoiceBot
 
