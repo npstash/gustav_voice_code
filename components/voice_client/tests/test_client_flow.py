@@ -212,7 +212,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")},   # all voices at start
                 {"en": {"en": "voice_en", "pl": "voice_pl"}, "pl": {"pl": "voice_pl", "en": "voice_en"}})
     await client.start()
-    voice = client.open_conversation(front_end="test", user=USER, front=front, agent_log_status=True)
+    voice = client.open_conversation(front_end="test", user=USER, front=front, administrator=True)
     await voice.start()
     voice.start_connection()                    # the front end of the test has a voice connection
     await voice.agents.wait_state(lambda s: s is not None, 5)

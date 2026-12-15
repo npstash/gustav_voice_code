@@ -12,6 +12,7 @@ from gustaw_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
+from gustaw_voice_code_voice_client import feedback as feedback_module
 from gustaw_voice_code_voice_client import settings
 from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
 from gustaw_voice_code_voice_client.config import ConfigError
@@ -191,7 +192,9 @@ def test_a_lifecycle_notice_of_the_broker_stream_goes_to_each_conversation_with_
         assert other_front.text.posted == []                      # its current agent is another agent
         assert [event.message for event in logged] == ["it failed"]      # one time, not one for each conversation
         assert logged[0].level is LogLevel.ERROR
-        assert all(c.feedback.latest_status is None for c in (discord, app, other))    # two of them use this agent
+        line: JsonObject = {"kind": "error", "text": "it failed"}       # a status of each administrator with the agent
+        assert discord.feedback.latest_status == line and app.feedback.latest_status == line
+        assert other.feedback.latest_status is None
 
     run(tmp_path, store, scenario)
 
@@ -209,24 +212,39 @@ def test_status_lines_of_a_conversation(tmp_path: Path, store: CredentialStore) 
     run(tmp_path, store, scenario)
 
 
-def test_an_error_log_line_is_a_status_only_for_a_conversation_that_wants_it_and_has_the_agent_alone(
+def test_an_error_log_line_is_a_status_of_each_conversation_of_an_administrator_with_that_agent(
         tmp_path: Path, store: CredentialStore) -> None:
     """A log line names no agent session: it can come from the work of another user."""
     async def scenario(rig: Rig) -> None:
         line = LogEvent("claude", "api", LogLevel.ERROR, "2026-12-15T08:00:00Z", "secret of a command failed")
-        app, app_front = await rig.open("livekit", GUEST)
+        status: JsonObject = {"kind": "error", "text": "secret of a command failed"}
+        discord, discord_front = await rig.open("discord", OWNER)
+        app, app_front = await rig.open("livekit", OWNER)                # the same agent as the Discord conversation
+        guest, guest_front = await rig.open("livekit", GUEST, administrator=False)
+        other, _ = await rig.open("livekit", "user-3")
+        await other.agents.select_agent("opencode")
+        changes = app_front.agent_changes
         await rig.client.link.dispatch(line)
-        assert app.feedback.latest_status is None and app.latest_status is None       # alone, but not wanted
-        front = FakeFront()
-        discord = rig.client.open_conversation(front_end="discord", user=OWNER, front=front, administrator=True,
-                                               agent_log_status=True)
-        await discord.start()
+        assert discord.feedback.latest_status == status and app.feedback.latest_status == status
+        assert app_front.agent_changes == changes + 1                    # the front end gives the new status
+        assert guest.feedback.latest_status is None and guest.latest_status is None
+        assert other.feedback.latest_status is None
+        await rig.client.link.dispatch(LogEvent("claude", "api", LogLevel.WARNING, "t", "only a warning"))
+        assert discord.feedback.latest_status == status
+
+        # The flag is read when the line comes.
+        flag = [True]
+        late = rig.client.open_conversation(front_end="livekit", user="user-4", front=FakeFront(),
+                                            administrator=True, read_administrator=lambda: flag[0])
+        await late.start()
         await rig.client.link.dispatch(line)
-        assert discord.feedback.latest_status is None and app.feedback.latest_status is None   # two use the agent
-        await app.agents.select_agent("opencode")
+        assert late.feedback.latest_status == status
+        late.feedback.drop_cues()
+        flag[0] = False
+        assert late.administrator                                        # the front end did not set it yet
         await rig.client.link.dispatch(line)
-        assert discord.feedback.latest_status == {"kind": "error", "text": "secret of a command failed"}
-        assert app.feedback.latest_status is None and not any("secret" in text for text in app_front.spoken)
+        assert late.feedback.latest_status is None and not late.administrator
+        assert not any("secret" in text for text in guest_front.spoken + discord_front.spoken)
 
     run(tmp_path, store, scenario)
 
@@ -472,3 +490,162 @@ def test_only_a_notice_that_ends_the_work_drops_a_waiting_status_cue(tmp_path: P
 
     run(tmp_path, store, scenario, changes={"outputs.voice.gap_s": 0.3, "feedback.narration_first_s": 30,
                                             "feedback.status_cooldown_s": 0})
+
+
+# --- hold of the speech ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("side", [SpeechSide.SERVICE, SpeechSide.APP])
+def test_a_hold_keeps_the_outputs_and_speaks_them_in_their_order_after_it(tmp_path: Path, store: CredentialStore,
+                                                                         side: SpeechSide) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True, connect=False)
+        conversation.hold(active=True)
+        assert not conversation.held                             # no connection: no hold
+        conversation.start_connection(speech_side=side)
+        other, other_front = await rig.open("discord", OWNER)
+
+        def spoken() -> list[str]:
+            if side is SpeechSide.SERVICE:
+                return list(front.spoken)
+            return [item.text or f"<sound {item.sound}>" for item in front.items]
+
+        changes = front.agent_changes
+        conversation.hold(active=True)
+        conversation.hold(active=True)                           # a repeated value changes nothing
+        assert conversation.held and front.agent_changes == changes + 1
+        states = len(front.states)
+        assert await conversation.typed(OWNER, "run it", TEXT_MODE)
+        await until(lambda: front.replies == ["reply to run it"])            # the text channel has it at once
+        await wait_listening(conversation)
+        session = conversation.agents.session_id
+        assert session is not None
+        rig.broker.push(session, "notice", {"agent": "claude", "session": session, "kind": "background_result",
+                                            "command_id": None, "text": "The job ended.", "language": "en"})
+        await until(lambda: len(front.text.posted) == 2)
+        await asyncio.wait_for(conversation.feedback.say("A message."), 1)   # the sender does not wait for the hold
+        await conversation.feedback.say("A cue.", kind=OutputKind.CUE)
+        await conversation.end_sound()
+        await asyncio.sleep(0.1)
+        assert spoken() == [] and rig.voices.made == []          # nothing is played, and no speech is made
+        assert SPEAKING not in front.states[states:] and conversation.state == LISTENING
+        assert [e.text for e in await conversation.last_entries(count=5)] == ["run it", "reply to run it",
+                                                                              "The job ended."]
+        assert await other.typed(OWNER, "the other one", TEXT_MODE)          # another conversation speaks
+        await until(lambda: "en|reply to the other one" in other_front.spoken)
+
+        conversation.hold(active=False)
+        assert not conversation.held and conversation.state == SPEAKING
+        await until(lambda: len(spoken()) == 4)
+        assert spoken() == {
+            SpeechSide.SERVICE: ["en|reply to run it", "en|The job ended.", "en|A message.", "<listen>"],
+            SpeechSide.APP: ["reply to run it", "The job ended.", "A message.", "<sound 1>"]}[side]
+        await wait_listening(conversation)
+        assert len(front.text.posted) == 2                       # no entry comes a second time
+        conversation.hold(active=False)                          # nothing is held: nothing is spoken
+        await asyncio.sleep(0.1)
+        assert len(spoken()) == 4 and conversation.state == LISTENING
+
+    run(tmp_path, store, scenario)
+
+
+@pytest.mark.parametrize("side", [SpeechSide.SERVICE, SpeechSide.APP])
+def test_a_hold_cuts_the_output_that_plays_and_speaks_it_again_from_its_start(tmp_path: Path, store: CredentialStore,
+                                                                             side: SpeechSide) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, connect=False)
+        conversation.start_connection(speech_side=side)
+        front.play_s = 0.3
+        front.release_items.clear()                              # the app plays the items until the test says so
+        playing = asyncio.ensure_future(conversation._speak(
+            conversation._entry_output(OutputKind.REPLY, "One. Two. Three.", "en")))
+        if side is SpeechSide.SERVICE:
+            await until(lambda: front.spoken == ["en|One."])
+        else:
+            await until(lambda: len(front.items) == 3)
+        waiting = asyncio.ensure_future(conversation.feedback.say("Next."))     # it waits for the channel
+        await asyncio.sleep(0.05)
+        assert conversation.state == SPEAKING
+        conversation.hold(active=True)
+        await asyncio.wait_for(asyncio.gather(playing, waiting), 1)          # the cut output does not wait
+        await wait_listening(conversation)                       # not Speaking; sound 1 is dropped
+        made = len(rig.voices.made)
+        await asyncio.sleep(0.5)
+        assert len(rig.voices.made) == made                      # the speech worker makes no part of a held output
+        front.play_s = 0.005
+        front.release_items.set()
+        if side is SpeechSide.SERVICE:
+            assert front.spoken == ["en|One."]
+            conversation.hold(active=False)
+            await until(lambda: front.spoken[-1:] == ["<listen>"])
+            assert front.spoken == ["en|One.", "en|One.", "en|Two.", "en|Three.", "en|Next.", "<listen>"]
+        else:
+            first = [(item.output, item.index, item.text) for item in front.items]
+            conversation.hold(active=False)
+            await until(lambda: len(front.items) == 8)
+            again = [(item.output, item.index, item.text) for item in front.items[3:6]]
+            assert [item[1:] for item in again] == [item[1:] for item in first]      # from its start
+            assert again[0][0] != first[0][0]                    # the items of a new output
+            assert [item.text for item in front.items[6:]] == ["Next.", ""]
+        await wait_listening(conversation)
+
+    run(tmp_path, store, scenario)
+
+
+def test_more_held_outputs_than_the_maximum_give_their_number_and_the_latest_reply(tmp_path: Path,
+                                                                                  store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        conversation.hold(active=True)
+        for number in range(3):
+            await conversation.feedback.say(f"Message {number}.")
+        assert await conversation.typed(OWNER, "run it", TEXT_MODE)
+        await until(lambda: front.replies == ["reply to run it"])
+        await wait_listening(conversation)
+        for number in range(3, 20):                              # a long call
+            await conversation.feedback.say(f"Message {number}.")
+        assert len(conversation._voice._held) <= 6               # the channel keeps a small number of outputs
+        conversation.hold(active=False)
+        await until(lambda: front.spoken[-1:] == ["<listen>"])
+        assert front.spoken == ["en|20 messages were not spoken.", "en|They are in the chat.", "en|reply to run it",
+                                "<listen>"]
+
+        front.spoken.clear()
+        conversation.hold(active=True)
+        for number in range(3):                                  # the maximum: each one is spoken
+            await conversation.feedback.say(f"Message {number}.")
+        conversation.hold(active=False)
+        await until(lambda: front.spoken[-1:] == ["<listen>"])
+        assert front.spoken == ["en|Message 0.", "en|Message 1.", "en|Message 2.", "<listen>"]
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_the_held_outputs(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        conversation.hold(active=True)
+        await conversation.feedback.say("During the call.")
+        conversation.end_connection()
+        assert not conversation.held
+        await asyncio.sleep(0.05)
+        assert front.spoken == []
+        conversation.start_connection()                          # the app sends the hold again after its Hello
+        conversation.hold(active=True)
+        await asyncio.sleep(0.05)
+        assert front.spoken == [] and conversation.state == LISTENING
+        conversation.end_connection()
+        conversation.start_connection()                          # the call ended before this connection
+        await until(lambda: front.spoken[-1:] == ["<listen>"])
+        assert front.spoken == ["en|During the call.", "<listen>"]
+
+        front.spoken.clear()
+        conversation.hold(active=True)
+        await conversation.feedback.say("An old message.")
+        conversation.end_connection()
+        conversation._voice._hold_ended -= feedback_module.HOLD_KEEP_S + 1      # a long time with no connection
+        conversation.start_connection()
+        await asyncio.sleep(0.1)
+        assert front.spoken == [] and conversation.state == LISTENING
+
+    run(tmp_path, store, scenario)

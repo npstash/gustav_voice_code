@@ -181,7 +181,8 @@ class Connection:
         log_capture.info("The app of %s joined its room", self.user)
         if self.conversation is None:
             self.conversation = self._client.open_conversation(
-                front_end=FRONT_END, user=self.user, front=self, history=True, administrator=False)
+                front_end=FRONT_END, user=self.user, front=self, history=True, administrator=False,
+                read_administrator=self._administrator_now)
         self._start_conversation(conversation=self.conversation)
         self._read_user(conversation=self.conversation)
         self._hello_timer = asyncio.get_running_loop().create_task(self._hello_wait())
@@ -258,6 +259,14 @@ class Connection:
             return True
         conversation.administrator = found is not None and found.administrator
         return found is not None
+
+    def _administrator_now(self) -> bool:
+        """Read the user store: the present administrator flag of the user."""
+        conversation = self.conversation
+        if conversation is None:
+            return False
+        self._read_user(conversation=conversation)
+        return conversation.administrator
 
     def _remove(self) -> None:
         log.warning("The user %s does not exist any more: its connection ends", self.user)
@@ -351,6 +360,12 @@ class Connection:
                 return messages.encode(messages.accepted(request=run.request))
             if method == messages.PLAYBACK:
                 self._playback(report=messages.PlaybackReport.of(body=body))
+                return messages.encode(messages.accepted(request=None))
+            if method == messages.HOLD:
+                hold = messages.Hold.of(body=body)
+                if hold.active:
+                    self._waiting = None        # a report of a speech item that the app stopped does not count
+                conversation.hold(active=hold.active)
                 return messages.encode(messages.accepted(request=None))
         except messages.MessageError as exc:
             raise RpcRefused(messages.BAD_REQUEST, str(exc)) from None
@@ -531,17 +546,21 @@ class Connection:
                 or not await self._wait_load(event=self._speech_ready, load=self._load):
             return
         length_s = 0.0
-        async for pcm in parts:
-            if generation != self._generation:
-                return
-            part_s = len(pcm.data) / 2 / pcm.rate
-            length_s += part_s
-            if not await self._bounded(work=session.play(pcm), limit_s=part_s + self._play_margin_s):
-                self._lost(session=session, what="the audio")
-                return
-        if generation == self._generation \
-                and not await self._bounded(work=session.wait_playout(), limit_s=length_s + self._play_margin_s):
-            self._lost(session=session, what="the end of the audio")
+        try:
+            async for pcm in parts:
+                if generation != self._generation:
+                    return
+                part_s = len(pcm.data) / 2 / pcm.rate
+                length_s += part_s
+                if not await self._bounded(work=session.play(pcm), limit_s=part_s + self._play_margin_s):
+                    self._lost(session=session, what="the audio")
+                    return
+            if generation == self._generation \
+                    and not await self._bounded(work=session.wait_playout(), limit_s=length_s + self._play_margin_s):
+                self._lost(session=session, what="the end of the audio")
+        except asyncio.CancelledError:
+            session.clear_playback()            # a hold cuts the output: the audio that waits is not played
+            raise
 
     async def _bounded(self, work: Coroutine[object, object, None], limit_s: float) -> bool:
         """Wait for a call of the room server, at most ``limit_s``. False: it did not end. The wait does not
@@ -601,7 +620,8 @@ class Connection:
 
     def _state_item(self, conversation: Conversation) -> JsonObject:
         agent_state = conversation.agent_state
-        return messages.state_item(state=conversation.state, muted=self.is_muted, agent=conversation.agent,
+        return messages.state_item(state=conversation.state, muted=self.is_muted, hold=conversation.held,
+                                   agent=conversation.agent,
                                    agent_state=agent_state.value if agent_state is not None else None,
                                    chat=conversation.agent_chat, status=conversation.latest_status)
 

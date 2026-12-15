@@ -58,14 +58,16 @@ class FrontEnd(Protocol):
         """Play the mono PCM parts of one output as one stream, without pauses between them.
 
         The next part can come later than the end of the part before: then the stream plays silence until
-        it comes. Return when the playback of the last part ends.
+        it comes. Return when the playback of the last part ends. A cancel of the call is the start of a hold:
+        a front end that uses the hold stops the playback at once.
         """
 
     async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
         """Speak the items of one output, with the speech side app.
 
         Call ``on_start`` when the playback of the first item starts. Return when the playback of the last
-        item ends, or when the connection ends.
+        item ends, or when the connection ends. A cancel of the call is the start of a hold: the items do not
+        count any more.
         """
 
     def output_channels(self) -> Sequence[OutputChannel]:
@@ -75,7 +77,7 @@ class FrontEnd(Protocol):
         """The state changed: Listening, Working or Speaking."""
 
     def on_agent(self) -> None:
-        """The current agent, its state, the current agent chat or the latest status changed."""
+        """The current agent, its state, the current agent chat, the latest status or the hold changed."""
 
 
 @dataclass
@@ -92,23 +94,21 @@ class Job:
 class Conversation:
     """The conversation of one front end and one user. ``user`` is its user at the Agent Broker.
 
-    ``history``: the history store is on. ``administrator``: the user gets the global commands.
-    ``agent_log_status``: an ERROR log line of the current agent is a status cue. A log line names no agent
-    session: it can come from the work of another user. Thus it is a status only while ``agent_shared(agent)``
-    is false: no other conversation has this agent as its current agent.
+    ``history``: the history store is on. ``administrator``: the user gets the global commands, and an ERROR
+    log line of the current agent is a status cue. A log line names no agent session: it can come from the work
+    of another user. ``read_administrator()`` reads the present flag when such a line comes; without it, the
+    flag is the value that the front end set last.
     """
 
     def __init__(self, shared: SharedPart, *, front_end: str, user: str, front: FrontEnd, history: bool,
-                 administrator: bool, agent_log_status: bool = False,
-                 agent_shared: Callable[[str], bool] = lambda agent: False):
+                 administrator: bool, read_administrator: Callable[[], bool] | None = None):
         self.shared = shared
         self.front_end = front_end
         self.user = user
         self.key = conversation_key(front_end=front_end, user=user)
         self.front = front
         self.administrator = administrator
-        self._agent_log_status = agent_log_status
-        self._agent_shared = agent_shared
+        self._read_administrator = read_administrator
         self.values = shared.values
         self.language = self.values.get_str("language.default")
         self.speech_side = SpeechSide.SERVICE
@@ -122,8 +122,9 @@ class Conversation:
             settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
         self.outputs = Outputs(shared.gap_s)
-        self.outputs.add(SpeechChannel(self._play, shared.speech, connected=lambda: self.connected,
-                                       items=self._speech_items, speak_items=self._speak_items))
+        self._voice = SpeechChannel(self._play, shared.speech, connected=lambda: self.connected,
+                                    items=self._speech_items, speak_items=self._speak_items)
+        self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
         self.history = shared.history if history else None
         if self.history is not None:
@@ -204,15 +205,62 @@ class Conversation:
         self.connected = True
         self.recorder.start()
         log_capture.info("Connection of %s starts, speech side %s", self.key, speech_side.value)
+        self._speak_held()                  # the held outputs of the connection before
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording ends. The conversation stays."""
+        """The voice connection ends. The recording ends. A hold ends. The conversation stays."""
         if not self.connected:
             return
+        self._voice.hold(active=False)      # the held outputs wait for the next connection
         self.connected = False
         self.reset_segmenters()
         self.recorder.end()
         log_capture.info("Connection of %s ends", self.key)
+
+    # --- hold ------------------------------------------------------------------------------
+
+    @property
+    def held(self) -> bool:
+        """A hold of the speech is active."""
+        return self._voice.held
+
+    def hold(self, active: bool) -> None:
+        """Start or end a hold of the speech of this connection, e.g. for the time of a phone call.
+
+        During a hold, the conversation plays nothing. It cuts the output that plays. It drops each status cue
+        and each sound. It keeps each reply, notice and message, and speaks them in their order after the
+        hold. With more than HOLD_SPOKEN_MAX held outputs, it speaks only their number and the latest reply.
+        Each other output channel gets each output at once. The state is never Speaking. A repeated value
+        changes nothing. Without a voice connection, the call changes nothing.
+        """
+        if not self.connected or active == self._voice.held:
+            return
+        log_feedback.info("Hold of the speech of %s %s", self.key, "starts" if active else "ends")
+        self._voice.hold(active=active)
+        if not active:
+            self._speak_held()
+        self._update_state()
+        self.front.on_agent()
+
+    def _speak_held(self) -> None:
+        """Speak the held outputs, in their order. Only the channel voice gets them."""
+        held = self._voice.take_held()
+        outputs = list(held.outputs)
+        if held.skipped:
+            text = message("held_skipped", self.language).format(count=held.skipped)
+            outputs.insert(0, Output(OutputKind.MESSAGE, text, self.language))
+        if outputs:
+            self._voice.speak_in_turn(outputs=outputs)
+            self._speaking += 1
+            self._update_state()
+            asyncio.get_running_loop().create_task(self._speak_all(outputs=outputs))
+
+    async def _speak_all(self, outputs: Sequence[Output]) -> None:
+        try:
+            await asyncio.gather(*(self.outputs.send(output, only=self._voice.id) for output in outputs))
+        finally:
+            self._speaking -= 1
+            self._update_state()
 
     # --- state -----------------------------------------------------------------------------
 
@@ -222,7 +270,7 @@ class Conversation:
         return self.agents.state == SessionState.WORKING
 
     def _wanted_state(self) -> str:
-        if self._speaking:
+        if self._speaking and not self._voice.held:
             return SPEAKING
         if self._pipeline_busy or self._agent_working:
             return WORKING
@@ -565,10 +613,11 @@ class Conversation:
             self.feedback.drop_cues()                   # a status can hold the first words of this reply
             asyncio.get_running_loop().create_task(self._speak_reply(event))
         elif isinstance(event, LogEvent):
-            # An ERROR line of the current agent is also a status for the cues. Other levels are never spoken.
-            if event.level.value == "ERROR" and current and self._agent_log_status \
-                    and not self._agent_shared(event.agent):
+            # An ERROR line of the current agent is also a status for the cues of an administrator. Other
+            # levels are never spoken.
+            if event.level.value == "ERROR" and current and self._administrator_now():
                 self.feedback.on_status({"kind": "error", "text": event.message})
+                self.front.on_agent()
         elif isinstance(event, ChatEvent):
             if current:
                 self.front.on_agent()
@@ -584,6 +633,12 @@ class Conversation:
                     command_id=event.command_id)))
             if self._current and event.command_id == self._current[0] and event.kind in END_NOTICES:
                 self._current = None
+
+    def _administrator_now(self) -> bool:
+        """The present administrator flag of the user."""
+        if self._read_administrator is not None:
+            self.administrator = self._read_administrator()
+        return self.administrator
 
     async def _speak(self, output: Output) -> None:
         self._speaking += 1

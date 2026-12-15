@@ -129,13 +129,15 @@ class Outputs:
         """A channel delivers an output now."""
         return any(lane.lock.locked() for lane in self._lanes)
 
-    async def send(self, output: Output, wanted: Callable[[], bool] = lambda: True) -> None:
+    async def send(self, output: Output, wanted: Callable[[], bool] = lambda: True, *,
+                   only: str | None = None) -> None:
         """Give the output to each channel that accepts it. Return when each of them delivered it.
 
         ``wanted()``: False drops the output in each channel whose delivery did not start. A delivery that
-        started ends normally.
+        started ends normally. ``only``: the ID of the one channel that gets the output.
         """
-        lanes = [lane for lane in self._lanes if lane.channel.accepts(output)]
+        lanes = [lane for lane in self._lanes
+                 if (only is None or lane.channel.id == only) and lane.channel.accepts(output)]
         results = await asyncio.gather(*(self._deliver(lane, output, wanted) for lane in lanes),
                                        return_exceptions=True)
         for lane, result in zip(lanes, results, strict=True):

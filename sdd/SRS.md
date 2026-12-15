@@ -171,6 +171,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - A status cue did not start to play when a reply comes, or a notice that ends the work → the voice client drops the cue. It speaks no status of the ended work any more. An agent can give the first words of its reply as a status: the user must not hear them two times.
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
   - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
+  - A hold of the speech is active → the voice client speaks the reply or the notice after the hold (REQ-190).
   - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
 
 #### REQ-034 — Speech of a long text
@@ -195,7 +196,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-037 — Status cues
 
 - **Pre-condition:** The agent works.
-- **Basic Flow:** The voice client shall speak the latest status NARRATION_FIRST (3 s) after the agent starts to work, and then NARRATION_INTERVAL (15 s) after each status cue, in the language that the Agent Broker gives for it. If no status exists after NARRATION_FIRST (3 s), it shall speak the first status when it comes. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (15 s) again. A log event of level ERROR from the current agent is a status for the cues. The voice client shall never speak log events of other levels.
+- **Basic Flow:** The voice client shall speak the latest status NARRATION_FIRST (3 s) after the agent starts to work, and then NARRATION_INTERVAL (15 s) after each status cue, in the language that the Agent Broker gives for it. If no status exists after NARRATION_FIRST (3 s), it shall speak the first status when it comes. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (15 s) again. A log event of level ERROR from an agent is a status for the cues of each open conversation of an administrator whose current agent is that agent (REQ-167). The voice client shall read the administrator flag when the event comes. The conversation of discord_bot is a conversation of an administrator. The voice client shall never speak log events of other levels.
 - **Alternative Flow:** The user speaks → the voice client speaks the latest status at once, without sound 1, a maximum of one time in STATUS_COOLDOWN (10 s).
 
 #### REQ-042 — Failure messages
@@ -523,7 +524,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-164 — Options of a conversation
 
-- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection the speech side `service` or `app` (REQ-179).
+- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection the speech side `service` or `app` (REQ-179) and a hold of the speech (REQ-190).
 
 #### REQ-165 — The Discord conversation
 
@@ -539,7 +540,19 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall apply these commands to the process or to an agent, for all conversations: Restart bot, Start agent, Stop agent, Restart agent, Log levels, Edit configuration and Server configuration. The process has one log for all conversations.
 - **Alternative Flow:** The user of a conversation of livekit_bot is not an administrator → the command list has no global command.
-- livekit_bot sends no log line to the app, also not to an administrator.
+- livekit_bot sends no log line as a log line to the app, also not to an administrator: the app has no log view.
+- One log line can go to the app as a status: an ERROR log line of the current agent is a status of the conversation of an administrator (REQ-037). Thus the latest status in the state of such a conversation (REQ-176) can be the text of that line. No other log line of an agent and no log line of the voice client goes to the app.
+- A conversation of a user that is not an administrator never gets a log line, also not as a status: the line names no agent session and can hold data of another user.
+
+#### REQ-190 — Hold of the speech
+
+- **Trigger:** A front end starts a hold of the speech of a connection, e.g. for the time of a phone call.
+- **Basic Flow:** While the hold is active, the voice client shall play nothing and send no speech item in this conversation. It shall keep each reply, notice and message of the conversation in their order. It shall drop each status cue and each sound. It shall give each output to the other output channels at once: the text of an entry does not wait for the hold. It shall stop the spoken output that plays at the start of the hold, and keep it. The state of the conversation shall be Listening or Working, never Speaking. When the hold ends, the voice client shall speak the kept outputs in their order, each one from its start, with OUTPUT_GAP (1 s) between them. Then sound 1 and the state Listening follow (REQ-029).
+- **Alternative Flow:**
+  - More than HOLD_SPOKEN_MAX (3) outputs are kept → the voice client speaks one message with the number of the outputs that it does not speak, then the latest reply. It speaks no other kept output. Their texts are in the other output channels.
+  - The connection ends during the hold → the hold ends. The voice client speaks the kept outputs at the start of the next connection of the conversation, if the connection starts in HOLD_KEEP (900 s). Else it drops them.
+  - The front end gives the value that the hold has → nothing changes.
+- A hold changes nothing in another conversation. A kept output uses no time of the speech worker until its turn comes after the hold. The conversation takes spoken and typed commands during a hold.
 
 ### 6.2 Users and login
 
@@ -622,7 +635,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
   - each conversation entry: a spoken command, a typed command, a reply and a notice;
-  - each change of the state: Listening, Working or Speaking, the mute, the current agent and its state, the current agent chat and the latest status;
+  - each change of the state: Listening, Working or Speaking, the mute, the hold of the speech (REQ-191), the current agent and its state, the current agent chat and the latest status;
   - the output of each command of the conversation (REQ-178).
 - **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
 
@@ -654,6 +667,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Pre-condition:** The speech side of the connection is `app`.
 - **Basic Flow:** The voice client shall accept the reports of the app for the playback of each speech item: its start and its end. The start of the first item of an output is the start of the playback. The end of the last item is the end of the playback. Then the states change as with the speech side `service` (REQ-029, REQ-033).
+
+#### REQ-191 — Hold from the app
+
+- **Trigger:** The app tells livekit_bot the start or the end of a hold of the speech, e.g. at the start and at the end of a phone call.
+- **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends the hold again after each Hello while its phone call is active.
+- **Alternative Flow:** The speech side is `app` → the app stops its own speech at the start of the hold. A playback report for a speech item that the hold stopped does not end the output (REQ-181). After the hold, the voice client sends the speech items of the output again, as the items of a new output.
+- **Exception Flow:** The app sends the hold before Hello → livekit_bot refuses the call.
+- During a hold, no output waits for a playback report or for the room. Thus PLAYBACK_REPORT_TIMEOUT (300 s) and the time limits of the audio end no output and no connection because of the hold.
 
 #### REQ-182 — Sounds at the connect
 
@@ -711,6 +732,7 @@ Principles:
   - Speak a command → sounds 2 and 3, status cues, spoken reply (REQ-025 to REQ-037).
   - Type a command → reaction, spoken and written reply (REQ-045). In the app: the result of the delivery (REQ-177).
   - In the app: mute the microphone (REQ-175).
+  - In the app: hold the speech during a phone call; the app does this itself (REQ-191).
   - Speak while the agent works → the latest status (REQ-037).
 - **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031, REQ-182), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
 - **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174) or the speech of the app (REQ-180).
@@ -741,7 +763,7 @@ Principles:
 ### UI-03 — Log
 
 - **Purpose:** Follow what the system does, for troubleshooting.
-- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines (REQ-167).
+- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines; only an ERROR line of the current agent can be the latest status of an administrator (REQ-167).
 - **Actions:** None. The levels change in UI-02.
 - **Feedback:** —
 - **Realization:** The Discord log channel.
@@ -815,6 +837,8 @@ Principles:
 | LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
 | PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
+| HOLD_SPOKEN_MAX | 3 | outputs | — | Maximum kept outputs of a hold that are all spoken after it |
+| HOLD_KEEP | 900 | s | — | Time that the kept outputs of an ended connection wait for the next connection |
 | HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |

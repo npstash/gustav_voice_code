@@ -225,6 +225,24 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
                 await first.call(messages.RUN, {"request": "c1", "command": "nothing"})
             assert refused.value.code == messages.UNKNOWN_COMMAND
 
+            # A hold: the reply of a command is in the chat at once; it is heard only after the hold.
+            await asyncio.sleep(1.0)                                            # sound 1 ended
+            quiet, shown = first.loud_frames, len(first.content)
+            assert await first.call(messages.HOLD, {"active": True}) == {"request": None}
+            assert await first.call(messages.TYPED, {"request": "r2", "text": "wait"}) == {"request": "r2"}
+            await until(lambda: any(i.get("text") == "reply to wait" for i in first.content), timeout=10)
+            await asyncio.sleep(2.0)
+            assert first.loud_frames == quiet                                   # no speech and no sound
+            held = [i for i in first.content[shown:] if i["type"] == "state"]
+            assert held and all(i["hold"] is True and i["state"] != "Speaking" for i in held)
+            assert await first.call(messages.HOLD, {"active": False}) == {"request": None}
+            await until(lambda: first.loud_frames > quiet + 10, timeout=10)     # the reply is heard now
+            await until(lambda: [(i["state"], i["hold"]) for i in first.content if i["type"] == "state"][-1] == (
+                "Listening", False), timeout=15)
+            with pytest.raises(rtc.RpcError) as refused:
+                await first.call(messages.HOLD, {"active": "yes"})
+            assert refused.value.code == messages.BAD_REQUEST
+
             # The audio of the app comes to livekit_bot as 16 kHz mono; a mute is a state item.
             connection = bot.connection_of(user=OWNER)
             heard: list[int] = []
@@ -251,7 +269,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             assert (await second.call(messages.HELLO, {"protocol": 1}))["conversation"] == f"livekit/{OWNER}"
             await until(lambda: "history_end" in second.types(), timeout=10)
             entries = [(i["kind"], i["history"]) for i in second.content if i["type"] == "entry"]
-            assert entries == [("typed", True), ("reply", True)] and min(int(str(i["seq"])) for i in second.content) == 1
+            assert entries == [("typed", True), ("reply", True)] * 2 and min(int(str(i["seq"])) for i in second.content) == 1
 
             # A restart of the server: livekit_bot joins the room again, with no limit of the tries.
             conversation = connection.conversation

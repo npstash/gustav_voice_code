@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fake_livekit import BotRig, make_bot_rig
+from gustaw_agent_broker_client import LogEvent, LogLevel
 from maya_auth import CredentialStore
 from voice_rig import SPEECH_FRAME, spoken_utterance, until, wait_listening
 
@@ -1079,5 +1080,192 @@ def test_a_failed_start_of_a_conversation_is_in_the_log_and_the_next_hello_start
             await until(lambda: any(i.get("text") == "reply to run the tests" for i in session.items()))
         finally:
             logging.getLogger(logs.ROOT).removeHandler(handler)
+
+    run(tmp_path, store, scenario)
+
+
+# --- hold of the speech ------------------------------------------------------------------------------------------
+
+def test_a_hold_of_the_app_keeps_the_speech_until_its_end(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session = await rig.login(user=OWNER)
+        rig.server.app_join(user=OWNER)
+        assert await code_of(rig.server.call(OWNER, messages.HOLD, {"active": True})) == messages.NO_HELLO
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        bad_holds: list[JsonObject] = [{}, {"active": "yes"}, {"active": 1}]
+        for bad in bad_holds:
+            assert await code_of(rig.server.call(OWNER, messages.HOLD, bad)) == messages.BAD_REQUEST
+        def states(start: int) -> list[tuple[JsonValue, JsonValue]]:
+            return [(i["state"], i["hold"]) for i in session.items()[start:] if i["type"] == "state"]
+
+        assert not conversation.held and states(0)[-1] == ("Listening", False)
+        session.played.clear()
+
+        start = len(session.items())
+        assert await rig.server.call(OWNER, messages.HOLD, {"active": True}) == {"request": None}
+        assert await rig.server.call(OWNER, messages.HOLD, {"active": True}) == {"request": None}     # harmless
+        await until(lambda: states(start) == [("Listening", True)])
+        assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"}) == {
+            "request": "r1"}
+        await until(lambda: any(i.get("text") == "Pushed to GitHub. Second sentence." for i in session.items()))
+        await wait_listening(conversation)                       # the entry is in the chat at once
+        await asyncio.sleep(0.2)
+        assert session.played == [] and rig.rig.voices.made == []
+        assert {state for state, _ in states(start)} == {"Listening", "Working"}     # never Speaking
+        assert all(hold is True for _, hold in states(start))
+
+        start = len(session.items())
+        assert await rig.server.call(OWNER, messages.HOLD, {"active": False}) == {"request": None}
+        await until(lambda: session.played[-1:] == ["<listen>"])
+        assert session.played == ["en|Pushed to GitHub.", "en|Second sentence.", "<listen>"]
+        await wait_listening(conversation)
+        await until(lambda: states(start)[-1:] == [("Listening", False)])
+        assert set(states(start)) == {("Speaking", False), ("Listening", False)}
+        assert [i["text"] for i in session.items() if i["type"] == "entry" and i["kind"] == "reply"] == [
+            "Pushed to GitHub. Second sentence."]                # one time
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_hold_cuts_the_audio_that_plays_and_no_limit_ends_the_connection(tmp_path: Path, store: CredentialStore,
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(connection_module, "PLAY_MARGIN_S", 0.3)
+
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        connection._play_margin_s = 0.3
+        await until(lambda: "<listen>" in session.played)
+        session.played.clear()
+        session.hold_playout = asyncio.Event()                   # the audio of the reply plays for a long time
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run it"})
+        await until(lambda: session.played == ["en|reply to run it"])
+        cleared = session.cleared
+        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        await wait_listening(conversation)
+        assert session.cleared == cleared + 1                    # the audio that waits is not played
+        session.hold_playout = None
+        await asyncio.sleep(0.6)                                 # longer than the limit of the playback
+        assert conversation.connected and connection.session is session and not session.left
+        assert session.played == ["en|reply to run it"]
+        await rig.server.call(OWNER, messages.HOLD, {"active": False})
+        await until(lambda: session.played[-1:] == ["<listen>"])
+        assert session.played == ["en|reply to run it", "en|reply to run it", "<listen>"]     # again, from its start
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_failed_report_of_an_item_that_a_hold_stopped_does_not_end_the_output(tmp_path: Path,
+                                                                               store: CredentialStore) -> None:
+    records: list[logging.LogRecord] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER, speech_side="app")
+        conversation = conversation_of(rig, OWNER)
+
+        def speech() -> list[JsonObject]:
+            return [i for i in session.items(messages.SPEECH_TOPIC) if i["type"] == "speech"]
+
+        async def report(item: JsonObject, event: str) -> None:
+            assert await rig.server.call(OWNER, messages.PLAYBACK, {
+                "output": item["output"], "index": item["index"], "event": event}) == {"request": None}
+
+        await until(lambda: len(speech()) == 1)
+        await report(speech()[0], "ended")                       # sound 1 at the connect
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"})
+        await until(lambda: len(speech()) == 3)
+        first, second = speech()[1], speech()[2]
+        await report(first, "started")
+        handler = Collector(level=logging.WARNING)
+        logging.getLogger(logs.ROOT).addHandler(handler)
+        try:
+            await rig.server.call(OWNER, messages.HOLD, {"active": True})
+            await report(first, "failed")                        # the app stopped its speech
+            await report(second, "failed")
+            await wait_listening(conversation)
+            await asyncio.sleep(1.5)                             # longer than PLAYBACK_REPORT_TIMEOUT of the test
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(handler)
+        assert len(speech()) == 3 and conversation.connected and conversation.held
+        assert not any("playback report" in r.getMessage() or "did not play" in r.getMessage() for r in records)
+        await rig.server.call(OWNER, messages.HOLD, {"active": False})
+        await until(lambda: len(speech()) == 5)
+        again = speech()[3:]
+        assert [(i["index"], i["text"], i["last"]) for i in again] == [(0, "Pushed to GitHub.", False),
+                                                                       (1, "Second sentence.", True)]
+        assert again[0]["output"] == again[1]["output"] != first["output"]
+        assert conversation.state == "Speaking"
+        await report(again[1], "ended")
+        await until(lambda: len(speech()) == 6)
+        assert (speech()[5]["kind"], speech()[5]["sound"]) == ("sound", 1)
+        await report(speech()[5], "ended")
+        await wait_listening(conversation)
+
+    run(tmp_path, store, scenario, changes={"livekit.playback_report_timeout_s": 1})
+
+
+def test_a_new_hello_ends_the_hold_and_the_held_outputs_stay_for_the_next_hold(tmp_path: Path,
+                                                                              store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        session.played.clear()
+        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run it"})
+        await until(lambda: any(i.get("text") == "reply to run it" for i in session.items()))
+        await wait_listening(conversation)
+
+        # The app sends Hello again in the call, then the hold at once: nothing is played.
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        assert not conversation.held
+        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        await until(lambda: session.types().count("history_end") == 2)
+        await asyncio.sleep(0.3)
+        assert session.played == [] and conversation.held
+        assert [i["hold"] for i in session.items() if i["type"] == "state"][-1] is True      # the state of this load
+
+        # The connection ends in the call. The call is over at the next connect: the reply is spoken.
+        rig.bot.connection_of(user=OWNER)._hello_at -= JOIN_EVENT_WAIT_S     # the Hello is not a new one
+        rig.server.app_leave(user=OWNER, sid=sid)
+        assert not conversation.held and not conversation.connected
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: "<listen>" in session.played)
+        await wait_listening(conversation)
+        assert [text for text in session.played if text != "<listen>"] == ["en|reply to run it"]
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_error_log_line_of_an_agent_is_a_status_only_for_a_present_administrator(tmp_path: Path,
+                                                                                   store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, _, _ = await rig.connect(user=OWNER)
+        guest_session, _, _ = await rig.connect(user=GUEST, administrator=False)
+        owner, guest = conversation_of(rig, OWNER), conversation_of(rig, GUEST)
+        await until(lambda: "<listen>" in session.played and "<listen>" in guest_session.played)
+        line = LogEvent("claude", "api", LogLevel.ERROR, "2026-12-16T08:00:00Z", "the tool of a command failed")
+        await rig.rig.client.link.dispatch(line)
+        assert owner.feedback.latest_status == {"kind": "error", "text": "the tool of a command failed"}
+        assert guest.feedback.latest_status is None
+        await asyncio.sleep(0.1)
+        assert "log" not in session.types() and "log" not in guest_session.types()      # no log item
+        assert not any("the tool of a command failed" in str(item) for item in guest_session.items())
+
+        owner.feedback.drop_cues()
+        rig.users.users[OWNER] = ("password-1", False)           # the flag is read when the line comes
+        await rig.rig.client.link.dispatch(line)
+        assert owner.feedback.latest_status is None and not owner.administrator
+        rig.users.users[GUEST] = ("password-2", True)
+        await rig.rig.client.link.dispatch(line)
+        assert guest.feedback.latest_status == {"kind": "error", "text": "the tool of a command failed"}
 
     run(tmp_path, store, scenario)
