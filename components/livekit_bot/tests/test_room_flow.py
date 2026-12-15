@@ -282,6 +282,7 @@ def test_a_typed_command_of_the_app_gets_each_result_of_its_delivery(tmp_path: P
     async def scenario(rig: BotRig) -> None:
         session, _, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)         # the first load ended: the entry is a new one
         assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run the tests"}) == {
             "request": "r1"}
         await until(lambda: "delivery" in session.types())
@@ -528,12 +529,13 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
         items = [i for _, _, i in session.sent[start:] if i["type"] in ("entry", "history_end")]
         texts = [(i.get("text"), i.get("history")) for i in items]
         end = texts.index((None, None))
-        assert texts[:end] == [("reply to command 1", True), ("command 2", True), ("reply to command 2", True)][-end:] \
-            or len(texts[:end]) == 4
-        assert items[end]["count"] == 4                                    # HISTORY_LOAD entries, the oldest first
-        assert [t for t, _ in texts[:end]] == ["command 1", "reply to command 1", "command 2", "reply to command 2"]
-        new = [t for t in texts[end + 1:]]
-        assert new == [("new", False), ("reply to new", False)]            # each entry comes one time
+        assert items[end]["count"] == end == 4                             # HISTORY_LOAD entries
+        assert all(history is True for _, history in texts[:end])
+        assert all(history is False for _, history in texts[end + 1:])
+        # The new command can be stored before or after the read of the load: each entry comes one time, in order.
+        order = ["command 1", "reply to command 1", "command 2", "reply to command 2", "new", "reply to new"]
+        got = [text for text, _ in texts[:end] + texts[end + 1:]]
+        assert got == order[-len(got):]
         spoken = next(i for i in items if i.get("text") == "command 2")
         assert (spoken["kind"], spoken["original"]) == ("spoken", "command 2, do it")   # the text before the guard
 

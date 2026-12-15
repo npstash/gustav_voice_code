@@ -68,7 +68,8 @@ class FakeSession:
 
     async def leave(self) -> None:
         self.left = True
-        self.server.sessions.pop(self.room, None)
+        if self.server.sessions.get(self.room) is self:         # not the session of a later join
+            del self.server.sessions[self.room]
 
     def items(self, topic: str = messages.CONTENT_TOPIC) -> list[JsonObject]:
         return [item for sent_topic, _, item in self.sent if sent_topic == topic]
