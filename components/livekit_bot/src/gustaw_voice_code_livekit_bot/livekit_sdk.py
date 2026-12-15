@@ -21,6 +21,7 @@ QUEUE_MS = 1000              # the audio that the source holds: capture_frame wa
 FRAME_MS = 20
 JOIN_TIMEOUT_S = 15.0       # the longest wait for the answer of the server to a join
 SUBSCRIBE_WAIT_S = 5.0      # the longest wait for the app to subscribe to the track speech
+PUBLISH_TIMEOUT_S = 10.0    # the longest wait for the room to take the track speech
 
 
 class LivekitSession:
@@ -150,7 +151,18 @@ class LivekitSession:
         self._source = rtc.AudioSource(SOURCE_RATE, 1, queue_size_ms=QUEUE_MS)
         track = rtc.LocalAudioTrack.create_audio_track(SPEECH_TRACK, self._source)
         options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
-        self._publication = await self._room.local_participant.publish_track(track, options)
+        # The wait does not depend on the call: the SDK does not end each call on a cancel.
+        publish = asyncio.ensure_future(self._room.local_participant.publish_track(track, options))
+        try:
+            done, _ = await asyncio.wait({publish}, timeout=PUBLISH_TIMEOUT_S)
+        except asyncio.CancelledError:
+            publish.cancel()
+            raise
+        if not done:
+            publish.add_done_callback(lambda late: late.cancelled() or late.exception())      # nobody reads it
+            publish.cancel()
+            raise RoomError(f"the room did not take the track {SPEECH_TRACK} in {PUBLISH_TIMEOUT_S:.0f} s")
+        self._publication = publish.result()
         # The first audio must not play before the app gets the track.
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self._publication.wait_for_subscription(), SUBSCRIBE_WAIT_S)

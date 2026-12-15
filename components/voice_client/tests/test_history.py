@@ -1,5 +1,6 @@
 """CI tests of the history store: the conversation entries of all conversations in one SQLite file."""
 import asyncio
+import os
 import sqlite3
 import stat
 from pathlib import Path
@@ -56,6 +57,36 @@ def test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first(t
         await store.close()
 
     asyncio.run(scenario())
+
+
+def test_a_read_makes_no_history_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                      caplog: pytest.LogCaptureFixture) -> None:
+    """A file that a read makes has the mode of the process, not the mode of the history file."""
+    is_file = Path.is_file
+    checks: list[Path] = []
+
+    def gone_after_the_check(self: Path) -> bool:
+        """The file gets another name between the first check of the read and its open."""
+        checks.append(self)
+        return len(checks) == 1 or is_file(self)
+
+    async def scenario() -> None:
+        path = tmp_path / "history.sqlite"
+        store = HistoryStore(path=path)
+        monkeypatch.setattr(Path, "is_file", gone_after_the_check)
+        assert await store.last(conversation=APP, count=5) == [] and not path.exists()
+        assert checks[0] == path and not caplog.records                     # no ERROR: there is no history
+        monkeypatch.undo()
+        await store.add(entry=HistoryEntry(conversation=APP, kind="reply", text="first", agent="claude"))
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert [entry.text for entry in await store.last(conversation=APP, count=5)] == ["first"]
+        await store.close()
+
+    earlier = os.umask(0o022)
+    try:
+        asyncio.run(scenario())
+    finally:
+        os.umask(earlier)
 
 
 def test_the_cleanup_deletes_the_entries_older_than_the_retention(tmp_path: Path) -> None:

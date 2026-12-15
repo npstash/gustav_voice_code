@@ -195,7 +195,13 @@ class HistoryStore:
     def _read_last(self, conversation: str, count: int, generation: int) -> list[HistoryEntry]:
         if not self.path.is_file():
             return []
-        connection = sqlite3.connect(self.path, timeout=10.0)
+        try:
+            # This open makes no file: a file that a read makes has not the mode of the history file.
+            connection = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=rw", timeout=10.0, uri=True)
+        except sqlite3.OperationalError:
+            if self.path.is_file():
+                raise
+            return []                       # the file got another name since the check
         try:
             rows = connection.execute(
                 f"SELECT {_COLUMNS} FROM entry WHERE conversation = ? ORDER BY id DESC LIMIT ?",

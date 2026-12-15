@@ -54,8 +54,9 @@ class LivekitBot:
             users=self.users, tokens=self.tokens, public_url=values.get_str(bot_settings.PUBLIC_URL_KEY),
             limit=LoginLimit(attempts_max=values.get_int("login.attempts_max"),
                              block_s=values.get_float("login.block_min") * 60,
+                             user_attempts_max=values.get_int("login.user_attempts_max"),
                              known=lambda user: self.endpoint.known(user=user)),
-            join=self.rooms.join)
+            join=self.rooms.join, trusted_proxies=bot_settings.trusted_proxies(conf=conf))
         self._listen = [str(address) for address in values.get_list("login.listen")]
         self._port = values.get_int("login.port")
         self._ended: asyncio.Future[int] | None = None

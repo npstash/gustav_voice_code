@@ -48,8 +48,14 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[BotRig, Clie
     return lines
 
 
-async def login(client: Client, user: str, password: str) -> tuple[int, JsonObject, str | None]:
-    response = await client.post("/v1/login", json={"user": user, "password": password})
+# The test client is a trusted proxy: the header X-Forwarded-For of a test gives the address of its login.
+PROXY: dict[str, JsonValue] = {"login.trusted_proxies": ["127.0.0.1"]}
+
+
+async def login(client: Client, user: str, password: str,
+                address: str | None = None) -> tuple[int, JsonObject, str | None]:
+    headers = {"X-Forwarded-For": address} if address is not None else {}
+    response = await client.post("/v1/login", json={"user": user, "password": password}, headers=headers)
     body = await response.json()
     assert isinstance(body, dict)
     return response.status, body, response.headers.get("Retry-After")
@@ -97,26 +103,108 @@ def test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only(tmp_p
     assert "password-1" not in text and "a wrong password" not in text and tokens[0] not in text
 
 
-def test_failed_logins_block_a_user_id_also_for_the_right_password(tmp_path: Path, store: CredentialStore) -> None:
+def test_failed_logins_block_their_address_for_each_user_id_and_no_other_address(tmp_path: Path,
+                                                                                 store: CredentialStore) -> None:
+    stranger, other, third, fourth = "203.0.113.5", "198.51.100.7", "198.51.100.8", "198.51.100.9"
+
     async def scenario(rig: BotRig, client: Client) -> None:
         for _ in range(2):
-            assert (await login(client, OWNER, "wrong"))[0] == 401
-        assert (await login(client, OWNER, "password-1"))[0] == 200     # a login that succeeds: the count is 0
-        for _ in range(3):
-            assert (await login(client, OWNER, "wrong"))[0] == 401      # the failed login number 3 starts the block
-        for password in ("password-1", "wrong"):
-            status, body, retry_after = await login(client, OWNER, password)
-            assert (status, body["error"]) == (429, "blocked")
-            assert retry_after is not None and 0 < int(retry_after) <= 60 and body["retry_after_s"] == int(retry_after)
+            assert (await login(client, OWNER, "wrong", stranger))[0] == 401
+        assert (await login(client, OWNER, "password-1", stranger))[0] == 200    # it changes no count
         for _ in range(4):
             assert (await client.post("/v1/login", data=b"not json")).status == 400   # no failed login is counted
-        for _ in range(3):
-            assert (await login(client, "nobody", "wrong"))[0] == 401   # an unknown user ID is counted too
-        assert (await login(client, "nobody", "wrong"))[0] == 429
-        assert (await login(client, "user-2", "password-2"))[0] == 200  # another user ID is not blocked
+        assert (await login(client, OWNER, "wrong", stranger))[0] == 401         # the failed login number 3
+        for user, password in ((OWNER, "password-1"), (OWNER, "wrong"), ("user-2", "password-2"), ("nobody", "x")):
+            status, body, retry_after = await login(client, user, password, stranger)
+            assert (status, body["error"]) == (429, "blocked")                   # each user ID, also the right one
+            assert retry_after is not None and 0 < int(retry_after) <= 60 and body["retry_after_s"] == int(retry_after)
+        assert (await login(client, OWNER, "password-1", other))[0] == 200       # the user is not blocked
+        # A user ID that exists and one that does not exist get the same answers.
+        answers = [[(await login(client, user, "wrong", address))[:2] for _ in range(4)]
+                   for user, address in ((OWNER, third), ("nobody", fourth))]
+        assert answers[0] == answers[1] and [status for status, _ in answers[0]] == [401, 401, 401, 429]
 
-    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, "login.block_min": 1.0})
-    assert lines.count(f"WARNING Login of {OWNER} is blocked: too many failed logins") == 1
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, "login.block_min": 1.0, **PROXY})
+    assert lines.count(f"WARNING Logins from {stranger} are blocked: too many failed logins") == 1
+    assert not any("is limited" in line for line in lines)
+
+
+def test_many_addresses_limit_a_user_id_to_its_known_addresses(tmp_path: Path, store: CredentialStore) -> None:
+    home, new = "192.0.2.10", "192.0.2.99"
+
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._refused = RefusedLoginLog(lines=50)
+        assert (await login(client, OWNER, "password-1", home))[0] == 200        # a known address of the user
+        for number in range(6):                                                  # two failed logins of each address
+            assert (await login(client, OWNER, "wrong", f"203.0.113.{number // 2}"))[0] == 401
+        status, body, retry_after = await login(client, OWNER, "password-1", new)
+        assert (status, body["error"]) == (429, "blocked") and retry_after is not None   # also the right password
+        assert (await login(client, OWNER, "password-1", home))[0] == 200        # the known address is not limited
+        assert (await login(client, OWNER, "wrong", home))[0] == 401
+        assert (await login(client, "user-2", "password-2", new))[0] == 200      # another user ID is not limited
+        for number in range(6):
+            assert (await login(client, "hunter2horse", "wrong", f"198.51.100.{number // 2}"))[0] == 401
+        unknown = await login(client, "hunter2horse", "wrong", new)              # the answer of a user that exists
+        assert (unknown[0], unknown[1]["error"], unknown[1]["message"]) == (status, body["error"], body["message"])
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, "login.user_attempts_max": 6,
+                                                    "login.block_min": 1.0, **PROXY})
+    limited = "is limited to its known addresses: too many failed logins"
+    assert lines.count(f"WARNING Login of {OWNER} {limited}") == 1
+    assert f"WARNING Login of an unknown user ID {limited}" in lines
+    assert not any("Logins from" in line for line in lines)                      # no address got its number
+
+
+def test_the_log_gets_no_unknown_user_id_and_an_address_only_at_the_start_of_its_block(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """A person can type the password into the field of the user ID."""
+    address = "203.0.113.77"
+
+    async def scenario(rig: BotRig, client: Client) -> None:
+        assert (await login(client, OWNER, "wrong", address))[0] == 401
+        for _ in range(2):
+            assert (await login(client, "hunter2horse", "wrong", address))[0] == 401
+        assert (await login(client, "hunter2horse", "wrong", address))[0] == 429
+        assert (await login(client, OWNER, "password-1", "198.51.100.1"))[0] == 200
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, **PROXY})
+    text = "\n".join(lines)
+    assert "hunter2horse" not in text
+    assert lines.count("INFO Login of an unknown user ID failed") == 2 and f"INFO Login of {OWNER} failed" in lines
+    assert any(line.startswith("INFO Login of an unknown user ID refused: blocked for") for line in lines)
+    assert [line for line in lines if address in line] == [
+        f"WARNING Logins from {address} are blocked: too many failed logins"]
+    assert "198.51.100.1" not in text
+
+
+def test_the_header_of_a_sender_that_is_no_trusted_proxy_gives_no_address(tmp_path: Path,
+                                                                         store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        for number in range(3):                                      # a new address in the header of each login
+            assert (await login(client, OWNER, "wrong", f"203.0.113.{number}"))[0] == 401
+        assert (await login(client, OWNER, "wrong", "203.0.113.200"))[0] == 429      # the sender is blocked
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3})
+    assert sum("its sender is no trusted proxy" in line for line in lines) == 1
+    assert "WARNING Logins from 127.0.0.1 are blocked: too many failed logins" in lines
+
+
+def test_a_trusted_proxy_gives_the_address_and_one_ipv6_network_is_one_address(tmp_path: Path,
+                                                                             store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        for number in range(3):                                      # three addresses of one network
+            assert (await login(client, OWNER, "wrong", f"2001:db8:1:2:{number}::1"))[0] == 401
+        assert (await login(client, OWNER, "password-1", "2001:db8:1:2:ffff::9"))[0] == 429
+        assert (await login(client, OWNER, "password-1", "2001:db8:1:3::9"))[0] == 200       # another network
+        # A client cannot give the last address of the header: the proxy adds it.
+        for _ in range(3):
+            assert (await login(client, OWNER, "wrong", "198.51.100.1, 203.0.113.9"))[0] == 401
+        assert (await login(client, OWNER, "password-1", "198.51.100.2, 203.0.113.9"))[0] == 429
+        assert (await login(client, OWNER, "password-1", "198.51.100.1"))[0] == 200
+
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 3, **PROXY})
+    assert "WARNING Logins from 2001:db8:1:2::/64 are blocked: too many failed logins" in lines
+    assert not any("is no trusted proxy" in line for line in lines)
 
 
 def test_the_endpoint_listens_on_each_address_that_is_available(tmp_path: Path, store: CredentialStore) -> None:
@@ -150,20 +238,39 @@ def test_livekit_bot_alone_without_a_login_address_ends_with_an_error(tmp_path: 
 def test_a_flood_of_refused_logins_gives_a_few_log_lines_and_a_number(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: BotRig, client: Client) -> None:
         rig.bot.endpoint._refused = RefusedLoginLog(lines=5, interval_s=0.4)
-        for number in range(120):
-            await login(client, f"random-{number % 40}", "wrong")           # failed logins, blocks and refused ones
-        for _ in range(5):
-            assert (await login(client, OWNER, "wrong"))[0] == 401
-        assert (await login(client, OWNER, "password-1"))[0] == 429
+        for number in range(120):                                   # failed logins, blocks and refused ones
+            await login(client, f"random-{number % 40}", "wrong", f"198.51.100.{number % 40}")
+        for number in range(5):
+            assert (await login(client, OWNER, "wrong", f"203.0.113.{number}"))[0] == 401
+        assert (await login(client, OWNER, "password-1", "203.0.113.50"))[0] == 429
         await asyncio.sleep(1.0)
 
-    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 5})
-    written = [line for line in lines if "Login of" in line]
+    lines = run(tmp_path, store, scenario, changes={"login.attempts_max": 2, "login.user_attempts_max": 5, **PROXY})
+    written = [line for line in lines if "Login of" in line or "Logins from" in line]
     assert len(written) <= 6
-    # The block of a user that exists is always in the log.
-    assert written.count(f"WARNING Login of {OWNER} is blocked: too many failed logins") == 1
+    # The limit of a user that exists is always in the log.
+    assert written.count(f"WARNING Login of {OWNER} is limited to its known addresses: too many failed logins") == 1
     numbers = [int(line.split("Login endpoint: ")[1].split(" ")[0]) for line in lines if "more refused logins" in line]
     assert numbers and sum(numbers) >= 120                                   # each other one is counted
+
+
+def test_a_connection_with_no_complete_request_closes_after_a_time(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig, client: Client) -> None:
+        rig.bot.endpoint._idle_timeout_s = 0.3
+        await rig.bot.endpoint.start(addresses=["127.0.0.1"], port=38992)
+        for start in (b"POST /v1/login HTTP/1.1\r\nHost: x\r\n", b""):         # a part of the headers; nothing
+            reader, writer = await asyncio.open_connection("127.0.0.1", 38992)
+            writer.write(start)
+            assert await asyncio.wait_for(reader.read(), 3) == b""             # the server closes; no answer
+            writer.close()
+        async with aiohttp.ClientSession() as session:                         # a slow login is not cut
+            rig.server.hold_joins = asyncio.Event()
+            asyncio.get_running_loop().call_later(0.8, rig.server.hold_joins.set)
+            async with session.post("http://127.0.0.1:38992/v1/login",
+                                    json={"user": OWNER, "password": "password-1"}) as response:
+                assert response.status == 200
+
+    run(tmp_path, store, scenario)
 
 
 def test_a_body_that_does_not_end_is_refused_after_a_time(tmp_path: Path, store: CredentialStore) -> None:

@@ -5,6 +5,7 @@ not the one of the source, and a frame whose data is shorter than its samples.
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 from collections.abc import Iterator
@@ -51,10 +52,14 @@ class Publication:
 
 
 class Participant:
+    publish_never_ends = False
+
     def register_rpc_method(self, method: str, handler: object) -> None:
         raise RuntimeError("no registration")
 
     async def publish_track(self, track: object, options: object) -> Publication:
+        if Participant.publish_never_ends:
+            await asyncio.Event().wait()
         return Publication()
 
     async def unpublish_track(self, sid: str) -> None:
@@ -96,7 +101,7 @@ def fake_sdk() -> Iterator[None]:
     names = ("livekit.rtc", "gustaw_voice_code_livekit_bot.livekit_sdk")
     earlier = {name: sys.modules.pop(name) for name in names if name in sys.modules}
     sys.modules["livekit.rtc"] = rtc
-    AudioSource.made, Room.left = [], 0
+    AudioSource.made, Room.left, Participant.publish_never_ends = [], 0, False
     try:
         yield
     finally:

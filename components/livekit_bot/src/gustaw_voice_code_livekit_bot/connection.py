@@ -26,7 +26,7 @@ from gustaw_voice_code_voice_client.speech import SpeechItem
 
 from . import messages
 from .messages import RpcRefused
-from .sdk import RoomSession
+from .sdk import RoomError, RoomSession
 from .users import User, UserStoreError
 
 log = logs.get("watchdog")
@@ -205,13 +205,19 @@ class Connection:
         self._touch()
 
     async def _rejoin_wait(self, wait_s: float) -> None:
-        """No join event came after a leave: the Hello was one of the app that left."""
+        """No join event came for the app of a call: the call was one of an app that left."""
         await asyncio.sleep(wait_s)
         self._rejoin_timer = None
         log_capture.info("The app of %s left its room", self.user)
         self._end(reason="the app left")
         self._sid = None
         self._touch()
+
+    def _wait_join_event(self) -> None:
+        """The app is known only from a call: its presence ends when no join event comes in time. No leave
+        event comes for such a presence."""
+        self._stop_rejoin_timer()
+        self._rejoin_timer = asyncio.get_running_loop().create_task(self._rejoin_wait(wait_s=JOIN_EVENT_WAIT_S))
 
     def _stop_rejoin_timer(self) -> None:
         if self._rejoin_timer is not None:
@@ -315,9 +321,14 @@ class Connection:
     async def rpc(self, method: str, caller: str, payload: str) -> str:
         if caller != self.user:
             raise RpcRefused(messages.BAD_REQUEST, "only the user of the room can call")
+        if self.session is None:
+            # livekit_bot leaves the room or lost it: no item can go to the app. A call can still come.
+            raise RpcRefused(messages.BAD_REQUEST, "the service is not in the room")
         if self._sid is None:
-            # The room tells the join of a participant some time after the join: a call can come first.
+            # The room tells the join of a participant some time after the join: a call can come first. A call
+            # can also come after the leave event of its app.
             self.participant_joined(identity=caller, sid=CALL_SID)
+            self._wait_join_event()
         if self.conversation is not None and not self._read_user(conversation=self.conversation):
             # Only the check in an interval ends the connection: the file can be half-written now.
             raise RpcRefused(messages.NOT_ALLOWED, "the user does not exist")
@@ -371,6 +382,8 @@ class Connection:
             self._seen.set()
         self._greeted = True
         self._seen_until = now + (JOIN_EVENT_WAIT_S if self._sid == CALL_SID else PRESENCE_GRACE_S)
+        if self._sid == CALL_SID:
+            self._wait_join_event()             # the time for the join event starts again at each Hello
         self._start_conversation(conversation=conversation)
         conversation.start_connection(speech_side=self._side)
         log_capture.info("Hello of %s: speech side %s, app version %s", self.user, self._side.value,
@@ -415,7 +428,11 @@ class Connection:
             await self._send(topic=messages.SPEECH_TOPIC, load=load, item=messages.sounds_item(
                 sounds=[(number, self._client.sound(number=number)) for number in (1, 2, 3)]))
         else:
-            await session.start_speech()
+            try:
+                await session.start_speech()
+            except RoomError:
+                self._lost(session=session, what="the track speech")
+                return
         if load == self._load and self._hello:
             self._speech_ready.set()
             await conversation.listen_sound()
