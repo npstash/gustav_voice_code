@@ -50,7 +50,8 @@ class RoomSession(Protocol):
         ...
 
     async def start_speech(self) -> None:
-        """Publish the audio track ``speech``. Return when a participant gets it, or after a short wait."""
+        """Publish the audio track ``speech``. Return when a participant gets it, or after a short wait. Raise
+        RoomError when the room does not take the track in time."""
         ...
 
     async def stop_speech(self) -> None:

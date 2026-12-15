@@ -562,6 +562,7 @@ class Conversation:
                 self.feedback.on_status(status)
                 self.front.on_agent()
         elif isinstance(event, ReplyEvent):
+            self.feedback.drop_cues()                   # a status can hold the first words of this reply
             asyncio.get_running_loop().create_task(self._speak_reply(event))
         elif isinstance(event, LogEvent):
             # An ERROR line of the current agent is also a status for the cues. Other levels are never spoken.
@@ -574,6 +575,8 @@ class Conversation:
         elif isinstance(event, NoticeEvent):
             # A notice of the broker stream about another agent is not given.
             if current or event.session is not None:
+                if event.kind in END_NOTICES:
+                    self.feedback.drop_cues()
                 if event.kind is NoticeKind.BACKGROUND_RESULT and event.language in self.shared.voices.languages():
                     self._set_language(event.language)      # like a reply
                 asyncio.get_running_loop().create_task(self._speak(self._entry_output(

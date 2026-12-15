@@ -449,3 +449,28 @@
 - 20261215-69 Opus-5.5 374c784583e8 Only the first Hello after a join event gets its start items at once; a repeated one waits at most PRESENCE_GRACE for a join event
 - 20261215-70 Opus-5.5 374c784583e8 An output that waits while the speech side changes is made again for the new side
 - 20261215-71 Opus-5.5 374c784583e8 The local file must give the system of each secret, also when the environment gives the value
+- 20261215-72 Nestor 6aa39c2fabfd The failed logins are counted for each network address as well as for each user ID
+- 20261215-73 Fable-5.2 6aa39c2fabfd An address with LOGIN_ATTEMPTS_MAX failed logins in a LOGIN_WINDOW of 30 min is blocked for LOGIN_BLOCK, for each user ID; this replaces the block of a user ID
+- 20261215-74 Fable-5.2 6aa39c2fabfd A user ID with LOGIN_USER_ATTEMPTS_MAX failed logins from all addresses in LOGIN_WINDOW is limited for LOGIN_BLOCK: its logins are refused, but not from its known addresses
+- 20261215-75 Fable-5.2 6aa39c2fabfd A known address of a user ID is an address of a login of that user ID that succeeded since the start of the process; livekit_bot keeps the last LOGIN_KNOWN_ADDRESSES_MAX of each user ID in memory
+- 20261215-76 Fable-5.2 6aa39c2fabfd A login that succeeds changes no count of failed logins
+- 20261215-77 Fable-5.2 6aa39c2fabfd A refused login is not checked with the user store and is not counted
+- 20261215-78 Fable-5.2 6aa39c2fabfd The address of a login is the sender of the connection; X-Forwarded-For counts only from a sender in LOGIN_TRUSTED_PROXIES, and gives its last address that is no trusted proxy
+- 20261215-79 Fable-5.2 6aa39c2fabfd A missing X-Forwarded-For, or a text there that is no address, gives the sender as the address
+- 20261215-80 Fable-5.2 6aa39c2fabfd The addresses of one IPv6 network with a prefix of 64 bits count as one address
+- 20261215-81 Fable-5.2 6aa39c2fabfd The addresses and the user IDs of the login limit each have their own maximum LOGIN_TRACKED_MAX
+- 20261215-82 Fable-5.2 6aa39c2fabfd The log gets a network address only at the start of the block of that address
+- 20261215-83 Fable-5.2 6aa39c2fabfd The log gets a user ID only when the user store has it
+- 20261215-84 Fable-5.2 6aa39c2fabfd A login with X-Forwarded-For from a sender that is no trusted proxy gives one WARNING in the life of the process
+- 20261215-85 Fable-5.2 6aa39c2fabfd An app that livekit_bot knows only from a call must get its join event in JOIN_EVENT_WAIT, from each Hello again; else its connection ends
+- 20261215-86 Fable-5.2 6aa39c2fabfd livekit_bot refuses each call with bad_request while it is not in the room
+- 20261215-87 Fable-5.2 6aa39c2fabfd A room that does not take the track speech in PUBLISH_TIMEOUT is a lost connection
+- 20261215-88 Fable-5.2 6aa39c2fabfd A connection of the login endpoint with no complete request closes after LOGIN_IDLE_TIMEOUT
+- 20261215-89 Fable-5.2 6aa39c2fabfd A read of the history opens the file without the right to make it
+- 20261215-90 Fable-5.2 cecc460046fc A login with no known address of the client gets no block and no count of an address, and makes no known address; the limit of its user ID applies
+- 20261215-91 Fable-5.2 cecc460046fc The address of the client is not known when a sender that is no trusted proxy sends X-Forwarded-For, or the header of a trusted proxy gives no address of a client; this replaces 20261215-79
+- 20261215-92 Fable-5.2 cecc460046fc Each login with no known address gives a WARNING with the cause, the key and the address of the sender, with the limit of the lines of refused logins; this replaces 20261215-84
+- 20261215-93 Fable-5.2 cecc460046fc A network with the prefix length 0 in LOGIN_TRUSTED_PROXIES stops the start
+- 20261215-94 Fable-5.2 cecc460046fc A reply, or a notice that ends the work, drops each status cue of its conversation that did not start to play, and the latest status
+- 20261215-95 Fable-5.2 cecc460046fc The sender of an output can drop it until its delivery starts in a channel; a dropped output starts no gap
+- 20261215-96 Fable-5.2 cecc460046fc A new entry waits for its history write before livekit_bot selects the load of its content item

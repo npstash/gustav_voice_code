@@ -19,7 +19,7 @@ from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.agent_client import AgentClient
 from gustaw_voice_code_voice_client.client import Conversation
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, EntryKey, Output, OutputKind
 from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES
 
 OWNER, GUEST = "user-1", "user-2"
@@ -223,6 +223,128 @@ def test_a_second_hello_of_an_app_that_leaves_ends_after_a_wait(tmp_path: Path, 
         await until(lambda: any(i["type"] == "history_end" for _, _, i in session.sent[start:]))
 
     run(tmp_path, store, scenario)
+
+
+def test_an_entry_whose_history_write_ends_after_the_next_hello_goes_to_the_app(tmp_path: Path,
+                                                                               store: CredentialStore) -> None:
+    """The entry comes while no app is there, and it is not in the history that the next Hello reads."""
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        await until(lambda: "<listen>" in session.played)
+        rig.server.app_leave(user=OWNER, sid=sid)
+        written: asyncio.Future[EntryKey | None] = asyncio.get_running_loop().create_future()
+        channel, = connection.output_channels()
+        delivery = await channel.prepare(Output(OutputKind.REPLY, "a late entry", "en", entry=written))
+        sending = asyncio.ensure_future(delivery())
+        await asyncio.sleep(0.05)
+        rig.server.app_join(user=OWNER)
+        start = len(session.items())
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: any(item["type"] == "history_end" for item in session.items()[start:]))
+        assert not any(item.get("text") == "a late entry" for item in session.items())
+        written.set_result(EntryKey(generation=0, id=1_000_000))                 # the write ends now
+        await asyncio.wait_for(sending, 5)
+        late, = [item for item in session.items() if item.get("text") == "a late entry"]
+        assert late["history"] is False and late["id"] == 1_000_000
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_call_after_the_leave_event_of_its_app_makes_no_presence_that_stays(
+        tmp_path: Path, store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SDK can handle a call after the leave event of its app. No leave event comes for that presence."""
+    monkeypatch.setattr(connection_module, "JOIN_EVENT_WAIT_S", 0.5)
+
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        connection, conversation = rig.bot.connection_of(user=OWNER), conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        start = len(session.sent)
+
+        rig.server.app_leave(user=OWNER, sid=sid)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})            # a Hello after the leave event
+        assert connection.present and conversation.connected
+        await until(lambda: not connection.present, timeout=2)
+        assert not conversation.connected and session.sent[start:] == []         # no item went to a gone app
+
+        assert await code_of(rig.server.call(OWNER, messages.PLAYBACK, {"output": "o", "index": 0, "event": "ended"})) \
+            == messages.NO_HELLO                                                 # another call after the leave
+        assert connection.present
+        await until(lambda: not connection.present, timeout=2)
+
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await asyncio.sleep(0.3)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})            # the wait starts again
+        await asyncio.sleep(0.3)
+        assert connection.present and conversation.connected
+        await until(lambda: not connection.present, timeout=2)
+        assert not conversation.connected and session.sent[start:] == []
+        await until(lambda: session.left, timeout=3)                             # ROOM_KEEP applies
+
+        new_session = await rig.login(user=OWNER)                                # a call before the join event
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await asyncio.sleep(0.2)
+        rig.server.app_join(user=OWNER)
+        await until(lambda: "<listen>" in new_session.played)
+        await asyncio.sleep(0.6)
+        assert connection.present and conversation.connected                     # the join event came in the wait
+
+    run(tmp_path, store, scenario, changes={"livekit.room_keep_s": 1})
+
+
+def test_a_call_is_refused_while_livekit_bot_is_not_in_the_room(tmp_path: Path, store: CredentialStore) -> None:
+    """A Hello on a room connection that livekit_bot leaves must get no Welcome: no item can follow it."""
+    async def scenario(rig: BotRig) -> None:
+        session, _, welcome = await rig.connect(user=OWNER)
+        connection = rig.bot.connection_of(user=OWNER)
+        await until(lambda: "<listen>" in session.played)
+        held = asyncio.Event()
+        rig.server.hold_joins = held                                             # the next join does not end yet
+        connection.disconnected()                                                # as after a lost room
+        calls: list[tuple[str, JsonObject]] = [(messages.HELLO, {"protocol": 1}),
+                                               (messages.TYPED, {"request": "r1", "text": "x"})]
+        for method, body in calls:
+            assert await code_of(rig.server.call(OWNER, method, body)) == messages.BAD_REQUEST
+        assert not connection.present
+        held.set()
+        await until(lambda: rig.bot.rooms.joined(user=OWNER))                    # livekit_bot is in the room again
+        rig.server.app_join(user=OWNER)
+        again = await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        assert again["load"] == int(str(welcome["load"])) + 1                    # the refused Hello took no number
+
+    run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1})
+
+
+def test_a_room_that_does_not_take_the_track_speech_is_a_lost_connection(tmp_path: Path,
+                                                                        store: CredentialStore) -> None:
+    lines: list[str] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            lines.append(record.getMessage())
+
+    async def scenario(rig: BotRig) -> None:
+        logging.getLogger(logs.ROOT).addHandler(Collector(level=logging.WARNING))
+        session = await rig.login(user=OWNER)
+        session.refuse_track = True
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: session.left)
+        await until(lambda: rig.bot.rooms.joined(user=OWNER))                    # the room link joined again
+        new_session = rig.server.sessions[f"voice_code.{OWNER}"]
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: "<listen>" in new_session.played)
+
+    try:
+        run(tmp_path, store, scenario, changes={"livekit.rejoin_s": 0.1})
+    finally:
+        for handler in list(logging.getLogger(logs.ROOT).handlers):
+            if isinstance(handler, Collector):
+                logging.getLogger(logs.ROOT).removeHandler(handler)
+    assert f"The room of {OWNER} did not take the track speech in time: the connection is lost" in lines
+    assert not any("a task failed" in line for line in lines)
 
 
 def test_each_hello_has_a_new_load_number_and_no_item_of_an_earlier_load_follows_its_welcome(

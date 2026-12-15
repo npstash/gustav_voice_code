@@ -18,8 +18,14 @@ livekit:
 login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
   listen: ["127.0.0.1"]        # LOGIN_LISTEN: the addresses of the endpoint
   port: 38447                  # LOGIN_PORT
-  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins of one user ID in 60 s that start a block
-  block_min: 30.0                # LOGIN_BLOCK: the time in which each login of a blocked user ID is refused
+  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
+  block_min: 30.0                # LOGIN_BLOCK: the time of a block of an address and of a limit of a user ID
+  user_attempts_max: 20        # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one user ID from all addresses in 30 min
+                               # that limit the user ID to its known addresses
+  # LOGIN_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
+  # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
+  # Behind a proxy, local.yaml must give it: else no address is blocked, and each login gives a WARNING.
+  trusted_proxies: []
 
 users:
   provider: file               # USER_STORE_PROVIDER

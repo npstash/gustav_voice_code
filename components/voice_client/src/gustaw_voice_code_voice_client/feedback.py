@@ -153,6 +153,7 @@ class SpeechChannel:
                 ready.set()
 
         producer = asyncio.ensure_future(produce())
+        producer.add_done_callback(lambda made: made.cancelled() or made.exception())   # of a dropped output
         try:
             await ready.wait()
         except BaseException:
@@ -201,6 +202,7 @@ class Feedback:
         self._timer: asyncio.Task[None] | None = None
         self._last_on_demand = -1e9
         self._cueing = False
+        self._cues = 0                 # the number of drop_cues calls: a cue of an earlier number is not wanted
         self._has_status = asyncio.Event()
 
     @property
@@ -243,6 +245,13 @@ class Feedback:
             self._timer.cancel()
             self._timer = None
 
+    def drop_cues(self) -> None:
+        """The reply came, or the notice that ends the work: each cue that did not start to play is dropped, and
+        the status of the ended work is not spoken any more. A cue that plays ends normally."""
+        self._cues += 1
+        self.latest_status = None
+        self._has_status.clear()
+
     def _restart_timer(self, first: bool = False) -> None:
         if self._timer is not None:
             self._timer.cancel()
@@ -276,8 +285,10 @@ class Feedback:
         language = status.get("language")
         log.debug("Status cue (%s): %s", why, cue)
         self._cueing = True
+        number = self._cues
         try:
-            await self.say(cue, language if isinstance(language, str) else None, kind=OutputKind.CUE)
+            output = Output(OutputKind.CUE, cue, language if isinstance(language, str) else self.language)
+            await self.outputs.send(output, wanted=lambda: number == self._cues)
         finally:
             self._cueing = False
 

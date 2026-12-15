@@ -15,15 +15,18 @@ from pathlib import Path
 import jwt
 import pytest
 from fake_livekit import API_KEY, API_SECRET
-from fake_rtc import AudioSource, Room, fake_sdk
+from fake_rtc import AudioSource, Participant, Room, fake_sdk
 
 from gustaw_voice_code_livekit_bot import messages
-from gustaw_voice_code_livekit_bot.login import LoginLimit
+from gustaw_voice_code_livekit_bot import settings as bot_settings
+from gustaw_voice_code_livekit_bot.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
+from gustaw_voice_code_livekit_bot.login import LimitStart, LoginLimit
 from gustaw_voice_code_livekit_bot.messages import MessageError
 from gustaw_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
 from gustaw_voice_code_livekit_bot.sdk import RoomError
 from gustaw_voice_code_livekit_bot.users import FileUserStore, User, UserStoreError, make_store
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
+from gustaw_voice_code_voice_client.config import ConfigError
+from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustaw_voice_code_voice_client.pcm import Pcm
 
 USERS = """users:
@@ -92,28 +95,138 @@ class Clock:
         return self.now
 
 
-def test_the_login_limit_blocks_a_user_id_after_too_many_failed_logins() -> None:
+def test_the_login_limit_blocks_an_address_after_too_many_failed_logins() -> None:
     clock = Clock()
     limit = LoginLimit(attempts_max=5, block_s=1800, clock=clock)
+    nothing, block = LimitStart(address=False, user=False), LimitStart(address=True, user=False)
+    for number in range(4):
+        assert limit.failed(user=f"user-{number}", address="a") == nothing       # each user ID counts
+        clock.now += 500                              # 5 failed logins in 2000 s: only 4 are in the 1800 s
+    assert limit.failed(user="owner", address="a") == nothing and limit.refused_s(user="owner", address="a") == 0
     for _ in range(4):
-        assert not limit.failed(user="owner")
-        clock.now += 20                               # 4 failed logins in 80 s: only 3 are in the 60 s
-    assert not limit.failed(user="owner") and limit.blocked_s(user="owner") == 0
-    for _ in range(3):
-        clock.now += 1
-        assert not limit.failed(user="nobody")        # an unknown user ID counts too
-    assert not limit.failed(user="nobody")
-    assert limit.failed(user="nobody")                # the failed login number 5 in 60 s starts the block
-    assert limit.blocked_s(user="nobody") == 1800 and limit.blocked_s(user="owner") == 0
+        clock.now += 15                               # a slow guess
+        assert limit.failed(user="owner", address="b") == nothing
+    limit.succeeded(user="guest", address="b")        # a login that succeeds changes no count
+    assert limit.failed(user="owner", address="b") == block   # the failed login number 5 in 1800 s
+    assert limit.refused_s(user="owner", address="b") == limit.refused_s(user="guest", address="b") == 1800
+    assert limit.refused_s(user="owner", address="c") == 0    # the user ID is not blocked
     clock.now += 1799
-    assert limit.blocked_s(user="nobody") == 1        # a login in the block does not extend it
+    assert limit.refused_s(user="owner", address="b") == 1    # a login in the block does not extend it
     clock.now += 1
-    assert limit.blocked_s(user="nobody") == 0
-    assert not limit.failed(user="nobody")            # the count started again
+    assert limit.refused_s(user="owner", address="b") == 0
+    assert limit.failed(user="owner", address="b") == nothing     # the count started again
+
+
+def test_one_try_each_15_s_from_one_address_gets_few_password_checks_in_a_day() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=5, block_s=1800, clock=clock)
+    checks = 0
+    for _ in range(5760):
+        if limit.refused_s(user="owner", address="a") == 0:
+            checks += 1
+            limit.failed(user="owner", address="a")
+        clock.now += 15
+    assert checks <= 5 * 48
+
+
+def test_the_login_limit_limits_a_user_id_to_its_known_addresses() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=5, block_s=1800, user_attempts_max=20, clock=clock, known_addresses_max=3)
+    limit.succeeded(user="owner", address="home")
+    for number in range(19):
+        assert not limit.failed(user="owner", address=f"a{number // 5}").user
+        clock.now += 1
+    assert limit.refused_s(user="owner", address="new") == 0
+    assert limit.failed(user="owner", address="a4") == LimitStart(address=False, user=True)   # number 20
+    assert limit.refused_s(user="owner", address="new") == 1800       # also for the right password
+    assert limit.refused_s(user="owner", address="home") == 0         # a known address is not limited
+    assert limit.refused_s(user="guest", address="new") == 0          # another user ID is not limited
     for _ in range(4):
-        assert not limit.failed(user="guest")
-    limit.succeeded(user="guest")                     # a login that succeeds starts the count again
-    assert not limit.failed(user="guest") and limit.blocked_s(user="guest") == 0
+        assert limit.failed(user="owner", address="home") == LimitStart(address=False, user=False)
+    assert limit.failed(user="owner", address="home").address         # a known address has its own block
+    assert limit.refused_s(user="owner", address="home") == 1800
+    clock.now += 1800
+    assert limit.refused_s(user="owner", address="new") == 0 and limit.tracked_users == 0
+    for address in ("work", "train", "hotel"):                       # the oldest known address goes
+        limit.succeeded(user="owner", address=address)
+    limit.succeeded(user="owner", address="work")
+    for number in range(20):
+        limit.failed(user="owner", address=f"b{number // 4}")
+    assert [limit.refused_s(user="owner", address=address) > 0 for address in ("home", "work", "train", "hotel")] \
+        == [True, False, False, False]
+
+
+def test_many_addresses_get_few_password_checks_of_one_user_id_in_a_day() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=5, block_s=1800, user_attempts_max=20, clock=clock)
+    checks = 0
+    for second in range(0, 86400, 10):                                # a new address every 10 s
+        address = f"a{second}"
+        if limit.refused_s(user="owner", address=address) == 0:
+            checks += 1
+            limit.failed(user="owner", address=address)
+        clock.now += 10
+    assert checks <= 20 * 48
+
+
+def test_the_address_of_a_login_is_the_last_one_of_the_header_that_a_trusted_proxy_gives() -> None:
+    trusted = networks(values=["172.18.0.0/16", "10.0.0.1", "fd00:1::/64"])
+    proxy = "172.18.0.5"
+    cases: list[tuple[str | None, list[str], str | None]] = [
+        ("203.0.113.9", [], "203.0.113.9"),                                   # a client with no proxy
+        ("fe80::1%eth0", [], "fe80::/64"),
+        (proxy, ["198.51.100.1"], "198.51.100.1"),
+        (proxy, ["6.6.6.6, 198.51.100.1"], "198.51.100.1"),                   # the client wrote the first one
+        (proxy, ["6.6.6.6", "198.51.100.1"], "198.51.100.1"),                 # two headers
+        (proxy, ["198.51.100.1, 10.0.0.1 ,172.18.0.9"], "198.51.100.1"),      # a second trusted proxy
+        (proxy, ["2001:db8:1:2:aaaa:bbbb:cccc:dddd"], "2001:db8:1:2::/64"),   # an IPv6 network is one address
+        (proxy, ["::ffff:198.51.100.1"], "198.51.100.1"),                     # IPv4 in the IPv6 form
+        ("fd00:1::5", ["198.51.100.1"], "198.51.100.1"),
+        ("::ffff:172.18.0.5", ["198.51.100.1"], "198.51.100.1"),
+        (None, ["198.51.100.1"], NO_ADDRESS), ("a unix socket", [], NO_ADDRESS),
+        # The address of the client is not known.
+        ("203.0.113.9", ["198.51.100.1"], None),                              # a sender that is not trusted
+        ("172.19.0.5", ["198.51.100.1"], None),
+        (proxy, ["198.51.100.1, unknown"], None),                             # no address
+        (proxy, ["198.51.100.1:4711"], None),
+        (proxy, ["172.18.0.9, 10.0.0.1"], None),                              # only trusted proxies
+        (proxy, [""], None),
+        (proxy, [], None)]                                                    # no header
+    for peer, forwarded, expected in cases:
+        found = client_address(peer=peer, forwarded=forwarded, trusted=trusted)
+        assert found.address == expected, (peer, forwarded)
+        assert (TRUSTED_PROXIES_KEY in found.problem) is (expected is None)   # the cause names the key
+    not_trusted = client_address(peer="172.19.0.5", forwarded=["hunter2, 198.51.100.1"], trusted=trusted)
+    assert "the sender 172.19.0.5 " in not_trusted.problem and "hunter2" not in not_trusted.problem
+    no_client = client_address(peer=proxy, forwarded=["hunter2"], trusted=trusted)
+    assert f"the trusted proxy {proxy} " in no_client.problem and "hunter2" not in no_client.problem
+    assert client_address(peer=proxy, forwarded=[], trusted=[]).address == proxy             # the default: no proxy
+    assert client_address(peer=proxy, forwarded=["198.51.100.1"], trusted=[]).address is None
+
+
+def test_a_login_with_no_known_address_has_only_the_limit_of_its_user_id() -> None:
+    clock = Clock()
+    limit = LoginLimit(attempts_max=2, block_s=1800, user_attempts_max=5, clock=clock)
+    for _ in range(4):
+        assert limit.failed(user="owner", address=None) == LimitStart(address=False, user=False)
+        assert limit.refused_s(user="owner", address=None) == 0       # no block of an address
+    assert limit.tracked_addresses == 0
+    limit.succeeded(user="owner", address=None)                       # it makes no known address
+    assert limit.failed(user="owner", address=None) == LimitStart(address=False, user=True)
+    assert limit.refused_s(user="owner", address=None) == limit.refused_s(user="owner", address="new") == 1800
+    assert limit.refused_s(user="guest", address=None) == 0
+
+
+def test_the_trusted_proxies_are_a_list_of_addresses_or_networks() -> None:
+    check = bot_settings.VALIDATORS[TRUSTED_PROXIES_KEY]
+    good: list[JsonValue] = [[], ["172.18.0.0/16"], ["172.18.0.5", "fd00:1::/64"]]
+    not_valid: list[JsonValue] = ["172.18.0.0/16", ["caddy"], [5], ["172.18.0.0/40"], None,
+                                  ["0.0.0.0/0"], ["172.18.0.0/16", "::/0"]]       # each sender is a proxy
+    for value in good:
+        check(value)
+    for bad in not_valid:
+        with pytest.raises(ConfigError, match="give a list of addresses or networks"):
+            check(bad)
 
 
 def test_a_token_allows_only_the_room_of_its_user() -> None:
@@ -281,25 +394,29 @@ def test_a_user_store_file_that_others_can_read_gives_a_warning(tmp_path: Path, 
     assert store.find(user="owner") is not None and not any("WARNING" in line for line in collected)
 
 
-def test_the_login_limit_has_a_maximum_of_user_ids_and_keeps_the_ones_that_exist() -> None:
+def test_the_login_limit_has_a_maximum_of_addresses_and_of_user_ids_and_keeps_the_users_that_exist() -> None:
     clock = Clock()
-    limit = LoginLimit(attempts_max=2, block_s=1800, clock=clock, tracked_max=100, known=lambda user: user == "owner")
-    assert not limit.failed(user="owner") and limit.failed(user="owner")         # the block of a user that exists
-    for number in range(5000):                                                   # random user IDs, one login each
-        limit.failed(user=f"random-{number}")
-        assert limit.tracked <= 100
-    for number in range(500):                                                    # random user IDs that get a block
-        limit.failed(user=f"blocked-{number}")
-        limit.failed(user=f"blocked-{number}")
-        assert limit.tracked <= 100
-    assert limit.blocked_s(user="owner") == 1800 and limit.blocked_s(user="blocked-499") == 1800
-    assert limit.blocked_s(user="blocked-0") == 0                                # the oldest block went
-    clock.now += 1800
-    assert limit.blocked_s(user="nobody") == 0 and limit.tracked == 0            # each ended entry is gone
-    assert not limit.failed(user="owner")
+    limit = LoginLimit(attempts_max=2, block_s=1800, user_attempts_max=2, clock=clock, tracked_max=100,
+                       known=lambda user: user == "owner")
+    assert not limit.failed(user="owner", address="o1").user
+    assert limit.failed(user="owner", address="o2").user                         # the limit of a user that exists
+    for number in range(5000):                                                   # random user IDs and addresses
+        limit.failed(user=f"random-{number}", address=f"a{number}")
+        assert limit.tracked_users <= 100 and limit.tracked_addresses <= 100
+    for number in range(500):                                                    # the ones that get a block
+        limit.failed(user=f"blocked-{number}", address=f"b{number}")
+        limit.failed(user=f"blocked-{number}", address=f"b{number}")
+        assert limit.tracked_users <= 100 and limit.tracked_addresses <= 100
+    assert limit.refused_s(user="owner", address="new") == 1800
+    assert limit.refused_s(user="blocked-499", address="new") == limit.refused_s(user="nobody", address="b499") == 1800
+    assert limit.refused_s(user="blocked-0", address="new") == limit.refused_s(user="nobody", address="b0") == 0
+    clock.now += 1800                                                            # each ended entry is gone
+    assert limit.refused_s(user="nobody", address="new") == 0
+    assert limit.tracked_users == limit.tracked_addresses == 0
+    assert not limit.failed(user="owner", address="o3").user
     for number in range(200):
-        limit.failed(user=f"random-{number}")
-    assert limit.failed(user="owner")                                            # its count stayed in the flood
+        limit.failed(user=f"random-{number}", address=f"a{number}")
+    assert limit.failed(user="owner", address="o4").user                         # its count stayed in the flood
 
 
 def test_a_password_that_utf_8_cannot_hold_skips_its_user_only(tmp_path: Path, collected: list[str]) -> None:
@@ -346,6 +463,23 @@ def test_a_failed_registration_leaves_the_room_before_the_join_fails() -> None:
         with pytest.raises(RoomError, match="no registration"):
             asyncio.run(server.join("ws://example.org", "token", events))
     assert Room.left == 1 and events.ended == 1
+
+
+def test_a_publish_of_the_track_speech_that_does_not_end_fails_after_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        module = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk")
+        monkeypatch.setattr(module, "PUBLISH_TIMEOUT_S", 0.2)
+        Participant.publish_never_ends = True
+        session = module.LivekitSession(room=Room(), events=SilentEvents())
+        with pytest.raises(RoomError, match="did not take the track speech"):
+            await asyncio.wait_for(session.start_speech(), 3)
+        Participant.publish_never_ends = False
+        await session.start_speech()                                         # a later publish works
+        await session.play(sine(rate=48000, seconds=0.1))
+        assert AudioSource.made[-1].data
+
+    with fake_sdk():
+        asyncio.run(scenario())
 
 
 def sine(rate: int, seconds: float) -> Pcm:

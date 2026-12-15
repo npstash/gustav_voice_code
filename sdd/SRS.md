@@ -168,6 +168,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The voice client shall speak the full reply or notice in the language that the Agent Broker gives. It shall not shorten a reply. This applies also to commands from other clients in the same agent session. The language of a reply or a background result becomes the current language of the conversation.
 - **Alternative Flow:**
   - A status cue plays when a reply comes → the voice client speaks the reply after the cue ends.
+  - A status cue did not start to play when a reply comes, or a notice that ends the work → the voice client drops the cue. It speaks no status of the ended work any more. An agent can give the first words of its reply as a status: the user must not hear them two times.
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
   - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
   - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
@@ -561,14 +562,33 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - The token allows only the room of the user, with the user ID as identity: publish audio, publish data and subscribe. A join with it is possible during TOKEN_TTL (60 s).
 - **Exception Flow:**
   - The user ID is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
-  - The user ID is blocked (REQ-170) → the answer tells the block and the time until its end.
+  - The limit of failed logins refuses the login (REQ-170) → the answer tells the block and the time until its end.
   - livekit_bot has no connection to the LiveKit server, or it cannot join the room → the answer tells that the service is not available.
 
 #### REQ-170 — Limit of failed logins
 
-- **Trigger:** A login fails for a user ID.
-- **Basic Flow:** livekit_bot shall count the failed logins of each user ID, also of an unknown user ID. After LOGIN_ATTEMPTS_MAX (5) failed logins in LOGIN_WINDOW (60 s), it shall refuse each login of that user ID for LOGIN_BLOCK (30 min). This applies also to a login with the right password. livekit_bot shall log a WARNING with the user ID at the start of a block. In a flood of refused logins, one line can give the number of the blocks of unknown user IDs.
-- **Alternative Flow:** A login of the user ID succeeds → the count of its failed logins starts again at 0.
+- **Trigger:** A login fails.
+- **Basic Flow:** livekit_bot shall count the failed logins of each network address and of each user ID, also of an unknown user ID.
+  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), livekit_bot shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each user ID, also to a login with the right password.
+  2. Limit of a user ID: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one user ID from all addresses in LOGIN_WINDOW (30 min), livekit_bot shall refuse the logins of that user ID for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the user ID.
+  3. A known address of a user ID is an address from which a login of that user ID succeeded since the start of the process. livekit_bot shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each user ID.
+  4. livekit_bot shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
+  5. A login that succeeds changes no count.
+  6. The answers shall not show if a user ID exists.
+- The address of a login is the sender of the connection. If the sender is in LOGIN_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in LOGIN_TRUSTED_PROXIES. A sender that is not in LOGIN_TRUSTED_PROXIES and sends no such header is the client. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
+- livekit_bot shall log a WARNING with the address at the start of a block, and a WARNING with the user ID at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a user ID that the user store does not have. In a flood of refused logins, one line can give the number of the lines that are not in the log.
+- **Exception Flow:** The address of the client is not known: a sender that is not in LOGIN_TRUSTED_PROXIES sends the header, or the header of a sender in LOGIN_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the user ID applies, and the login makes no known address. livekit_bot logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
+- Remaining risk:
+  - One address gets at most LOGIN_ATTEMPTS_MAX (5) password checks in each LOGIN_BLOCK (30 min), for all user IDs together: 240 in a day.
+  - Many addresses together get at most LOGIN_USER_ATTEMPTS_MAX (20) password checks of one user ID in each LOGIN_BLOCK (30 min): 960 in a day. Only a known address of the user ID gets more.
+  - A person with 4 or more addresses can keep a user ID limited. Then the user cannot log in from a new address, e.g. after a change of the address in a mobile network. A connection that exists continues.
+  - The clients of one shared address, e.g. behind a NAT or a VPN, share its count: one of them can block the address for the others.
+  - The limit of a user ID does not hold a person at a known address of that user ID; the block of the address holds. There, the answer to a wrong password during a limit shows that the user ID exists.
+  - A restart of the process clears each count, block, limit and known address.
+  - A sender in LOGIN_TRUSTED_PROXIES can give each address in the header.
+  - Behind a proxy that is not in LOGIN_TRUSTED_PROXIES, no address is blocked: only the limit of each user ID holds.
+  - A program that reaches an address of LOGIN_LISTEN directly, and sends the header, gets no block of its address. LOGIN_LISTEN is not reachable from the internet.
+  - The owner of a large IPv6 network has many addresses. Only the limit of the user ID holds such a person.
 
 ### 6.3 Front end of the app
 
@@ -787,9 +807,12 @@ Principles:
 | USER_STORE_PROVIDER | `file` | — | livekit_bot `users.provider` | Provider of the user store |
 | USERS_FILE | `users.yaml` | — | livekit_bot `users.file` | The file of the provider `file`, in the configuration folder |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
-| LOGIN_ATTEMPTS_MAX | 5 | logins | livekit_bot `login.attempts_max` | Failed logins of one user ID in LOGIN_WINDOW that start a block |
-| LOGIN_WINDOW | 60 | s | — | Time in which the failed logins count |
-| LOGIN_BLOCK | 30 | min | livekit_bot `login.block_min` | Time in which livekit_bot refuses each login of a blocked user ID |
+| LOGIN_ATTEMPTS_MAX | 5 | logins | livekit_bot `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
+| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | livekit_bot `login.user_attempts_max` | Failed logins of one user ID from all addresses in LOGIN_WINDOW that start a limit of the user ID |
+| LOGIN_WINDOW | 30 | min | — | Time in which the failed logins count |
+| LOGIN_BLOCK | 30 | min | livekit_bot `login.block_min` | Time of a block of an address and of a limit of a user ID |
+| LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one user ID |
+| LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
 | PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
 | HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |

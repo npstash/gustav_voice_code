@@ -12,6 +12,7 @@ from gustaw_voice_code_voice_client import settings as voice_settings
 from gustaw_voice_code_voice_client.credentials import SecretRef, secret_ref
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
 
+from .addresses import TRUSTED_PROXIES_KEY, Network, networks
 from .users import PROVIDERS
 
 COMPONENT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,16 @@ def _addresses(value: JsonValue) -> None:
         raise cfg.ConfigError("give a list of addresses, e.g. 127.0.0.1")
 
 
+def _networks(value: JsonValue) -> None:
+    try:
+        if not isinstance(value, list) or not all(isinstance(text, str) for text in value):
+            raise ValueError
+        networks(values=[str(text) for text in value])
+    except ValueError:
+        raise cfg.ConfigError("give a list of addresses or networks, e.g. 172.18.0.0/16; the list can be empty; "
+                              "a prefix length of 0 is not allowed") from None
+
+
 def _file_name(value: JsonValue) -> None:
     if not isinstance(value, str) or not value.strip():
         raise cfg.ConfigError("give a file name")
@@ -61,6 +72,8 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "login.port": cfg.number_range(1, 65535),
     "login.attempts_max": cfg.number_range(1),
     "login.block_min": cfg.number_range(0.1),
+    "login.user_attempts_max": cfg.number_range(1),
+    TRUSTED_PROXIES_KEY: _networks,
     "users.provider": cfg.one_of(*PROVIDERS),
     "users.file": _file_name,
 }
@@ -84,6 +97,11 @@ def check(conf: cfg.ConfigFile) -> None:
                               f"{voice_settings.LOCAL_CONFIG}")
     if not public_url.startswith("wss://"):
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY}: '{public_url}' is not a wss URL: the app accepts only wss")
+
+
+def trusted_proxies(conf: cfg.ConfigFile) -> list[Network]:
+    """LOGIN_TRUSTED_PROXIES: the networks of the proxies whose X-Forwarded-For gives the address of a login."""
+    return networks(values=[str(value) for value in conf.get_list(TRUSTED_PROXIES_KEY)])
 
 
 def users_file(conf: cfg.ConfigFile) -> Path:

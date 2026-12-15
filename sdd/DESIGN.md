@@ -446,13 +446,13 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| login endpoint (`login`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each user ID and blocks a user ID (REQ-170). Limits the memory of the counts and the log lines of refused logins. Asks the room link to join the room of the user. Gives the token of the token maker. |
+| login endpoint (`login`, `addresses`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each address and of each user ID; blocks an address and limits a user ID to its known addresses (REQ-170, flow 7.13). `addresses` gives the address of a login: the sender of the connection, or the client that a trusted proxy names. Limits the memory of the counts and the log lines of refused logins. Asks the room link to join the room of the user. Gives the token of the token maker. |
 | token maker (`tokens`) | Makes the token of the app for one room and one identity with TOKEN_TTL (60 s) (REQ-169). Makes the token of livekit_bot for each room that it joins. Uses the API key and the API secret of the LiveKit server (section 8.5). |
 | user store provider (`users`) | The interface of the user store: check a user ID and a password, find a user with its administrator flag. USER_STORE_PROVIDER (`file`) selects the provider. The provider `file` reads USERS_FILE (`users.yaml`) again when the file changed (section 8.8). It compares the passwords in constant time. No text of the file goes to the log. |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187, QAS-017). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
 | connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation with its speech side. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader, speech item path and requests are in this module. |
 | audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
-| audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech` with speech side `service`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
+| audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech` with speech side `service`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
 | content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines. Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
 | speech item path (`connection`) | With speech side `app`: sends the sounds one time at the connect (REQ-182) and each speech item with the topic `voice_code.speech`. Matches each playback report to its item. Reports the start and the end of each output to the conversation (REQ-180, REQ-181). |
@@ -462,7 +462,7 @@ flowchart TD
 | `settings` | The configuration keys of livekit_bot: validators, keys that apply at once (section 8.4). |
 
 - livekit_bot uses only the conversation API and the shared API of voice_client. Each behaviour of a conversation comes from voice_client.
-- livekit_bot keeps no state on disk. The login counts and the blocks are in memory: a restart of the process clears them.
+- livekit_bot keeps no state on disk. The login counts, the blocks, the limits and the known addresses are in memory: a restart of the process clears them.
 - The LiveKit Python SDK gives up after about 50 s of outage, and a room that it got back did not always carry the text streams (integration test of 2026-12-15). Thus the room link does not use its reconnect: when the SDK reports a broken connection, livekit_bot leaves the room, ends the connection of the conversation and joins again with its own loop.
 - After a restart of the process, the list of the rooms is empty. livekit_bot joins a room again only at a login. The app sees that livekit_bot left the room and logs in again.
 - The track IDs change after a full reconnect. The audio in and the audio out attach again to the new tracks.
@@ -572,17 +572,31 @@ Owner check:
 
 | Operation | Description |
 | --- | --- |
-| `POST /v1/login` | Body `LoginRequest`. Checks the block of the user ID (REQ-170), then the user ID and the password with the user store (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (flow 7.7). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity and a token with TOKEN_TTL (60 s). |
-| Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in LOGIN_BODY_TIMEOUT (5 s), or a user ID that is not valid; it counts no failed login. `401` `invalid_login`: an unknown user ID or a wrong password, one answer for both; it counts one failed login of the user ID. `429` `blocked`: the user ID is blocked; the header `Retry-After` gives the seconds until the end of the block. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, or a user store that is not readable. |
+| `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the user ID (REQ-170, flow 7.13), then the user ID and the password with the user store (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (flow 7.7). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity and a token with TOKEN_TTL (60 s). |
+| Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in LOGIN_BODY_TIMEOUT (5 s), or a user ID that is not valid; it counts no failed login. `401` `invalid_login`: an unknown user ID or a wrong password, one answer for both; it counts one failed login of the address and one of the user ID. `429` `blocked`: the address is blocked, or the user ID is limited and the address is no known address of it; the header `Retry-After` gives the seconds until the end. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, or a user store that is not readable. |
 
 - livekit_bot compares the password in constant time. An unknown user ID takes the same time as a wrong password.
-- A failed login counts in a sliding time of LOGIN_WINDOW (60 s). The block starts with the failed login number LOGIN_ATTEMPTS_MAX (5) and lasts LOGIN_BLOCK (30 min). A login in a block gives `429` and does not extend the block (flow 7.13).
-- The counts and the blocks hold at most LOGIN_TRACKED_MAX (100000) user IDs. An ended count and an ended block go at the next login. When the limit is full, the oldest count goes, then the oldest block. The count and the block of a user ID of the user store always stay.
-- Limit: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the block of an unknown user ID early, but not the block of a known one. The answers then show that a user ID exists (section 11).
-- The log gets each login at INFO and each start of a block at WARNING, with the user ID. It never gets a password or a token.
-- The log gets at most LOGIN_LOG_LINES (5) lines of refused logins in LOGIN_LOG_INTERVAL (60 s). Then one WARNING gives the number of the others. While the flood goes on, the log gets only this number. The start of a block of a user of the user store always comes into the log.
+- The address of a login is the sender of the TCP connection. Only when the sender is in LOGIN_TRUSTED_PROXIES (empty), the header `X-Forwarded-For` counts: the address is the last one of the header that is not in LOGIN_TRUSTED_PROXIES. A proxy writes the address of its sender at the end of the header: a client cannot give that address. A sender that is not in LOGIN_TRUSTED_PROXIES and sends no such header is the client.
+- An IPv4 address in the IPv6 form counts as the IPv4 address. The addresses of one IPv6 network with a prefix of 64 bits count as one address: one client has all the addresses of such a network.
+- The address of the client is not known in two cases: a sender that is not in LOGIN_TRUSTED_PROXIES sends the header, or the header of a sender in LOGIN_TRUSTED_PROXIES is missing, holds a text that is no address, or holds only trusted proxies. Such a sender is a proxy, and all its clients would count as its one address: the failed logins of one client would block each client.
+- For a login with no known address, the block and the count of an address do not apply. The limit of the user ID applies, and no address is a known address for it. The login makes no known address.
+- Each such login gives a WARNING with the cause, the key `login.trusted_proxies` and the address of the sender. The sender is a proxy of the host, not a client. The line counts as a line of a refused login: it comes again as long as the cause stays, at most LOGIN_LOG_LINES (5) lines in LOGIN_LOG_INTERVAL (60 s).
+- The cost: a program that reaches an address of LOGIN_LISTEN directly gets no block of its address when it sends the header. LOGIN_LISTEN is not reachable from the internet (section 9.5).
+- A network with the prefix length 0 in LOGIN_TRUSTED_PROXIES stops the start: each sender would be a trusted proxy. At its start, the endpoint writes LOGIN_TRUSTED_PROXIES to the log at INFO.
+- Block of an address: a failed login counts for its address in a sliding time of LOGIN_WINDOW (30 min). The failed login number LOGIN_ATTEMPTS_MAX (5) of an address starts a block of LOGIN_BLOCK (30 min). Each login from a blocked address gives `429`, for each user ID and each password.
+- Limit of a user ID: a failed login counts also for its user ID, from all addresses, in the same sliding time. The failed login number LOGIN_USER_ATTEMPTS_MAX (20) of a user ID starts a limit of LOGIN_BLOCK (30 min). A login of a limited user ID gives `429`, but not from a known address of the user ID.
+- A known address of a user ID is the address of a login of that user ID that succeeded. livekit_bot keeps the last LOGIN_KNOWN_ADDRESSES_MAX (20) of each user ID.
+- A login with `429` is not checked with the user store, counts nothing and does not extend a block or a limit. During a limit, a failed login from a known address counts only for the address.
+- A login that succeeds changes no count. Thus a user cannot clear the count of an address for guesses of the password of another user ID.
+- An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table of flow 7.13 shows each case; the remaining risk is in REQ-170 and in section 11.
+- The counts and the blocks of the addresses hold at most LOGIN_TRACKED_MAX (100000) addresses. The counts and the limits of the user IDs hold at most LOGIN_TRACKED_MAX (100000) user IDs. An ended entry goes at the next login. When one of the two is full, its oldest count goes, then its oldest block or limit. The count and the limit of a user ID of the user store always stay.
+- Limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds (section 11).
+- The log gets each login that succeeds at INFO with its user ID. It gets the start of a block at WARNING with the address, and the start of a limit at WARNING with the user ID. No other line holds the address of a client. It never gets a password or a token.
+- A log line holds a user ID only when the user store has it: a person can type a password into the field of the user ID. For each other user ID the line has the text `an unknown user ID`.
+- The log gets at most LOGIN_LOG_LINES (5) lines of refused logins in LOGIN_LOG_INTERVAL (60 s). Then one WARNING gives the number of the others. While the flood goes on, the log gets only this number. The start of a block counts as such a line. The start of a limit of a user of the user store always comes into the log.
 - A body that is not readable, e.g. a client that ends in the body or a wrong content encoding, gives `400` `bad_request`. A request that is no valid HTTP gets the answer of the HTTP server. The log gets only the class and the place of such an error, never a text of the request or a traceback. These lines count as refused logins.
 - After a body that is not complete, livekit_bot closes the connection in LOGIN_LINGER (1 s).
+- A connection that gives no complete request in LOGIN_IDLE_TIMEOUT (15 s) closes with no answer. This limits the time for the headers of a request. It closes also an idle connection of the proxy.
 - The endpoint listens with no TLS on each address of LOGIN_LISTEN. An address that is not available gives an ERROR. livekit_bot tries it again every LOGIN_LISTEN_RETRY (30 s); the process and discord_bot continue. Only when livekit_bot is the only front end and no address is available, the start fails.
 
 **livekit_bot: room protocol.** The app and livekit_bot are the participants of the room of a user. The messages and their schemas (section 8.9) do not depend on LiveKit. LiveKit carries them as text streams and RPC: both keep the order. livekit_bot sends no data packets: Android can deliver them out of order.
@@ -613,8 +627,11 @@ Owner check:
 - Each accepted Hello gets a load number: `load` of the Welcome. One counter of the process gives the numbers; a number is never used again in the life of the process. Each content item and each speech item carries the `load` of the Hello that was the last one when the item was made. livekit_bot sends no item of an earlier load after a new Hello: a sender of an earlier load stops. The app drops an item whose `load` is not the `load` of its last Welcome.
 - A new Hello ends the output that plays or waits for a playback report, as a replaced connection does (REQ-172): the output is not sent again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
 - The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for the first Hello after a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot writes a WARNING and sends nothing again: the app can have no items, and a new Hello gives them. A second Hello with a known participant can come from an app that replaces it, and the events of the room can come after the Hello. Thus, when the known participant leaves in JOIN_EVENT_WAIT (10 s) after such a Hello, the connection stays and the start items wait for the join event. Without a join event in this time, the connection ends. A repeated Hello of the same app waits PRESENCE_GRACE (2 s) for its start items. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.10).
+- The SDK can give a call to livekit_bot after the leave event of its app. livekit_bot then knows an app only from a call, and no leave event comes for it. Thus an app that is known only from a call must get its join event in JOIN_EVENT_WAIT (10 s); each Hello starts this time again. Without the join event, the connection ends, no start item is sent and ROOM_KEEP (60 s) starts.
+- While livekit_bot is not in the room, e.g. it leaves a lost room, it refuses each call with `bad_request`: no item can follow a Welcome. The app sends Hello again.
+- A new entry waits for its history write before livekit_bot selects its load. Thus an entry that comes with no connection, and whose write ends after the history read of the next Hello, goes out as a new entry of that Hello. An entry that the read holds is not sent again.
 - An output that comes before the end of the first load waits for it: an entry waits for `history_end`, the speech waits for the sounds or the track `speech`. When the step does not come in LOAD_WAIT (20 s), or the load ends, the output ends and is not sent. A WARNING tells the timeout. An entry stays in the history.
-- The room must take an item in SEND_TIMEOUT (10 s), and an audio part in the length of the part and PLAY_MARGIN (10 s). The playback of an output must end in the length of its audio and PLAY_MARGIN (10 s). Else the connection is lost: livekit_bot writes a WARNING, leaves the room and joins again (flow 7.11). The item is not sent again; an entry stays in the history.
+- The room must take an item in SEND_TIMEOUT (10 s), and an audio part in the length of the part and PLAY_MARGIN (10 s). The playback of an output must end in the length of its audio and PLAY_MARGIN (10 s). The room must take the track `speech` in PUBLISH_TIMEOUT (10 s). Else the connection is lost: livekit_bot writes a WARNING, leaves the room and joins again (flow 7.11). The item is not sent again; an entry stays in the history.
 - A speech item that the room did not take ends its output at once: no playback report can come for it.
 - Each text of a message of the app and of the Agent Broker that UTF-8 cannot hold, e.g. a half of a surrogate pair, gets the replacement character U+FFFD when it enters.
 - An RPC call that livekit_bot refuses gives an RPC error with a code of section 8.9 and a short message. The app shows the message.
@@ -710,6 +727,9 @@ Conversation part, one for each conversation:
 **Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound` or `input` (a command of the user as text). An `input` has the mode `voice` (spoken) or `text` (typed). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output of a conversation to each channel of that conversation that accepts it.
 
 - Each channel delivers one output at a time, in the order of the outputs.
+- The sender of an output can drop it while it waits: `send` takes a function `wanted`. Each channel asks it after the wait for its turn and after the gap. An output that is not wanted any more is not delivered and starts no gap. A delivery that started ends normally.
+- `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap; with the speech side `app`, its speech items are not sent. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays, or whose speech items the app has, ends first (REQ-033).
+- The channel `recording` has no gap: it can hold the line of a cue that the channel `voice` dropped.
 - A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
 - The channel `voice` accepts each kind but `input`. It plays the speech or gives the speech items, as the speech side of the connection says. Without a connection it makes no speech and delivers nothing. When the speech side changes while an output waits for the channel, the channel makes the output again for the new side.
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice` and an `input` with the mode `voice`; it writes an `input` as a quote block.
@@ -1244,6 +1264,8 @@ sequenceDiagram
 
 ### 7.13 Failed login and block
 
+The block of an address:
+
 ```mermaid
 sequenceDiagram
     participant APP as App
@@ -1251,33 +1273,77 @@ sequenceDiagram
     participant LB as livekit_bot, login endpoint
     participant US as User store
     APP->>CA: POST /v1/login (user, wrong password)
-    CA->>LB: POST /v1/login
-    LB->>LB: the user ID is not blocked
+    CA->>LB: POST /v1/login, X-Forwarded-For with the address of the app
+    LB->>LB: Caddy is a trusted proxy: the address is the last one of the header
+    LB->>LB: the address is not blocked, the user ID is not limited
     LB->>US: check the user ID and the password
     US-->>LB: no
-    LB->>LB: count a failed login of the user ID
+    LB->>LB: count a failed login of the address and of the user ID
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
-    Note over APP,LB: the failed login number LOGIN_ATTEMPTS_MAX in LOGIN_WINDOW
-    LB->>LB: block the user ID for LOGIN_BLOCK, WARNING in the log
+    Note over APP,LB: the failed login number LOGIN_ATTEMPTS_MAX of the address in LOGIN_WINDOW
+    LB->>LB: block the address for LOGIN_BLOCK, WARNING in the log
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
-    APP->>CA: POST /v1/login (user, right password)
-    CA->>LB: POST /v1/login
+    APP->>CA: POST /v1/login (each user, also the right password)
+    CA->>LB: POST /v1/login, X-Forwarded-For
     LB-->>CA: 429 blocked, Retry-After
     CA-->>APP: 429 blocked, Retry-After
     Note over APP,LB: after LOGIN_BLOCK
     APP->>CA: POST /v1/login (user, right password)
-    CA->>LB: POST /v1/login
+    CA->>LB: POST /v1/login, X-Forwarded-For
     LB->>US: check
     US-->>LB: yes
-    LB->>LB: the count of the user ID starts again at 0
+    LB->>LB: the address is a known address of the user ID
     LB-->>CA: 200 LoginResult
     CA-->>APP: 200 LoginResult
 ```
 
-- The block lives in the memory of the process. A restart of the process ends each block.
-- The block is for the user ID, not for the sender. Thus LOGIN_ATTEMPTS_MAX (5) wrong logins each LOGIN_BLOCK (30 min) keep a known user ID blocked. This is the confirmed design (section 11). A connection that exists continues.
+The limit of a user ID, with failed logins from many addresses:
+
+```mermaid
+sequenceDiagram
+    participant APP as Apps at many addresses
+    participant CA as Caddy
+    participant LB as livekit_bot, login endpoint
+    participant US as User store
+    Note over APP,LB: the failed login number LOGIN_USER_ATTEMPTS_MAX of the user ID in LOGIN_WINDOW
+    LB->>LB: limit the user ID for LOGIN_BLOCK, WARNING in the log
+    APP->>CA: POST /v1/login (user, each password), from an address that is not known
+    CA->>LB: POST /v1/login, X-Forwarded-For
+    LB-->>CA: 429 blocked, Retry-After
+    CA-->>APP: 429 blocked, Retry-After
+    APP->>CA: POST /v1/login (user, right password), from a known address of the user ID
+    CA->>LB: POST /v1/login, X-Forwarded-For
+    LB->>US: check
+    US-->>LB: yes
+    LB-->>CA: 200 LoginResult
+    CA-->>APP: 200 LoginResult
+```
+
+The answer to a login in each state (section 6.1):
+
+| State | Login | Answer |
+| --- | --- | --- |
+| No block and no limit | Each user ID from each address | The check of the user store: `200` or `401` |
+| The address A is blocked | Each user ID from A, also with the right password | `429` |
+| The address A is blocked | Each user ID from another address | The check of the user store |
+| The user ID U is limited | U from an address that is no known address of U, also with the right password | `429` |
+| The user ID U is limited | U from a known address of U | The check of the user store; a failed login counts for the address |
+| The user ID U is limited | Another user ID from each address | The check of the user store |
+| Each state | A login with no known address of the client (section 6.1) | No block of an address applies and no address is counted. `429` when its user ID is limited, else the check of the user store |
+
+What a person gets:
+
+| Person | Result |
+| --- | --- |
+| A stranger guesses from one address, fast or one try each 15 s | The address is blocked after LOGIN_ATTEMPTS_MAX (5) failed logins. The user logs in from each other address. |
+| A stranger and the user have the same address, e.g. one NAT | The block of the address refuses the user too, for LOGIN_BLOCK (30 min). |
+| The user types a wrong password LOGIN_ATTEMPTS_MAX (5) times in LOGIN_WINDOW (30 min) | The address of the user is blocked. A login from another address works. |
+| Strangers guess the password of one user ID from many addresses | The user ID is limited after LOGIN_USER_ATTEMPTS_MAX (20) failed logins. The user logs in only from a known address. |
+
+- The counts, the blocks, the limits and the known addresses live in the memory of the process. A restart of the process clears them.
+- A connection that exists continues during a block and during a limit.
 
 ## 8. Data model
 
@@ -1290,7 +1356,7 @@ Shared state of the process:
 | Loaded models | memory | The Piper voices of SENTENCE_VOICES, the word frequencies of each language, the Silero model |
 | Log buffer | memory | Up to LOG_BUFFER_LINES (500) lines that wait for the log channel, and the counts of the dropped lines |
 | Open conversations | memory | The conversation of each key |
-| Login counts and blocks | memory, livekit_bot | The times of the failed logins of each user ID in LOGIN_WINDOW (60 s), and the end of each block, for at most LOGIN_TRACKED_MAX (100000) user IDs |
+| Login counts, blocks and limits | memory, livekit_bot | The times of the failed logins of each address and of each user ID in LOGIN_WINDOW (30 min), the end of each block and of each limit, for at most LOGIN_TRACKED_MAX (100000) addresses and as many user IDs. The last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each user ID |
 | Rooms | memory, livekit_bot | The rooms that livekit_bot must be in, with the time of the last connection |
 
 State of each conversation:
@@ -1398,7 +1464,7 @@ At start, the process merges the default files of all components. The local valu
 | `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT and AGENT_KITS; CHAT_LIST_MAX (20) |
 | `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
 | `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s), PLAYBACK_REPORT_TIMEOUT (300 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
-| `login` | livekit_bot | LOGIN_LISTEN (`127.0.0.1`), a list, LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_BLOCK (30 min) |
+| `login` | livekit_bot | LOGIN_LISTEN (`127.0.0.1`), a list, LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min), LOGIN_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start. |
 | `users` | livekit_bot | USER_STORE_PROVIDER (`file`), USERS_FILE (`users.yaml`) |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
 
@@ -1475,7 +1541,7 @@ erDiagram
 - A read gives the last HISTORY_LOAD (50) entries of one conversation, the oldest first.
 - The cleanup deletes the entries with a `time` older than HISTORY_RETENTION (30 days).
 - When SQLite tells that the file is damaged or no database, the store gives it the name `history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>`, writes an ERROR and starts a new file. The write runs again in the new file. The IDs of the new file start again: each new file gives the store a new generation in the process. The content channel compares the IDs of one generation only. Another error, e.g. a full disk, does not move the file.
-- The file has the mode 0600. The history goes to no other system than the app of its user.
+- The file has the mode 0600. Only a write makes the file: a read opens it without the right to make it. The history goes to no other system than the app of its user.
 
 ### 8.8 User store file
 
@@ -1552,7 +1618,7 @@ RPC errors of livekit_bot:
 
 | Code | Name | Meaning |
 | --- | --- | --- |
-| 2001 | `bad_request` | The payload does not agree with its schema, or the caller is not the user of the room |
+| 2001 | `bad_request` | The payload does not agree with its schema, the caller is not the user of the room, or livekit_bot is not in the room |
 | 2002 | `no_hello` | A call other than Hello before Hello |
 | 2003 | `unsupported_protocol` | The protocol version of Hello is not `1` |
 | 2004 | `not_allowed` | A global command of a user that is not an administrator, or a call of a user that does not exist any more |
@@ -1632,7 +1698,7 @@ RPC errors of livekit_bot:
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustaw_voice_code`.
 - The deployment project of the host keeps the host files: `local.yaml`, the certificate of the Agent Broker, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
-- `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL) and `login.listen` (LOGIN_LISTEN) (section 9.5).
+- `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL), `login.listen` (LOGIN_LISTEN) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
 - The bot needs these permissions in the Discord server: View Channels, Send Messages, Add Reactions, Read Message History, Connect and Speak. If the channels are private, give the bot access to them.
 - At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model.
@@ -1699,7 +1765,7 @@ flowchart TD
 - The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustaw_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
 - The voice client trusts the certificate of the Agent Broker from `server.ca_file` of the local configuration. It checks the certificate and the host name.
 - Connections to public services (Discord, Hugging Face) use the certificate check of the OS through `truststore`.
-- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`127.0.0.1`). Caddy reaches it through the gateway of the default Docker bridge: the local file of the host adds that address (section 9.5).
+- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`127.0.0.1`). Caddy reaches it through the gateway of the default Docker bridge: the local file of the host adds that address. Caddy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
 - livekit_bot connects to the LiveKit server at LIVEKIT_URL (`ws://127.0.0.1:7880`) and to its UDP media port.
 
 | Mount (host → container) | Access |
@@ -1762,7 +1828,17 @@ The LiveKit server is an external image. The deployment project of the target ho
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
 - Caddy reaches a port of the host through the gateway of the default Docker bridge (`host.docker.internal`). Thus LOGIN_LISTEN of the host has `127.0.0.1` and the address of that gateway. The signalling port 7880 must be reachable there too (section 11).
-- The host names and the address of the gateway are host values. Only the deployment project holds them.
+- livekit_bot sees the address of the container of Caddy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host is the subnet of that Docker network, as one entry, e.g. `["172.18.0.0/16"]`. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
+- Find the value on the host:
+  1. `docker exec <container of Caddy> ip route get <address of the gateway in LOGIN_LISTEN>` shows the address of the sender after `src`.
+  2. `docker inspect --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}} {{end}}' <container of Caddy>` shows the network with that address.
+  3. `docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' <network>` shows the subnet.
+- The compose file of Caddy gives the subnet of this network a fixed value (`ipam`). Else Docker can give the network another subnet when it makes the network again, and LOGIN_TRUSTED_PROXIES does not agree any more.
+- Caddy must give the address of its client in `X-Forwarded-For`. This is its default: it replaces the header of a client that is not in its own `trusted_proxies`. Do not put a public network into `trusted_proxies` of Caddy. Caddy must see the address of each client: its access log shows it.
+- A check after a deploy: the INFO line of the start of the endpoint names the subnet, and a login through Caddy gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its subnet is the value for LOGIN_TRUSTED_PROXIES.
+- Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (section 11).
+- Not verified on the target host: the address of the sender that livekit_bot sees, and that Caddy sees the address of each client.
+- The host names, the address of the gateway and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustaw`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
 - Not verified until the first deploy: that voice code on the host reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
@@ -1782,8 +1858,14 @@ The full reasons are in the ADRs and the [ADL](ADL.md).
 The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voice_code/issues) of the repository.
 
 - The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustaw_voice_code/issues/44)).
-- A person who knows a user ID can keep it blocked with LOGIN_ATTEMPTS_MAX (5) wrong logins each LOGIN_BLOCK (30 min) (flow 7.13). The owner confirmed this design.
-- A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists (section 6.1).
+- The remaining risk of the login limit (REQ-170, flow 7.13, [#56](https://github.com/npstash/gustaw_voice_code/issues/56)):
+  - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
+  - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
+  - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
+  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the Docker network of Caddy, or a process of the host with an address of that network.
+  - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
+  - A program on the host that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
+- A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists, and ends the block of an address early (section 6.1).
 - Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustaw_agent_broker#16](https://github.com/npstash/gustaw_agent_broker/issues/16)).
 - The port 7880 of the LiveKit server is published only on `127.0.0.1` of the host. Caddy reaches the host only through the gateway of the default Docker bridge. **MISSING:** the address on which the deployment project publishes the port for Caddy.
 
@@ -1823,7 +1905,8 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | LOGIN_BODY_MAX | 4 | KiB | — | Maximum size of the body of a login |
 | LOGIN_BODY_TIMEOUT | 5 | s | — | Maximum time to get the body of a login |
 | LOGIN_LINGER | 1 | s | — | Time until the connection of a body that is not complete closes |
-| LOGIN_TRACKED_MAX | 100000 | user IDs | — | Maximum user IDs with a count of failed logins or a block |
+| LOGIN_IDLE_TIMEOUT | 15 | s | — | Time after which a connection of the login endpoint with no complete request closes |
+| LOGIN_TRACKED_MAX | 100000 | entries | — | Maximum addresses with a count of failed logins or a block; the same maximum of user IDs with a count or a limit |
 | LOGIN_LOG_LINES | 5 | lines | — | Log lines of refused logins in LOGIN_LOG_INTERVAL |
 | LOGIN_LOG_INTERVAL | 60 | s | — | Time after which one log line gives the number of the other refused logins |
 | LOGIN_LISTEN_RETRY | 30 | s | — | Interval of the tries to open an address of LOGIN_LISTEN that is not available |
@@ -1840,6 +1923,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | PRESENCE_GRACE | 2 | s | — | Wait of a Hello for a join event when livekit_bot knows only an older participant |
 | SPEECH_RATE | 48000 | Hz | — | Sample rate of the track `speech`, mono |
 | SUBSCRIBE_WAIT | 5 | s | — | Maximum wait for the app to get the track `speech` before the first audio |
+| PUBLISH_TIMEOUT | 10 | s | — | Maximum time of the room to take the track `speech` |
 | JOIN_TIMEOUT | 15 | s | — | Maximum wait of livekit_bot for the answer of the LiveKit server to a join |
 | ENTRY_TEXT_MAX | 256 | KiB | — | Maximum text of a content item `entry`; a longer text is cut |
 | PASSWORD_MIN | 8 | characters | — | Minimum length of a password of the user store |

@@ -1,8 +1,9 @@
 """The login endpoint of livekit_bot: ``POST /v1/login`` gives a token for the room of a user.
 
-It checks the user with the user store, counts the failed logins of each user ID and blocks a user ID after
-too many. It never writes a password or a token to the log. The endpoint is public: the memory of the counts
-and the log lines of refused logins have a limit.
+It checks the user with the user store. It counts the failed logins of each network address and of each user
+ID: it blocks an address after too many, and it limits a user ID to its known addresses after too many. It
+never writes a password or a token to the log. The endpoint is public: the memory of the counts and the log
+lines of refused logins have a limit.
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ import logging
 import math
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from aiohttp import web
@@ -20,6 +22,7 @@ from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 
 from . import messages
+from .addresses import FORWARDED_FOR, Network, client_address
 from .sdk import RoomError
 from .tokens import TokenMaker, room_of
 from .users import User, UserStore, UserStoreError, is_user_id
@@ -28,38 +31,39 @@ log = logs.get("watchdog")
 
 LOGIN_PATH = "/v1/login"
 LOGIN_BODY_MAX = 4 * 1024          # LOGIN_BODY_MAX
-LOGIN_WINDOW_S = 60.0              # LOGIN_WINDOW: the time in which the failed logins count
-LOGIN_TRACKED_MAX = 100000         # LOGIN_TRACKED_MAX: the most user IDs with a count or a block
+LOGIN_WINDOW_S = 30 * 60.0         # LOGIN_WINDOW: the time in which the failed logins count
+LOGIN_USER_ATTEMPTS_MAX = 20       # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one user ID from all addresses
+LOGIN_KNOWN_ADDRESSES_MAX = 20     # LOGIN_KNOWN_ADDRESSES_MAX: the most known addresses of one user ID
+LOGIN_TRACKED_MAX = 100000         # LOGIN_TRACKED_MAX: the most addresses, and the most user IDs, with a count
 LOGIN_LOG_LINES = 5                # LOGIN_LOG_LINES: the lines of refused logins in LOGIN_LOG_INTERVAL
 LOGIN_LOG_INTERVAL_S = 60.0        # LOGIN_LOG_INTERVAL: then one line gives the number of the other ones
 LOGIN_BODY_TIMEOUT_S = 5.0         # LOGIN_BODY_TIMEOUT: the longest time to get the body of a login
+LOGIN_IDLE_TIMEOUT_S = 15.0        # LOGIN_IDLE_TIMEOUT: a connection with no complete request closes after it
 LOGIN_LINGER_S = 1.0               # then the connection of a body that is not complete closes after this time
 LOGIN_LISTEN_RETRY_S = 30.0        # LOGIN_LISTEN_RETRY: the interval of the tries to open an address
+NO_USER = "an unknown user ID"     # the log never gets a user ID that the user store does not have
 
 
-class LoginLimit:
-    """The failed logins of each user ID in a sliding time, and the blocks. All in memory.
+class _Counts:
+    """The failed logins of each key in a sliding time, and the blocks of the keys. All in memory.
 
-    It holds at most ``tracked_max`` user IDs. When it is full, the oldest count goes, then the oldest block;
-    the entry of a user ID that exists (``known``) stays.
+    It holds at most ``tracked_max`` keys. When it is full, the oldest count goes, then the oldest block;
+    the entry of a key that ``kept`` names stays.
     """
 
-    def __init__(self, attempts_max: int, block_s: float, window_s: float = LOGIN_WINDOW_S,
-                 clock: Callable[[], float] = time.monotonic, *, tracked_max: int = LOGIN_TRACKED_MAX,
-                 known: Callable[[str], bool] = lambda user: False):
+    def __init__(self, attempts_max: int, block_s: float, window_s: float, tracked_max: int,
+                 kept: Callable[[str], bool]):
         self._attempts_max = attempts_max
         self._block_s = block_s
         self._window_s = window_s
-        self._clock = clock
         self._tracked_max = tracked_max
-        self._known = known
+        self._kept = kept
         # Both are in the order of their time: the first entry ends first.
         self._failed: OrderedDict[str, list[float]] = OrderedDict()
         self._blocked_until: OrderedDict[str, float] = OrderedDict()
 
     @property
     def tracked(self) -> int:
-        """The number of the user IDs with a count or a block."""
         return len(self._failed) + len(self._blocked_until)
 
     def _drop_expired(self, now: float) -> None:
@@ -69,43 +73,109 @@ class LoginLimit:
             self._failed.popitem(last=False)
 
     def _make_room(self) -> None:
-        """Drop the oldest entry of a user ID that does not exist, when the limit is full."""
         if self.tracked < self._tracked_max:
             return
         for entries in (self._failed, self._blocked_until):
-            oldest = next((user for user in entries if not self._known(user)), None)
+            oldest = next((key for key in entries if not self._kept(key)), None)
             if oldest is not None:
                 del entries[oldest]
                 return
 
-    def blocked_s(self, user: str) -> float:
-        """The seconds until the end of the block of a user ID; 0 when it is not blocked."""
-        now = self._clock()
+    def blocked_s(self, key: str, now: float) -> float:
+        """The seconds until the end of the block of a key; 0 when it is not blocked."""
         self._drop_expired(now=now)
-        until = self._blocked_until.get(user)
+        until = self._blocked_until.get(key)
         return until - now if until is not None else 0.0
 
-    def failed(self, user: str) -> bool:
-        """Count a failed login. Return True when it starts a block."""
-        now = self._clock()
+    def failed(self, key: str, now: float) -> bool:
+        """Count a failed login. Return True when it starts a block. A blocked key gets no count."""
         self._drop_expired(now=now)
-        if user not in self._failed:
+        if key in self._blocked_until:
+            return False
+        if key not in self._failed:
             self._make_room()
-        times = self._failed.setdefault(user, [])
-        self._failed.move_to_end(user)
+        times = self._failed.setdefault(key, [])
+        self._failed.move_to_end(key)
         times.append(now)
         while times and times[0] <= now - self._window_s:
             times.pop(0)
         if len(times) < self._attempts_max:
             return False
-        del self._failed[user]
-        self._blocked_until[user] = now + self._block_s
-        self._blocked_until.move_to_end(user)
+        del self._failed[key]
+        self._blocked_until[key] = now + self._block_s
         return True
 
-    def succeeded(self, user: str) -> None:
-        """A login succeeded: the count of the user ID starts again at 0."""
-        self._failed.pop(user, None)
+
+@dataclass(frozen=True)
+class LimitStart:
+    """What a failed login started: the block of its address, the limit of its user ID."""
+    address: bool
+    user: bool
+
+
+class LoginLimit:
+    """The limit of the failed logins. All in memory.
+
+    An address with ``attempts_max`` failed logins in ``window_s`` is blocked for ``block_s``: each login from
+    it is refused. A user ID with ``user_attempts_max`` failed logins from all addresses in ``window_s`` is
+    limited for ``block_s``: its logins are refused from each address that had no login of this user ID that
+    succeeded. A login that succeeds changes no count: thus a user cannot clear the count of an address for
+    the guesses of another user ID.
+
+    A login with the address None has no known client address: the block and the count of an address do not
+    apply to it, and it makes no known address. Else a proxy that the configuration does not name gives all
+    clients one address, and the failed logins of one client block each client.
+
+    The addresses and the user IDs each have at most ``tracked_max`` entries. ``known`` names a user ID that
+    exists: its entry stays when the memory is full.
+    """
+
+    def __init__(self, attempts_max: int, block_s: float, *, user_attempts_max: int = LOGIN_USER_ATTEMPTS_MAX,
+                 window_s: float = LOGIN_WINDOW_S, clock: Callable[[], float] = time.monotonic,
+                 tracked_max: int = LOGIN_TRACKED_MAX, known_addresses_max: int = LOGIN_KNOWN_ADDRESSES_MAX,
+                 known: Callable[[str], bool] = lambda user: False):
+        self._clock = clock
+        self._known_addresses_max = known_addresses_max
+        self._addresses = _Counts(attempts_max=attempts_max, block_s=block_s, window_s=window_s,
+                                  tracked_max=tracked_max, kept=lambda address: False)
+        self._users = _Counts(attempts_max=user_attempts_max, block_s=block_s, window_s=window_s,
+                              tracked_max=tracked_max, kept=known)
+        # The addresses with a login that succeeded, for each user ID; the address of the last login is last.
+        self._known_addresses: dict[str, OrderedDict[str, None]] = {}
+
+    @property
+    def tracked_addresses(self) -> int:
+        """The number of the addresses with a count or a block."""
+        return self._addresses.tracked
+
+    @property
+    def tracked_users(self) -> int:
+        """The number of the user IDs with a count or a limit."""
+        return self._users.tracked
+
+    def refused_s(self, user: str, address: str | None) -> float:
+        """The seconds in which a login of a user ID from an address is refused; 0 when it is not refused."""
+        now = self._clock()
+        address_s = self._addresses.blocked_s(key=address, now=now) if address is not None else 0.0
+        if address in self._known_addresses.get(user, ()):
+            return address_s
+        return max(address_s, self._users.blocked_s(key=user, now=now))
+
+    def failed(self, user: str, address: str | None) -> LimitStart:
+        """Count a failed login. Return what it starts."""
+        now = self._clock()
+        return LimitStart(address=address is not None and self._addresses.failed(key=address, now=now),
+                          user=self._users.failed(key=user, now=now))
+
+    def succeeded(self, user: str, address: str | None) -> None:
+        """A login succeeded: the address is a known address of the user ID."""
+        if address is None:
+            return
+        known = self._known_addresses.setdefault(user, OrderedDict())
+        known[address] = None
+        known.move_to_end(address)
+        while len(known) > self._known_addresses_max:
+            known.popitem(last=False)
 
 
 class RefusedLoginLog:
@@ -175,9 +245,12 @@ class LoginEndpoint:
     RoomError when that is not possible."""
 
     def __init__(self, users: UserStore, tokens: TokenMaker, limit: LoginLimit, public_url: str,
-                 join: Callable[[User], Awaitable[None]], *, body_timeout_s: float = LOGIN_BODY_TIMEOUT_S,
+                 join: Callable[[User], Awaitable[None]], *, trusted_proxies: Sequence[Network] = (),
+                 body_timeout_s: float = LOGIN_BODY_TIMEOUT_S, idle_timeout_s: float = LOGIN_IDLE_TIMEOUT_S,
                  listen_retry_s: float = LOGIN_LISTEN_RETRY_S, refused: RefusedLoginLog | None = None):
+        self._trusted = list(trusted_proxies)
         self._body_timeout_s = body_timeout_s
+        self._idle_timeout_s = idle_timeout_s
         self._listen_retry_s = listen_retry_s
         self._refused = refused if refused is not None else RefusedLoginLog()
         self._retry: asyncio.Task[None] | None = None
@@ -200,8 +273,14 @@ class LoginEndpoint:
         ``needed``: no other front end runs. Then OSError comes when no address is available.
         """
         self._runner = web.AppRunner(self.app(), access_log=None, lingering_time=LOGIN_LINGER_S,
+                                     keepalive_timeout=self._idle_timeout_s,
                                      logger=_ServerLogger(refused=self._refused))
         await self._runner.setup()
+        if self._trusted:
+            log.info("Login endpoint: %s of the proxies %s gives the address of a login", FORWARDED_FOR,
+                     ", ".join(str(network) for network in self._trusted))
+        else:
+            log.info("Login endpoint: no trusted proxy; the sender of each connection is the address of its login")
         errors: dict[str, str] = {}
         closed = await self._open(runner=self._runner, addresses=addresses, port=port, errors=errors)
         if needed and len(closed) == len(addresses):
@@ -242,20 +321,43 @@ class LoginEndpoint:
             self._runner = None
         self._refused.close()
 
-    def _block_line(self, user: str) -> None:
-        """The start of a block. The line of a user that exists always comes; the others count as refused."""
-        text = "Login of %s is blocked: too many failed logins"
-        if self.known(user=user):
-            log.warning(text, user)
-        else:
-            self._refused.write(logging.WARNING, text, user)
-
     def known(self, user: str) -> bool:
         """The user ID exists. An unreadable store gives True: nothing is dropped for it."""
         try:
             return self._users.find(user=user) is not None
         except UserStoreError:
             return True
+
+    def _shown(self, user: str) -> str:
+        """The user ID for the log. A person can type a password into the field of the user ID: the log gets
+        only a user ID of the user store."""
+        try:
+            return user if self._users.find(user=user) is not None else NO_USER
+        except UserStoreError:
+            return NO_USER
+
+    def _address_of(self, request: web.Request) -> str | None:
+        """The address that counts for a login; None when the address of the client is not known."""
+        found = client_address(peer=request.remote, forwarded=request.headers.getall(FORWARDED_FOR, []),
+                               trusted=self._trusted)
+        if found.address is None:
+            # The sender is a proxy of the host, not a client: its address helps to correct the configuration.
+            self._refused.write(logging.WARNING, "Login endpoint: the address of a login is not known: %s. The "
+                                "block of an address does not apply to this login", found.problem)
+        return found.address
+
+    def _start_lines(self, started: LimitStart, user: str, address: str | None) -> None:
+        """The start of a block and of a limit. The line of a user that exists always comes; the others count
+        as refused."""
+        if started.address:
+            self._refused.write(logging.WARNING, "Logins from %s are blocked: too many failed logins", address)
+        if started.user:
+            text = "Login of %s is limited to its known addresses: too many failed logins"
+            shown = self._shown(user=user)
+            if shown == user:
+                log.warning(text, user)
+            else:
+                self._refused.write(logging.WARNING, text, shown)
 
     async def handle(self, request: web.Request) -> web.Response:
         try:
@@ -278,10 +380,12 @@ class LoginEndpoint:
         user = body.user
         if not is_user_id(value=user):
             return _answer(400, messages.login_error("bad_request", "The user ID is not valid."))
-        blocked_s = self._limit.blocked_s(user=user)
-        if blocked_s > 0:
-            seconds = math.ceil(blocked_s)
-            self._refused.write(logging.INFO, "Login of %s refused: blocked for %d s more", user, seconds)
+        address = self._address_of(request=request)
+        refused_s = self._limit.refused_s(user=user, address=address)
+        if refused_s > 0:
+            seconds = math.ceil(refused_s)
+            self._refused.write(logging.INFO, "Login of %s refused: blocked for %d s more", self._shown(user=user),
+                                seconds)
             return _answer(429, messages.login_error("blocked", "Too many failed logins. Try again later.",
                                                       retry_after_s=seconds), {"Retry-After": str(seconds)})
         try:
@@ -289,21 +393,20 @@ class LoginEndpoint:
         except UserStoreError:
             return _answer(503, messages.login_error("unavailable", "The service is not available."))
         if found is None:
-            self._refused.write(logging.INFO, "Login of %s failed", user)
-            if self._limit.failed(user=user):
-                self._block_line(user=user)
+            self._refused.write(logging.INFO, "Login of %s failed", self._shown(user=user))
+            self._start_lines(started=self._limit.failed(user=user, address=address), user=user, address=address)
             return _answer(401, messages.login_error("invalid_login", "The user ID or the password is wrong."))
         try:
             await self._join(found)
         except RoomError as exc:
             log.warning("Login of %s: no room: %s", user, exc)
             return _answer(503, messages.login_error("unavailable", "The service is not available."))
-        self._limit.succeeded(user=user)
+        self._limit.succeeded(user=user, address=address)
         log.info("Login of %s", user)
         return _answer(200, messages.login_result(
             url=self._public_url, room=room_of(user=user), identity=user, token=self._tokens.app_token(user=user),
             expires_in_s=int(self._tokens.ttl_s)))
 
 
-__all__ = ["LOGIN_BODY_MAX", "LOGIN_PATH", "LOGIN_TRACKED_MAX", "LOGIN_WINDOW_S", "LoginEndpoint", "LoginLimit",
-           "RefusedLoginLog"]
+__all__ = ["LOGIN_BODY_MAX", "LOGIN_PATH", "LOGIN_TRACKED_MAX", "LOGIN_WINDOW_S", "LimitStart", "LoginEndpoint",
+           "LoginLimit", "RefusedLoginLog"]

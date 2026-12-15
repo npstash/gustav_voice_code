@@ -37,6 +37,7 @@ class FakeSession:
         self.hold_sends: asyncio.Event | None = None            # a send waits until it is set
         self.hold_audio: asyncio.Event | None = None            # the audio track takes nothing until it is set
         self.hold_playout: asyncio.Event | None = None          # the end of the audio waits until it is set
+        self.refuse_track = False                               # the room does not take the track speech
 
     async def send_text(self, topic: str, text: str, identity: str) -> None:
         if self.server.down or self.left:
@@ -48,6 +49,8 @@ class FakeSession:
         self.sent.append((topic, identity, item))
 
     async def start_speech(self) -> None:
+        if self.refuse_track:
+            raise RoomError("the room did not take the track speech in 10 s")
         self.speech_track = True
 
     async def stop_speech(self) -> None:
