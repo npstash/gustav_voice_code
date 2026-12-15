@@ -549,10 +549,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** A front end starts a hold of the speech of a connection, e.g. for the time of a phone call.
 - **Basic Flow:** While the hold is active, the voice client shall play nothing and send no speech item in this conversation. It shall keep each reply, notice and message of the conversation in their order. It shall drop each status cue and each sound. It shall give each output to the other output channels at once: the text of an entry does not wait for the hold. It shall stop the spoken output that plays at the start of the hold, and keep it. The state of the conversation shall be Listening or Working, never Speaking. When the hold ends, the voice client shall speak the kept outputs in their order, each one from its start, with OUTPUT_GAP (1 s) between them. Then sound 1 and the state Listening follow (REQ-029).
 - **Alternative Flow:**
-  - More than HOLD_SPOKEN_MAX (3) outputs are kept → the voice client speaks one message with the number of the outputs that it does not speak, then the latest reply. It speaks no other kept output. Their texts are in the other output channels.
+  - More than HOLD_SPOKEN_MAX (3) outputs are kept → the voice client speaks one message with the number of the outputs that it does not speak, then the latest reply. It speaks no other kept output. The text of a reply or a notice among them is in the other output channels. A message of the voice client among them is not given again.
   - The connection ends during the hold → the hold ends. The voice client speaks the kept outputs at the start of the next connection of the conversation, if the connection starts in HOLD_KEEP (900 s). Else it drops them.
+  - The connection ends while the voice client speaks the kept outputs → it keeps each one that it did not speak to its end, for the next connection.
   - The front end gives the value that the hold has → nothing changes.
-- A hold changes nothing in another conversation. A kept output uses no time of the speech worker until its turn comes after the hold. The conversation takes spoken and typed commands during a hold.
+- A hold changes nothing in another conversation. The voice client gives no part of a kept output to the speech worker during the hold. The worker can finish the part that it makes when the hold starts. The conversation takes spoken and typed commands during a hold.
 
 ### 6.2 Users and login
 
@@ -672,7 +673,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The app tells livekit_bot the start or the end of a hold of the speech, e.g. at the start and at the end of a phone call.
 - **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends the hold again after each Hello while its phone call is active.
-- **Alternative Flow:** The speech side is `app` → the app stops its own speech at the start of the hold. A playback report for a speech item that the hold stopped does not end the output (REQ-181). After the hold, the voice client sends the speech items of the output again, as the items of a new output.
+- **Alternative Flow:** The speech side is `app` → the app stops its own speech at the start of the hold. A playback report for a speech item that the hold stopped does not end the output (REQ-181). An output whose last item ended before the hold is not spoken again. After the hold, the voice client sends the speech items of the output again, as the items of a new output.
 - **Exception Flow:** The app sends the hold before Hello → livekit_bot refuses the call.
 - During a hold, no output waits for a playback report or for the room. Thus PLAYBACK_REPORT_TIMEOUT (300 s) and the time limits of the audio end no output and no connection because of the hold.
 

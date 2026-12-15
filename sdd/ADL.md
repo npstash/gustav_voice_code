@@ -487,3 +487,4 @@
 - 20261215-107 Fable-5.2 50519efca3b4 A hold changes only the speech: the conversation takes spoken and typed commands during a hold
 - 20261215-108 Fable-5.2 50519efca3b4 A conversation reads the present administrator flag from its front end when an ERROR log line of its current agent comes; livekit_bot reads the user store then
 - 20261215-109 Fable-5.2 50519efca3b4 An ERROR log line that becomes the latest status goes to the front end at once, as a status of the agent does
+- 20261215-110 Fable-5.2 ef421cf1f7a8 Kept outputs that were not spoken to their end when the connection ends are kept again for the next connection

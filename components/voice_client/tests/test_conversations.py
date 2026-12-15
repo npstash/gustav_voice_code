@@ -18,7 +18,7 @@ from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
 from gustaw_voice_code_voice_client.config import ConfigError
 from gustaw_voice_code_voice_client.conversation import Conversation, SpeechSide
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, OutputKind
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind, Outputs
 
 OWNER, GUEST = "user-1", "user-2"
 
@@ -649,3 +649,91 @@ def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_
         assert front.spoken == [] and conversation.state == LISTENING
 
     run(tmp_path, store, scenario)
+
+
+def test_the_kept_outputs_stay_when_the_connection_ends_before_they_are_spoken(tmp_path: Path,
+                                                                              store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        conversation.hold(active=True)
+        await conversation.feedback.say("First. Its end.")
+        await conversation.feedback.say("Second.")
+        conversation.hold(active=False)
+        conversation.end_connection()                            # directly after the end of the hold
+        await asyncio.sleep(0.1)
+        assert front.spoken == [] and conversation.state == LISTENING
+        front.play_s = 0.2
+        conversation.start_connection()
+        await until(lambda: front.spoken == ["en|First."])
+        conversation.end_connection()                            # a new Hello while the first one plays
+        conversation.start_connection()
+        front.play_s = 0.005
+        await until(lambda: front.spoken[-1:] == ["<listen>"])
+        await wait_listening(conversation)
+        assert front.spoken[1:] == ["en|First.", "en|Its end.", "en|Second.", "<listen>"]    # again from its start
+        assert conversation._voice._released == [] and conversation._voice._held == []
+        conversation.end_connection()
+        conversation.start_connection()                          # nothing is kept any more
+        await asyncio.sleep(0.1)
+        assert front.spoken[-1] == "<listen>" and len(front.spoken) == 5
+
+    run(tmp_path, store, scenario)
+
+
+# --- order of the outputs of a channel ---------------------------------------------------------------------------
+
+def test_outputs_that_are_sent_close_together_are_spoken_in_their_order(tmp_path: Path,
+                                                                       store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        front.play_s = 0.2
+        sends = [asyncio.ensure_future(conversation.feedback.say("One. Two. Three.")),      # its speech needs time
+                 asyncio.ensure_future(conversation.feedback.say("Next.")),
+                 asyncio.ensure_future(conversation.listen_sound())]
+        await until(lambda: front.spoken == ["en|One."])
+        await until(lambda: "en|Next." in rig.voices.made, timeout=0.3)      # made while the first output plays
+        await asyncio.wait_for(asyncio.gather(*sends), 5)
+        assert front.spoken == ["en|One.", "en|Two.", "en|Three.", "en|Next.", "<listen>"]
+
+    run(tmp_path, store, scenario)
+
+
+class SlowChannel:
+    """A channel whose work for an output takes the time of ``work_s``. The output ``bad`` fails in it."""
+
+    id = "slow"
+    default_gap_s = 0.0
+
+    def __init__(self, work_s: Mapping[str, float]):
+        self.work_s = work_s
+        self.delivered: list[str] = []
+
+    def accepts(self, output: Output) -> bool:
+        return True
+
+    async def prepare(self, output: Output) -> Delivery:
+        await asyncio.sleep(self.work_s.get(output.text, 0.0))
+        if output.text == "bad":
+            raise RuntimeError("the channel cannot make it")
+
+        async def deliver() -> None:
+            self.delivered.append(output.text)
+        return deliver
+
+
+def test_an_output_that_fails_is_cancelled_or_is_dropped_does_not_stop_the_next_output_of_its_channel() -> None:
+    async def scenario() -> list[str]:
+        channel = SlowChannel({"bad": 0.05, "slow": 0.15, "cancelled": 0.3, "dropped": 0.05})
+        outputs = Outputs(lambda channel_id, default: default)
+        outputs.add(channel)
+        def wanted(text: str) -> Callable[[], bool]:
+            return lambda: text != "dropped"
+
+        sends = [asyncio.ensure_future(outputs.send(Output(OutputKind.MESSAGE, text), wanted=wanted(text)))
+                 for text in ("bad", "slow", "cancelled", "dropped", "fast")]
+        await asyncio.sleep(0.02)
+        sends[2].cancel()
+        await asyncio.wait_for(asyncio.gather(*sends, return_exceptions=True), 2)
+        return channel.delivered
+
+    assert asyncio.run(scenario()) == ["slow", "fast"]           # the order of the sends, not of the end of the work

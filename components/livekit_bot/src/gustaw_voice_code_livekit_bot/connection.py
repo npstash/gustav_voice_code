@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Seque
 from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.client import LISTENING, Conversation, SpeechSide, VoiceClient
+from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, Conversation, SpeechSide, VoiceClient
 from gustaw_voice_code_voice_client.commands import (CommandError, CommandOutput, NotAllowed, UnknownChoice,
                                                      UnknownCommand)
 from gustaw_voice_code_voice_client.history import HistoryEntry, entry_kind, iso_time
@@ -363,7 +363,8 @@ class Connection:
                 return messages.encode(messages.accepted(request=None))
             if method == messages.HOLD:
                 hold = messages.Hold.of(body=body)
-                if hold.active:
+                waiting = self._waiting
+                if hold.active and waiting is not None and not waiting.ended.done():
                     self._waiting = None        # a report of a speech item that the app stopped does not count
                 conversation.hold(active=hold.active)
                 return messages.encode(messages.accepted(request=None))
@@ -450,7 +451,8 @@ class Connection:
                 return
         if load == self._load and self._hello:
             self._speech_ready.set()
-            await conversation.listen_sound()
+            if conversation.state != SPEAKING:  # else sound 1 comes after the output, when the state changes
+                await conversation.listen_sound()
 
     def _check(self, conversation: Conversation, run: messages.CommandRun) -> None:
         try:
@@ -603,6 +605,10 @@ class Connection:
         except asyncio.TimeoutError:
             log_feedback.warning("No playback report of %s for the output %s in %.0f s: the output ended", self.user,
                                  items[0].output, self._report_timeout_s)
+        except asyncio.CancelledError:
+            if not (ended.done() and not ended.cancelled()):
+                raise
+            # The report of the end came in the same step as a hold: the output was played, it is not held.
         finally:
             if self._waiting is not None and self._waiting.ended is ended:
                 self._waiting = None

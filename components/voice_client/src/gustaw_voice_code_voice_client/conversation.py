@@ -67,7 +67,7 @@ class FrontEnd(Protocol):
 
         Call ``on_start`` when the playback of the first item starts. Return when the playback of the last
         item ends, or when the connection ends. A cancel of the call is the start of a hold: the items do not
-        count any more.
+        count any more. A call whose last item ended already returns as usual.
         """
 
     def output_channels(self) -> Sequence[OutputChannel]:
@@ -154,6 +154,7 @@ class Conversation:
         self._current: tuple[str, str] | None = None     # (command ID, text)
         self._unreachable_spoken = False
         self._to_listening: asyncio.Task[None] | None = None    # sound 1, then the state Listening
+        self._held_speech: asyncio.Task[None] | None = None     # speaks the held outputs after a hold
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
         self._started = False
@@ -211,7 +212,11 @@ class Conversation:
         """The voice connection ends. The recording ends. A hold ends. The conversation stays."""
         if not self.connected:
             return
-        self._voice.hold(active=False)      # the held outputs wait for the next connection
+        # The held outputs, and those that were not spoken after a hold, wait for the next connection.
+        self._voice.connection_ended()
+        if self._held_speech is not None:
+            self._held_speech.cancel()
+            self._held_speech = None
         self.connected = False
         self.reset_segmenters()
         self.recorder.end()
@@ -235,12 +240,14 @@ class Conversation:
         """
         if not self.connected or active == self._voice.held:
             return
-        log_feedback.info("Hold of the speech of %s %s", self.key, "starts" if active else "ends")
+        log_feedback.debug("Hold of the speech of %s %s", self.key, "starts" if active else "ends")
+        state = self.state
         self._voice.hold(active=active)
         if not active:
             self._speak_held()
         self._update_state()
-        self.front.on_agent()
+        if self.state == state:
+            self.front.on_agent()               # a new state tells the hold too
 
     def _speak_held(self) -> None:
         """Speak the held outputs, in their order. Only the channel voice gets them."""
@@ -250,17 +257,25 @@ class Conversation:
             text = message("held_skipped", self.language).format(count=held.skipped)
             outputs.insert(0, Output(OutputKind.MESSAGE, text, self.language))
         if outputs:
-            self._voice.speak_in_turn(outputs=outputs)
+            self._voice.released(outputs=outputs)
             self._speaking += 1
             self._update_state()
-            asyncio.get_running_loop().create_task(self._speak_all(outputs=outputs))
+            self._held_speech = asyncio.get_running_loop().create_task(self._speak_all(outputs=outputs))
+            self._held_speech.add_done_callback(self._held_spoken)     # also for a task that never ran
 
     async def _speak_all(self, outputs: Sequence[Output]) -> None:
+        sends = [asyncio.ensure_future(self.outputs.send(output, only=self._voice.id)) for output in outputs]
         try:
-            await asyncio.gather(*(self.outputs.send(output, only=self._voice.id) for output in outputs))
+            await asyncio.gather(*sends)
         finally:
-            self._speaking -= 1
-            self._update_state()
+            for send in sends:
+                send.cancel()                   # the end of the connection ends each send
+
+    def _held_spoken(self, task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            log_feedback.error("The held outputs of %s were not spoken", self.key, exc_info=task.exception())
+        self._speaking -= 1
+        self._update_state()
 
     # --- state -----------------------------------------------------------------------------
 
@@ -279,6 +294,9 @@ class Conversation:
     def _update_state(self) -> None:
         new = self._wanted_state()
         if new == self.state:
+            return
+        if new == LISTENING and self._voice.held:
+            self._set_state(new)                # a hold drops sound 1: the state does not wait for it
             return
         if new == LISTENING:
             # Sound 1 plays first: the voice client listens only after it.

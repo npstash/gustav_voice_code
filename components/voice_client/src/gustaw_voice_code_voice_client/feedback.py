@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
@@ -88,10 +88,6 @@ async def _nothing() -> None:
     """The delivery of an output that the channel does not deliver."""
 
 
-async def _wait(work: Awaitable[None]) -> None:
-    await work
-
-
 @dataclass(frozen=True)
 class HeldOutputs:
     """The held outputs after a hold. ``outputs``: the outputs to speak, in their order. ``skipped``: the number
@@ -110,7 +106,8 @@ class SpeechChannel:
 
     ``hold(active=True)`` starts a hold: the channel cuts the output that plays, and plays nothing. It drops each
     status cue and each sound, and keeps each other output in the order of the deliveries. A held output makes
-    no speech. ``take_held()`` gives the held outputs after the hold.
+    no speech. ``take_held()`` gives the held outputs after the hold. ``released(outputs)`` names the outputs
+    that are spoken after it; ``connection_ended()`` keeps those of them again that were not spoken.
     """
 
     id = "voice"
@@ -135,7 +132,7 @@ class SpeechChannel:
         self._held: list[Output] = []
         self._skipped = 0                  # the held outputs that are not kept: only their number is spoken
         self._hold_ended = 0.0             # the time of the end of the last hold
-        self._in_turn: list[Output] = []   # the speech of these outputs is made when their turn comes
+        self._released: list[Output] = []  # the held outputs that are sent after a hold and did not end
         self._active: asyncio.Future[None] | None = None    # the playback of the output that plays now
         self._cut = False                  # a hold stopped the playback of the output that plays now
 
@@ -171,10 +168,22 @@ class SpeechChannel:
             return HeldOutputs()
         return HeldOutputs(outputs=tuple(held), skipped=skipped)
 
-    def speak_in_turn(self, outputs: Sequence[Output]) -> None:
-        """The speech of each of these outputs is made when its turn comes in the channel, not before: outputs
-        that are sent together keep their order."""
-        self._in_turn.extend(outputs)
+    def released(self, outputs: Sequence[Output]) -> None:
+        """These outputs are sent now, after a hold. The channel knows each one until its delivery ends."""
+        self._released.extend(outputs)
+
+    def connection_ended(self) -> None:
+        """The voice connection ended: a hold ends. Each output that was sent after a hold and did not end is
+        kept again, also the one that plays: the next connection speaks it from its start. The caller cancels
+        the sends of these outputs."""
+        self.hold(active=False)
+        if self._released:
+            self._held[:0] = self._released
+            self._released = []
+            self._hold_ended = self._clock()
+
+    def _ended(self, output: Output) -> None:
+        self._released = [other for other in self._released if other is not output]
 
     def _trim(self, limit: int) -> None:
         """With more than ``limit`` held outputs, or after an earlier trim, keep only the latest reply."""
@@ -191,13 +200,17 @@ class SpeechChannel:
             return False
         if output.kind not in (OutputKind.CUE, OutputKind.SOUND):
             log.debug("Held (%s): %s", output.kind, output.text)
+            self._ended(output)
             self._held.append(output)
             self._trim(limit=2 * HOLD_SPOKEN_MAX)      # a long hold keeps a small number of outputs
         return True
 
-    async def _uncut(self, playback: Coroutine[object, object, None]) -> bool:
+    async def _uncut(self, playback: Callable[[], Awaitable[None]]) -> bool:
         """Run the playback of one output. False: a hold cut it."""
-        active = asyncio.ensure_future(playback)
+        async def run() -> None:
+            await playback()
+
+        active = asyncio.ensure_future(run())
         self._active = active
         try:
             await active
@@ -223,15 +236,23 @@ class SpeechChannel:
         return output.pcm is not None if output.kind is OutputKind.SOUND else bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
+        delivery = await self._prepare(output)
+
+        async def deliver() -> None:
+            try:
+                await delivery()
+            finally:
+                self._ended(output)
+        return deliver
+
+    async def _prepare(self, output: Output) -> Delivery:
         if not self._connected():
             return _nothing
-        if self._hold or any(output is late for late in self._in_turn):
-            self._in_turn = [late for late in self._in_turn if late is not output]
-
-            async def in_turn() -> None:
+        if self._hold:
+            async def after_hold() -> None:
                 if not self._keeps(output):
                     await self._again(output=output)
-            return in_turn
+            return after_hold
         if self._items is not None and self._speak_items is not None:
             items, speak_items = self._items(output), self._speak_items
             if items:
@@ -240,7 +261,7 @@ class SpeechChannel:
                         return
                     if not self._gives_items(output=output):
                         await self._again(output=output)
-                    elif not await self._uncut(playback=_wait(speak_items(items))):
+                    elif not await self._uncut(playback=lambda: speak_items(items)):
                         await self._after_cut(output=output)
                 return give_items
         if output.pcm is not None:
@@ -252,7 +273,7 @@ class SpeechChannel:
                 if self._gives_items(output=output):
                     await self._again(output=output)
                 else:
-                    await self._uncut(playback=_wait(self._play(single(pcm))))
+                    await self._uncut(playback=lambda: self._play(single(pcm)))
             return play_sound
         language = output.language
         texts = sentences(output.text) or [output.text]
@@ -294,7 +315,7 @@ class SpeechChannel:
                 return
             log.debug("Spoken (%s, %s): %s", output.kind, language, output.text)
             try:
-                if not await self._uncut(playback=_wait(self._play(stream()))):
+                if not await self._uncut(playback=lambda: self._play(stream())):
                     producer.cancel()            # the speech worker makes no more parts of a held output
                     await self._after_cut(output=output)
                     return
@@ -309,7 +330,7 @@ class SpeechChannel:
 
     async def _again(self, output: Output) -> None:
         """The speech side changed while the output waited for the channel: make it for the present one."""
-        await (await self.prepare(output))()
+        await (await self._prepare(output))()
 
 
 class Feedback:
