@@ -1,9 +1,10 @@
-"""The agent client: the agents through the Agent Broker.
+"""The agents through the Agent Broker: the broker link of the process and the agent selection of a conversation.
 
-It holds the broker client, the current agent and one session for each agent. Each session has a
-current chat. It sends the commands with the delivery rules and gives the events of the streams to
-its caller.
-This module loads no Discord library, no audio library and no model.
+``BrokerLink`` holds the one broker client of the process and reads the broker stream. ``AgentClient`` is the
+agent selection of one conversation: its current agent, one agent session for each agent, and the current
+agent chat of that agent session. It sends the commands with the delivery rules and gives the events of the
+streams to its caller.
+This module loads no front end library, no audio library and no model.
 """
 from __future__ import annotations
 
@@ -12,15 +13,13 @@ import contextlib
 import dataclasses
 import datetime
 import enum
-import json
-import os
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
-                                        CommandMode, ErrorCode,
+                                        ChatInUseError, CommandMode, ErrorCode, ExistingChat,
                                         BrokerEvent, BrokerTlsError, BrokerUnreachableError, BusyError,
                                         ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
                                         HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
@@ -29,6 +28,7 @@ from gustaw_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailable
                                         WorkspaceNotFoundError)
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonValue
+from gustaw_voice_code_voice_client.state import ConversationState, StateFile
 
 log = logs.get("server_client")
 
@@ -47,6 +47,7 @@ SEND_STATES = (SessionState.IDLE, SessionState.STOPPED)
 type Event = SessionEvent | BrokerEvent
 type EventHandler = Callable[[Event], Awaitable[None] | None]
 type ConnectionHandler = Callable[[bool], Awaitable[None] | None]
+type BrokerHandler = Callable[[BrokerEvent], Awaitable[None] | None]
 
 
 EVENT_NAMES: dict[type[object], str] = {StateEvent: "state", StatusEvent: "status", ReplyEvent: "reply",
@@ -84,6 +85,14 @@ class AgentClientError(RuntimeError):
 
 class AgentBusyError(AgentClientError):
     """The Agent Broker answered ``409`` ``busy``: a command of the session runs."""
+
+
+class AgentChatInUseError(AgentClientError):
+    """The Agent Broker answered ``409`` ``chat_in_use``: the chat is the current chat of another session."""
+
+
+class AgentChatGoneError(AgentClientError):
+    """The Agent Broker answered ``404`` for a selected chat: the chat is gone."""
 
 
 class DeliveryFailed(AgentClientError):
@@ -142,39 +151,6 @@ class AgentSettings:
         return self.models.get(agent, self.model)
 
 
-class StateFile:
-    """The current agent and one session ID for each agent, in one JSON file."""
-
-    def __init__(self, path: Path):
-        self.path = path
-        self.agent: str | None = None
-        self.sessions: dict[str, str] = {}
-
-    def load(self) -> None:
-        if not self.path.is_file():
-            return
-        try:
-            data: JsonValue = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("The state file %s is not readable: %s; it starts empty", self.path, exc)
-            return
-        if not isinstance(data, dict):
-            log.warning("The state file %s holds no object; it starts empty", self.path)
-            return
-        agent = data.get("agent")
-        self.agent = agent if isinstance(agent, str) and agent else None
-        sessions = data.get("sessions")
-        if isinstance(sessions, dict):
-            self.sessions = {k: v for k, v in sessions.items() if isinstance(v, str) and v}
-
-    def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        body: dict[str, JsonValue] = {"agent": self.agent, "sessions": dict(self.sessions)}
-        tmp.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(tmp, self.path)
-
-
 async def _call[T](handler: Callable[[T], Awaitable[None] | None] | None, arg: T) -> None:
     if handler is None:
         return
@@ -183,32 +159,124 @@ async def _call[T](handler: Callable[[T], Awaitable[None] | None] | None, arg: T
         await result
 
 
-class AgentClient:
-    """The current agent and its session through the Agent Broker.
+class BrokerLink:
+    """The one broker client of the process and its broker stream.
 
-    ``user`` is the user of the front end at the Agent Broker: the user of each new session.
+    ``subscribe(handler)`` gives each event of the broker stream to the handler: the ``log`` events and the
+    ``lifecycle`` notices of the agents. The other calls act on an agent by its name.
+    """
+
+    def __init__(self, broker: HttpBrokerClient):
+        self.broker = broker
+        self._handlers: list[BrokerHandler] = []
+        self._task: asyncio.Task[None] | None = None
+
+    @classmethod
+    def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path,
+             reconnect_s: float = 5.0) -> BrokerLink:
+        return cls(broker=HttpBrokerClient(url, username, password, client_id, cert_file=cert_file,
+                                           reconnect_interval=reconnect_s))
+
+    def subscribe(self, handler: BrokerHandler) -> None:
+        self._handlers.append(handler)
+
+    def unsubscribe(self, handler: BrokerHandler) -> None:
+        if handler in self._handlers:
+            self._handlers.remove(handler)
+
+    def start(self) -> None:
+        """Start to read the broker stream. A second call does nothing."""
+        if self._task is None:
+            self._task = asyncio.get_running_loop().create_task(self._broker_events())
+
+    async def close(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+            self._task = None
+        await self.broker.close()
+
+    async def dispatch(self, event: BrokerEvent) -> None:
+        """Give one event of the broker stream to each handler."""
+        for handler in list(self._handlers):
+            await _call(handler, event)
+
+    async def _broker_events(self) -> None:
+        try:
+            async for event in self.broker.events():
+                if isinstance(event, InvalidEvent):
+                    log.error("Broker event not correct: %s", event.error)
+                    continue
+                await self.dispatch(event=event)
+        except asyncio.CancelledError:
+            raise
+        except BrokerError as exc:
+            log.error("The broker stream stops: %s", exc)
+
+    # --- the agents ------------------------------------------------------------------------
+
+    async def agents(self) -> list[AgentInfo]:
+        return await _request(self.broker.list_agents())
+
+    async def control(self, agent: str, action: str) -> AgentResult:
+        """Start, stop or restart an agent."""
+        calls = {"start": self.broker.start_agent, "stop": self.broker.stop_agent,
+                 "restart": self.broker.restart_agent}
+        if action not in calls:
+            raise ValueError(f"unknown action {action}")
+        return await _request(calls[action](agent))
+
+    async def config(self, agent: str) -> list[ConfigValue]:
+        return await _request(self.broker.get_config(agent))
+
+    async def set_config(self, agent: str, key: str, value: JsonValue) -> ConfigSetResult:
+        return await _request(self.broker.set_config(agent, key, value))
+
+    async def chats(self, agent: str, user: str) -> list[Chat]:
+        """The agent chats of a user at an agent."""
+        return await _request(self.broker.list_chats(agent=agent, user=user))
+
+
+async def _request[R](call: Awaitable[R]) -> R:
+    try:
+        return await call
+    except BrokerError as exc:
+        raise AgentClientError(str(exc)) from exc
+
+
+class AgentClient:
+    """The agent selection of one conversation: its current agent and its agent session through the Agent Broker.
+
+    ``stored`` is the entry of the conversation in the state file. ``user`` is the user of the conversation at
+    the Agent Broker: the user of each new session.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
+    ``owns_link``: the agent selection starts and closes the broker link, e.g. in the command-line mode.
     """
 
     def __init__(
         self,
-        broker: HttpBrokerClient,
-        state_file: StateFile,
+        link: BrokerLink,
+        stored: ConversationState,
         default_agent: str,
         settings: Callable[[], AgentSettings],
         *,
         user: str,
         on_event: EventHandler | None = None,
         on_connection: ConnectionHandler | None = None,
+        owns_link: bool = False,
     ):
-        self.broker = broker
-        self.state_file = state_file
+        self.link = link
+        self.broker = link.broker
+        self.stored = stored
+        self._owns_link = owns_link
         self.default_agent = default_agent
         self.settings = settings
         self.user = user
         self.on_event = on_event
         self.on_connection = on_connection
+        self.on_change: Callable[[], None] | None = None   # the current agent, its state or its chat changed
         self.agent = default_agent
         self.session: SessionClient | None = None
         self.chat: Chat | None = None           # the current chat of the session; None while it is not known
@@ -224,12 +292,14 @@ class AgentClient:
 
     @classmethod
     def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path, state_path: Path,
-             default_agent: str, settings: Callable[[], AgentSettings], *, user: str, reconnect_s: float = 5.0,
-             on_event: EventHandler | None = None, on_connection: ConnectionHandler | None = None) -> AgentClient:
-        broker = HttpBrokerClient(url, username, password, client_id, cert_file=cert_file,
-                                  reconnect_interval=reconnect_s)
-        return cls(broker, StateFile(state_path), default_agent, settings, user=user,
-                   on_event=on_event, on_connection=on_connection)
+             default_agent: str, settings: Callable[[], AgentSettings], *, user: str, conversation: str,
+             reconnect_s: float = 5.0, on_event: EventHandler | None = None,
+             on_connection: ConnectionHandler | None = None) -> AgentClient:
+        """An agent selection with its own broker link, for a program with one conversation."""
+        link = BrokerLink.http(url=url, username=username, password=password, client_id=client_id,
+                               cert_file=cert_file, reconnect_s=reconnect_s)
+        return cls(link, StateFile(state_path).conversation(key=conversation), default_agent, settings, user=user,
+                   on_event=on_event, on_connection=on_connection, owns_link=True)
 
     @property
     def session_id(self) -> str | None:
@@ -239,6 +309,11 @@ class AgentClient:
     def _set_chat(self, chat: Chat | None) -> None:
         self.chat = chat
         self._chat_changes += 1
+        self._changed()
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
 
     @property
     def chat_id(self) -> str | None:
@@ -248,10 +323,12 @@ class AgentClient:
     # --- lifecycle -------------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Take the current agent of the state file and open its session. Start the broker stream."""
-        self.state_file.load()
-        self.agent = self.state_file.agent or self.default_agent
-        self._tasks.append(asyncio.get_running_loop().create_task(self._broker_events()))
+        """Take the current agent of the state file and open its session. Listen to the broker stream."""
+        self.stored.load()
+        self.agent = self.stored.agent or self.default_agent
+        self.link.subscribe(self._broker_event)
+        if self._owns_link:
+            self.link.start()
         try:
             await self._open_session()
         except BrokerError as exc:
@@ -263,7 +340,15 @@ class AgentClient:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-        await self.broker.close()
+        self.link.unsubscribe(self._broker_event)
+        if self._owns_link:
+            await self.link.close()
+        elif self.session is not None:
+            with contextlib.suppress(BrokerError):
+                await self.session.close()
+
+    async def _broker_event(self, event: BrokerEvent) -> None:
+        await _call(self.on_event, event)
 
     # --- sessions --------------------------------------------------------------------------
 
@@ -285,8 +370,8 @@ class AgentClient:
                                                    instructions=settings.instructions or None,
                                                    on_connection=listener)
         owner.append(session)
-        self.state_file.sessions[agent] = session.session_id
-        self.state_file.save()
+        self.stored.sessions[agent] = session.session_id
+        self.stored.save()
         if session.created is None:
             raise AgentClientError(f"the Agent Broker gave no session for {session.session_id}")
         current = session.created.chat
@@ -301,7 +386,7 @@ class AgentClient:
         """
         async with self._session_lock:
             agent = self.agent
-            stored = None if force_new else self.state_file.sessions.get(agent)
+            stored = None if force_new else self.stored.sessions.get(agent)
             session: SessionClient
             chat: Chat | None = None
             if stored is not None:
@@ -311,9 +396,12 @@ class AgentClient:
                 log.info("Session %s of the agent %s", stored, agent)
                 info = await self._send_instructions(session=session)
                 if info is not None and info.user != self.user:
-                    log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s",
-                                stored, agent, info.user, self.user)
-                chat = info.chat if info is not None else None
+                    # Two users never share an agent session: the session of the other user is gone for this one.
+                    log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s: "
+                                "it is deleted and a new session starts", stored, agent, info.user, self.user)
+                    await self._delete_foreign(session=session)
+                    stored = None
+                chat = info.chat if info is not None and stored is not None else None
                 if chat is not None:
                     log.info("Current chat %s of the session %s: workspace %s, model %s", chat.id, stored,
                              chat.workspace, chat.model)
@@ -327,6 +415,17 @@ class AgentClient:
                 # The state of the new session: it can connect before it is current, or be down.
                 self._connection_changed(state=session.connection_state)
             return stored is None
+
+    async def _delete_foreign(self, session: SessionClient) -> None:
+        """Delete a stored session of another user at the agent. Its chat stays there."""
+        self.stored.sessions.pop(session.agent, None)
+        self.stored.save()
+        with contextlib.suppress(BrokerError):
+            await session.close()
+        try:
+            await self.broker.delete_session(agent=session.agent, session_id=session.session_id)
+        except BrokerError as exc:
+            log.warning("The session %s of the agent %s was not deleted: %s", session.session_id, session.agent, exc)
 
     async def _send_instructions(self, session: SessionClient) -> Session | None:
         """Give the instructions to a stored session. The agent applies them only when they differ.
@@ -409,8 +508,8 @@ class AgentClient:
         if session is not self.session:
             return
         log.warning("The session %s of the agent %s is gone; a new session starts", session.session_id, session.agent)
-        self.state_file.sessions.pop(session.agent, None)
-        self.state_file.save()
+        self.stored.sessions.pop(session.agent, None)
+        self.stored.save()
         self.session = None
         self._set_chat(chat=None)
         await self._set_state(None)
@@ -468,18 +567,6 @@ class AgentClient:
         except BrokerError as exc:
             log.error("The session stream stops: %s", exc)
 
-    async def _broker_events(self) -> None:
-        try:
-            async for event in self.broker.events():
-                if isinstance(event, InvalidEvent):
-                    log.error("Broker event not correct: %s", event.error)
-                    continue
-                await _call(self.on_event, event)
-        except asyncio.CancelledError:
-            raise
-        except BrokerError as exc:
-            log.error("The broker stream stops: %s", exc)
-
     @staticmethod
     def _log_event(event: SessionEvent) -> None:
         if isinstance(event, StateEvent):
@@ -496,8 +583,10 @@ class AgentClient:
 
     async def _set_state(self, state: SessionState | None) -> None:
         async with self._state_changed:
-            self.state = state
+            changed, self.state = self.state != state, state
             self._state_changed.notify_all()
+        if changed:
+            self._changed()
 
     async def wait_state(self, check: Callable[[SessionState | None], bool],
                          timeout: float | None = None) -> SessionState | None:
@@ -518,8 +607,8 @@ class AgentClient:
             return
         old, old_task, old_state = self.session, self._session_task, self.state
         self.agent = name
-        self.state_file.agent = name
-        self.state_file.save()
+        self.stored.agent = name
+        self.stored.save()
         self.session, self._session_task = None, None
         self._set_chat(chat=None)
         log.info("The current agent is %s", name)
@@ -674,32 +763,52 @@ class AgentClient:
     # --- the current agent -----------------------------------------------------------------
 
     async def agents(self) -> list[AgentInfo]:
-        return await self._request(self.broker.list_agents())
+        return await self.link.agents()
 
     async def agent_info(self) -> AgentInfo | None:
         return next((a for a in await self.agents() if a.name == self.agent), None)
 
     async def control(self, action: str) -> AgentResult:
         """Start, stop or restart the current agent."""
-        calls = {"start": self.broker.start_agent, "stop": self.broker.stop_agent,
-                 "restart": self.broker.restart_agent}
-        if action not in calls:
-            raise ValueError(f"unknown action {action}")
-        return await self._request(calls[action](self.agent))
+        return await self.link.control(agent=self.agent, action=action)
 
     async def config(self) -> list[ConfigValue]:
-        return await self._request(self.broker.get_config(self.agent))
+        return await self.link.config(agent=self.agent)
 
     async def set_config(self, key: str, value: JsonValue) -> ConfigSetResult:
-        return await self._request(self.broker.set_config(self.agent, key, value))
+        return await self.link.set_config(agent=self.agent, key=key, value=value)
 
-    @staticmethod
-    async def _request[R](call: Awaitable[R]) -> R:
+    # --- the agent chats -------------------------------------------------------------------
+
+    async def chats(self, limit: int) -> list[Chat]:
+        """The agent chats of the user at the current agent: the last changed first, at most ``limit``."""
+        chats = await self.link.chats(agent=self.agent, user=self.user)
+        return sorted(chats, key=lambda chat: chat.last_modified, reverse=True)[:limit]
+
+    async def select_chat(self, chat_id: str) -> Chat:
+        """Make an existing chat the current chat of the session of the current agent. Give the chat.
+
+        The session and its stream stay. Raise AgentBusyError while a command runs, AgentChatInUseError when
+        another session has the chat, and AgentChatGoneError when the chat is gone: nothing changes.
+        """
         try:
-            return await call
+            session = await self.ensure_session()
+            info = await session.select_chat(chat=ExistingChat(chat=chat_id))
+        except ChatInUseError as exc:
+            raise AgentChatInUseError(str(exc)) from exc
+        except BusyError as exc:
+            if exc.error is ErrorCode.BUSY:
+                raise AgentBusyError(f"the agent {self.agent} works on a command: {exc}") from exc
+            raise AgentClientError(f"the chat {chat_id} was not selected: {exc}") from exc
+        except NotFoundError as exc:
+            raise AgentChatGoneError(str(exc)) from exc
         except BrokerError as exc:
-            raise AgentClientError(str(exc)) from exc
+            raise AgentClientError(f"the chat {chat_id} was not selected: {exc}") from exc
+        if session is self.session:
+            self._set_chat(chat=info.chat)
+        return info.chat
 
 
-__all__ = ["AgentBusyError", "AgentClient", "AgentClientError", "AgentSettings", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent", "NoticeEvent",
-           "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]
+__all__ = ["AgentBusyError", "AgentChatGoneError", "AgentChatInUseError", "AgentClient", "AgentClientError",
+           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent",
+           "NoticeEvent", "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]

@@ -1,5 +1,5 @@
 # Default configuration of the component voice_client.
-# A front end adds its own file of default values, e.g. config/config.yaml of discord_bot.
+# Each other component adds its own file of default values, e.g. config/config.yaml of discord_bot.
 # Do not change this file for one machine. Put the values of the machine into
 # local.yaml of the configuration folder (~/.config/gustaw_voice_code): only the keys that differ. The menus write
 # that file. Relative paths start at the configuration folder.
@@ -21,6 +21,7 @@ agents:
   system_prompt: "Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken."
   kits:                        # agent kits: git repositories with an AGENTS.md. The agent clones each kit and reads its rules.
     - https://github.com/npstash/maya-agent-kit
+  chat_list_max: 20            # CHAT_LIST_MAX: the most agent chats in the list of the command Chats
 
 segmenter:
   vad_threshold: 0.3           # minimum speech probability of a frame, 0.1-0.9
@@ -82,10 +83,14 @@ logging:
     downloader: INFO
 
 debug:                         # options for debugging
-  recording:                   # the recording of each voice session: the audio of each input and a transcript
-    enabled: true              # SESSION_RECORDING
-    retention_days: 30         # SESSION_RETENTION: delete older sessions
-    storage_max_mb: 500        # SESSION_STORAGE_MAX: delete the oldest sessions above this size
+  recording:                   # the recording of each voice connection: the audio of each input and a transcript
+    enabled: true              # RECORDING_ENABLED
+    retention_days: 30         # RECORDING_RETENTION: delete older recordings
+    storage_max_mb: 500        # RECORDING_STORAGE_MAX: delete the oldest recordings above this size
+
+history:                       # the history store of the conversations that turn it on
+  retention_days: 30           # HISTORY_RETENTION: delete older entries
+  load: 50                     # HISTORY_LOAD: the entries that a front end loads at each connect
 
 # A model is a Hugging Face repository at a fixed revision (all its files, or the listed files),
 # or a list of file URLs with SHA-256.

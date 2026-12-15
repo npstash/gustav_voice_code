@@ -1,7 +1,7 @@
 """The configuration of discord_bot: the sections discord and watchdog.
 
-The process merges config/config.yaml of this component with the default file of voice_client.
-One local file holds the local values of both.
+The process merges config/config.yaml of this component with the default files of the other components.
+One local file holds the local values of all.
 """
 from __future__ import annotations
 
@@ -45,9 +45,14 @@ def check(conf: cfg.ConfigFile) -> None:
     user(conf=conf)
 
 
+def own_key(key: str) -> bool:
+    """True for a key of this component."""
+    return key.startswith(("discord.", "watchdog."))
+
+
 def applies_at_restart(key: str) -> bool:
     """The keys of both components: a key that is not live applies only after Restart bot."""
-    if key.startswith(("discord.", "watchdog.")):
+    if own_key(key=key):
         return not any(key == p or key.startswith(p) for p in LIVE_PREFIXES)
     return voice_settings.applies_at_restart(key)
 
@@ -84,13 +89,6 @@ def load(path: Path = voice_settings.CONFIG_FILE, local_path: Path | None = voic
          bot_path: Path = CONFIG_FILE) -> cfg.ConfigFile:
     """Load the default values of both components and the local values of this machine."""
     return voice_settings.load(path, local_path, extra_paths=[bot_path], extra_validators=VALIDATORS)
-
-
-def load_for_start(local_path: Path | None = voice_settings.LOCAL_CONFIG) -> cfg.ConfigFile:
-    """Load the configuration of this machine for the start. An empty or invalid DISCORD_USER raises ConfigError."""
-    conf = load(local_path=local_path)
-    user(conf=conf)
-    return conf
 
 
 def user_allowed(conf_value: list[JsonValue], user_id: int | str) -> bool:

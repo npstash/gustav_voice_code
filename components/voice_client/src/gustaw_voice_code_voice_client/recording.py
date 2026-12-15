@@ -1,9 +1,9 @@
-"""The recording of each voice session, for debugging (REQ-155 to REQ-158).
+"""The recordings of the conversations, for debugging (REQ-155 to REQ-158).
 
-A session is one voice connection of the front end: from ``start`` to ``end``. Its folder
+A recording is one period with a voice connection of a conversation: from ``start`` to ``end``. Its folder
 ``<UTC yyyymmdd-HHMMSS>_<id>/`` holds the audio of each input (``0001.wav``…, 16 kHz mono PCM16)
 and ``transcript.jsonl``: one JSON line for each input and each output. The folder is made at the
-first entry. Only the process user can read the files. ``cleanup`` deletes old sessions.
+first entry. Only the process user can read the files. ``cleanup`` deletes old recordings.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import secrets
 import shutil
 import time
 import wave
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,23 +25,25 @@ from gustaw_voice_code_voice_client.pcm import MODEL_RATE
 
 log = logs.get("watchdog")
 
-CLEANUP_INTERVAL_S = 24 * 3600        # SESSION_CLEANUP_INTERVAL
+CLEANUP_INTERVAL_S = 24 * 3600        # RECORDING_CLEANUP_INTERVAL
 FOLDER_MODE = 0o700
 FILE_MODE = 0o600
 TRANSCRIPT = "transcript.jsonl"
 _NAME = re.compile(r"^(\d{8}-\d{6})_[0-9a-f]+$")
 
 
-class SessionRecorder:
-    """Write the entries of the current session. Each setting is read at each use: a change applies at once."""
+class Recorder:
+    """Write the entries of the current recording of one conversation.
 
-    def __init__(self, root: Path, enabled: Callable[[], bool], retention_days: Callable[[], float],
-                 storage_max_mb: Callable[[], float], agent_session: Callable[[], str | None],
-                 agent_chat: Callable[[], str | None], clock: Callable[[], float] = time.time):
+    ``enabled`` is read at each use: a change applies at once. ``conversation`` is the key of the conversation.
+    """
+
+    def __init__(self, root: Path, enabled: Callable[[], bool], agent_session: Callable[[], str | None],
+                 agent_chat: Callable[[], str | None], *, conversation: str,
+                 clock: Callable[[], float] = time.time):
         self.root = root
+        self.conversation = conversation
         self._enabled = enabled
-        self._retention_days = retention_days
-        self._storage_max_mb = storage_max_mb
         self._agent_session = agent_session
         self._agent_chat = agent_chat
         self._clock = clock
@@ -49,12 +51,12 @@ class SessionRecorder:
         self._audio_count = 0
 
     @property
-    def session(self) -> str | None:
-        """The folder name of the current session; None outside a session."""
+    def current(self) -> str | None:
+        """The folder name of the current recording; None without a voice connection."""
         return self._name
 
     def start(self) -> None:
-        """A new session starts, e.g. the front end joined the voice channel."""
+        """A new recording starts: the conversation got a voice connection."""
         stamp = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y%m%d-%H%M%S")
         self._name = f"{stamp}_{secrets.token_hex(3)}"
         self._audio_count = 0
@@ -99,47 +101,63 @@ class SessionRecorder:
         if not folder.is_dir():
             self.root.mkdir(mode=FOLDER_MODE, parents=True, exist_ok=True)
             folder.mkdir(mode=FOLDER_MODE, exist_ok=True)
-            log.info("Session recording: %s", folder)
+            log.info("Recording of %s: %s", self.conversation, folder)
         return folder
 
     def _write(self, folder: Path, entry: JsonObject) -> None:
         line: JsonObject = {"time": datetime.fromtimestamp(self._clock(), UTC).isoformat(timespec="milliseconds"),
-                            **entry, "agent_session": self._agent_session(), "agent_chat": self._agent_chat()}
+                            "conversation": self.conversation, **entry,
+                            "agent_session": self._agent_session(), "agent_chat": self._agent_chat()}
         fd = os.open(folder / TRANSCRIPT, os.O_WRONLY | os.O_CREAT | os.O_APPEND, FILE_MODE)
         with os.fdopen(fd, "a", encoding="utf-8") as file:
             file.write(json.dumps(line, ensure_ascii=False) + "\n")
 
-    # --- cleanup ------------------------------------------------------------------------
 
-    def cleanup(self) -> list[str]:
-        """Delete the sessions older than SESSION_RETENTION, then the oldest sessions while all
-        sessions together are larger than SESSION_STORAGE_MAX. Never the current session.
-        Return the names of the deleted sessions."""
-        if not self.root.is_dir():
-            return []
-        sessions: list[tuple[float, str, int]] = []       # start time, name, size
-        for folder in self.root.iterdir():
-            match = _NAME.match(folder.name)
-            if not folder.is_dir() or match is None:
-                continue
-            started = datetime.strptime(match.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=UTC).timestamp()
-            size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
-            sessions.append((started, folder.name, size))
-        sessions.sort()
-        deleted: list[str] = []
-        limit = self._clock() - self._retention_days() * 86400
-        total = sum(size for _, _, size in sessions)
-        max_bytes = self._storage_max_mb() * 1024 * 1024
-        for started, name, size in sessions:
-            if name == self._name:
-                continue
-            if started < limit or total > max_bytes:
-                shutil.rmtree(self.root / name, ignore_errors=True)
-                total -= size
+def _folders(root: Path) -> list[tuple[float, str, int]]:
+    """The recordings of a folder: start time, name and size of each one, the oldest first."""
+    found: list[tuple[float, str, int]] = []
+    if not root.is_dir():
+        return found
+    for folder in root.iterdir():
+        match = _NAME.match(folder.name)
+        if not folder.is_dir() or match is None:
+            continue
+        started = datetime.strptime(match.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=UTC).timestamp()
+        size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+        found.append((started, folder.name, size))
+    found.sort()
+    return found
+
+
+def cleanup(root: Path, *, retention_days: float, storage_max_mb: float, current: Collection[str],
+            legacy_root: Path | None = None, now: float | None = None) -> list[str]:
+    """Delete the recordings older than RECORDING_RETENTION, then the oldest recordings while all
+    recordings together are larger than RECORDING_STORAGE_MAX. Never a recording of ``current``: the
+    current recordings of the conversations.
+
+    ``legacy_root`` holds the folders of an earlier version: they are deleted only by their age.
+    Return the names of the deleted recordings.
+    """
+    limit = (time.time() if now is None else now) - retention_days * 86400
+    recordings = _folders(root=root)
+    deleted: list[str] = []
+    total = sum(size for _, _, size in recordings)
+    max_bytes = storage_max_mb * 1024 * 1024
+    for started, name, size in recordings:
+        if name in current:
+            continue
+        if started < limit or total > max_bytes:
+            shutil.rmtree(root / name, ignore_errors=True)
+            total -= size
+            deleted.append(name)
+    if legacy_root is not None:
+        for started, name, _ in _folders(root=legacy_root):
+            if started < limit:
+                shutil.rmtree(legacy_root / name, ignore_errors=True)
                 deleted.append(name)
-        if deleted:
-            log.info("Session recording: deleted %d old sessions", len(deleted))
-        return deleted
+    if deleted:
+        log.info("Recording: deleted %d old recordings", len(deleted))
+    return deleted
 
 
 class RecordingChannel:
@@ -148,7 +166,7 @@ class RecordingChannel:
     id = "recording"
     default_gap_s = 0.0
 
-    def __init__(self, recorder: SessionRecorder):
+    def __init__(self, recorder: Recorder):
         self._recorder = recorder
 
     def accepts(self, output: Output) -> bool:

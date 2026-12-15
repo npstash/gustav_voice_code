@@ -1,0 +1,2 @@
+# The Discord, audio and model libraries of all components. Only the image installs this file.
+-r ../discord_bot/requirements-audio.txt

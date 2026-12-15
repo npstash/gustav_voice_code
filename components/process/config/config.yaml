@@ -1,0 +1,5 @@
+# Default configuration of the component process: the section frontends.
+# The process merges it with config/config.yaml of the other components. Do not change this file for one
+# machine. Put the values of the machine into the one local file of the process (local.yaml).
+frontends:                     # the front ends that the process starts; a change applies after a restart
+  discord: true                # DISCORD_ENABLED: discord_bot

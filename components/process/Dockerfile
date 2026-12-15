@@ -1,4 +1,4 @@
-# Image of gustaw_voice_code: the components discord_bot and voice_client in one process.
+# Image of gustaw_voice_code: the components process, voice_client and discord_bot in one process.
 # The build context is the root of the repository: the release workflow builds from the files of the tag.
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
 # maya-auth and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.
@@ -33,16 +33,17 @@ RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::http
 # The audio and model libraries first: this layer changes only when their pins change.
 COPY components/voice_client/requirements-audio.txt /tmp/voice_client/requirements-audio.txt
 COPY components/discord_bot/requirements-audio.txt /tmp/discord_bot/requirements-audio.txt
-RUN pip install -r /tmp/discord_bot/requirements-audio.txt
+COPY components/process/requirements-audio.txt /tmp/process/requirements-audio.txt
+RUN pip install -r /tmp/process/requirements-audio.txt
 
 COPY . /opt/gustaw_voice_code
-WORKDIR /opt/gustaw_voice_code/components/discord_bot
+WORKDIR /opt/gustaw_voice_code/components/process
 # requirements.txt has the wheels of maya-auth and of the client library of the Agent Broker, and the editable
-# installs of voice_client and of this component. The components find config/ from their source folders, so they must stay editable installs.
+# installs of each component. The components find config/ from their source folders, so they must stay editable installs.
 # pytest stays for run.sh qas: the tests on the target machine run in this image.
 RUN pip install -r requirements.txt pytest==9.1.1 \
-    && python src/gustaw_voice_code_discord_bot/install_pycord.py --work /tmp/pycord \
-    && rm -rf /tmp/pycord /tmp/voice_client /tmp/discord_bot
+    && python ../discord_bot/src/gustaw_voice_code_discord_bot/install_pycord.py --work /tmp/pycord \
+    && rm -rf /tmp/pycord /tmp/voice_client /tmp/discord_bot /tmp/process
 
 # compose.yaml sets the user of the container and its HOME, a tmpfs.
 
@@ -53,4 +54,4 @@ ARG GUSTAW_VOICE_CODE_COMMIT_SUBJECT=
 ENV GUSTAW_VOICE_CODE_COMMIT=${GUSTAW_VOICE_CODE_COMMIT}
 ENV GUSTAW_VOICE_CODE_COMMIT_DATE="${GUSTAW_VOICE_CODE_COMMIT_DATE}" \
     GUSTAW_VOICE_CODE_COMMIT_SUBJECT="${GUSTAW_VOICE_CODE_COMMIT_SUBJECT}"
-ENTRYPOINT ["python", "-m", "gustaw_voice_code_discord_bot"]
+ENTRYPOINT ["python", "-m", "gustaw_voice_code_process"]

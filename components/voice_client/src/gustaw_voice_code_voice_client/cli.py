@@ -1,7 +1,7 @@
 """Command-line mode of the voice client.
 
 Read one command from each line of standard input. Send it with the mode text to the current
-agent through the Agent Broker. Print each event as one line: the event type, a space, the JSON
+agent of the conversation of the command-line mode, through the Agent Broker. Print each event as one line: the event type, a space, the JSON
 body. Load no Discord library, no audio library and no model. Print no log lines.
 """
 from __future__ import annotations
@@ -21,7 +21,9 @@ from gustaw_voice_code_voice_client.jsontypes import JsonValue
 
 from . import settings
 from .agent_client import (AgentClient, AgentClientError, Event, NoticeEvent, ReplyEvent, event_body, event_name)
+from .state import conversation_key
 
+FRONT_END = "cli"              # the front end ID of the command-line mode
 CONNECT_TIMEOUT_S = 15.0
 END_KINDS = ("command_failed", "command_dropped", "lifecycle")
 
@@ -47,13 +49,14 @@ async def stdin_lines() -> AsyncIterator[str]:
 
 def make_client(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore, user: str,
                 on_event: Callable[[Event], None] | None = None) -> AgentClient:
-    """The agent client of the configuration: the same agent, user and session rules as the bot."""
+    """The agent selection of the conversation of the command-line mode: the same rules as each conversation."""
     return AgentClient.http(
         conf.get_str("server.url"),
         store.get_secret(vault=creds.vault, system=creds.broker_username.system, key=creds.broker_username.key),
         store.get_secret(vault=creds.vault, system=creds.broker_password.system, key=creds.broker_password.key),
         conf.get_str("server.client_id"), settings.ca_file(conf.get_str("server.ca_file")), settings.STATE_FILE,
         conf.get_str("agents.default"), lambda: settings.agent_settings(conf.get_str, conf.get), user=user,
+        conversation=conversation_key(front_end=FRONT_END, user=user),
         reconnect_s=conf.get_float("server.reconnect_s"), on_event=on_event)
 
 
