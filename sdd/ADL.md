@@ -443,3 +443,9 @@
 - 20261215-63 Opus-5.5 e2d9eefd16de A room that does not take an item in SEND_TIMEOUT, or audio in its length and PLAY_MARGIN, is a lost connection
 - 20261215-64 Opus-5.5 e2d9eefd16de After a failed start of a conversation, each command fails with the reason unreachable until the next start
 - 20261215-65 Opus-5.5 e2d9eefd16de A typed command of the app starts a conversation again whose start failed
+- 20261215-66 Opus-5.5 374c784583e8 livekit_bot converts each output to the one sample rate SPEECH_RATE of the track speech, with one resampler for each output
+- 20261215-67 Opus-5.5 374c784583e8 The resampler of the outputs is a module of voice_client that both front ends use
+- 20261215-68 Opus-5.5 374c784583e8 A leave of the known participant in JOIN_EVENT_WAIT after a second Hello does not end the connection; the start items wait for the join event, and without it the connection ends
+- 20261215-69 Opus-5.5 374c784583e8 Only the first Hello after a join event gets its start items at once; a repeated one waits at most PRESENCE_GRACE for a join event
+- 20261215-70 Opus-5.5 374c784583e8 An output that waits while the speech side changes is made again for the new side
+- 20261215-71 Opus-5.5 374c784583e8 The local file must give the system of each secret, also when the environment gives the value

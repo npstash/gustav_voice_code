@@ -127,6 +127,7 @@ models:
 # The secrets. Each secret comes from its system and key in the vault: through the credential daemon at
 # credentials.socket, else from the vault, else from the environment variable env (e.g. of gustaw_voice_code.env) or
 # from the file of <env>_FILE. local.yaml of the host gives the vault and the system of each secret.
+# The system is required, also when the environment variable gives the value.
 credentials:
   vault: ""                    # the name of the vault; local.yaml gives it
   socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/gustaw/maya-auth-vaultkeeper-daemon.sock

@@ -1,5 +1,6 @@
 # The audio and model libraries of the voice client. Only the image installs this file.
 numpy==2.5.4
+soxr==1.1.0
 piper-tts==1.8.0
 onnxruntime==1.31.0
 wordfreq==3.1.1

@@ -58,15 +58,16 @@ class RoomSession(Protocol):
         ...
 
     async def play(self, pcm: Pcm) -> None:
-        """Put one part of mono PCM into the audio track. Only one task calls it at a time."""
+        """Put one part of an output into the audio track: mono PCM of any sample rate. Only one task calls it at
+        a time."""
         ...
 
     async def wait_playout(self) -> None:
-        """Return when the audio track played each part: an estimate of the sender."""
+        """The output has no more parts. Return when the audio track played each part: an estimate of the sender."""
         ...
 
     def clear_playback(self) -> None:
-        """Drop the audio that waits in the audio track."""
+        """Cut the output: drop its audio that waits in the audio track."""
         ...
 
     async def leave(self) -> None:

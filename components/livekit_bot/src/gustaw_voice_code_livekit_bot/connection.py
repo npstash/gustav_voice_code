@@ -112,8 +112,10 @@ class Connection:
         self._sid: str | None = None               # the presence of the app in the room
         self._sid_at = 0.0                         # the time of the join event of the presence
         self._hello_at = float("-inf")             # the time of the last Hello
-        self._seen_wait_s = JOIN_EVENT_WAIT_S
         self._hello = False
+        self._replacing = False                    # the last Hello can be of another app than the known presence
+        self._greeted = False                      # the known presence sent a Hello already
+        self._seen_until = 0.0                     # the end of the wait of the start items for a join event
         self._side = SpeechSide.SERVICE
         self.is_muted = False
         self._seq = 0
@@ -129,6 +131,7 @@ class Connection:
         self._tasks: set[asyncio.Task[None]] = set()
         self._timer: asyncio.Task[None] | None = None
         self._user_timer: asyncio.Task[None] | None = None
+        self._rejoin_timer: asyncio.Task[None] | None = None    # runs while the app of the Hello is not known
         self._hello_timer: asyncio.Task[None] | None = None
         self._channel = ContentChannel(send=self._send_entry)
 
@@ -160,6 +163,9 @@ class Connection:
         if self._hello and sid != CALL_SID and now - self._hello_at <= JOIN_EVENT_WAIT_S:
             # The room tells a join some time after it: this is the presence of the app that sent the Hello.
             self._sid, self._sid_at = sid, now
+            self._stop_rejoin_timer()
+            self._replacing = False             # the app of the Hello is known now
+            self._greeted = not self._seen.is_set()
             if not self._seen.is_set():
                 self._seen.set()                # the start items waited for this event
             else:
@@ -170,6 +176,7 @@ class Connection:
             log_capture.info("Connection of %s: a new connection replaces the earlier one", self.user)
             self._end(reason="replaced")
         self._sid, self._sid_at = sid, now
+        self._greeted = False
         self._touch()
         log_capture.info("The app of %s joined its room", self.user)
         if self.conversation is None:
@@ -183,10 +190,33 @@ class Connection:
     def participant_left(self, identity: str, sid: str) -> None:
         if identity != self.user or sid != self._sid:
             return                              # the earlier presence of a replaced connection
+        left_s = self._hello_at + JOIN_EVENT_WAIT_S - time.monotonic()
+        if self._hello and self._replacing and left_s > 0:
+            # The presence had a connection before this Hello: the Hello is of the app that replaces it. Its join
+            # event comes later than the leave.
+            log_capture.info("The earlier app of %s left its room; the app of the last Hello stays", self.user)
+            self._sid = CALL_SID
+            self._seen_until = time.monotonic() + left_s
+            self._rejoin_timer = asyncio.get_running_loop().create_task(self._rejoin_wait(wait_s=left_s))
+            return
         log_capture.info("The app of %s left its room", self.user)
         self._end(reason="the app left")
         self._sid = None
         self._touch()
+
+    async def _rejoin_wait(self, wait_s: float) -> None:
+        """No join event came after a leave: the Hello was one of the app that left."""
+        await asyncio.sleep(wait_s)
+        self._rejoin_timer = None
+        log_capture.info("The app of %s left its room", self.user)
+        self._end(reason="the app left")
+        self._sid = None
+        self._touch()
+
+    def _stop_rejoin_timer(self) -> None:
+        if self._rejoin_timer is not None:
+            self._rejoin_timer.cancel()
+            self._rejoin_timer = None
 
     def disconnected(self) -> None:
         """livekit_bot lost the room: the connection of the user ends. The conversation stays."""
@@ -249,6 +279,7 @@ class Connection:
         if self._hello_timer is not None:
             self._hello_timer.cancel()
             self._hello_timer = None
+        self._stop_rejoin_timer()
         self._generation += 1
         waiting, self._waiting = self._waiting, None
         if waiting is not None and not waiting.ended.done():
@@ -334,9 +365,12 @@ class Connection:
         # The room sends a text only to a presence that it knows. A fresh join event is the join of this app.
         # Else the Hello can come from a new presence: its join event comes later.
         self._seen.clear()
-        if self._sid != CALL_SID and now - self._sid_at <= FRESH_PRESENCE_S:
+        # A second Hello can come from an app that replaces the known presence.
+        self._replacing = self._greeted and self._sid != CALL_SID
+        if self._sid != CALL_SID and not self._greeted and now - self._sid_at <= FRESH_PRESENCE_S:
             self._seen.set()
-        self._seen_wait_s = JOIN_EVENT_WAIT_S if self._sid == CALL_SID else PRESENCE_GRACE_S
+        self._greeted = True
+        self._seen_until = now + (JOIN_EVENT_WAIT_S if self._sid == CALL_SID else PRESENCE_GRACE_S)
         self._start_conversation(conversation=conversation)
         conversation.start_connection(speech_side=self._side)
         log_capture.info("Hello of %s: speech side %s, app version %s", self.user, self._side.value,
@@ -354,8 +388,9 @@ class Connection:
         if self._opening is not None:
             with contextlib.suppress(Exception):
                 await self._opening
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(self._seen.wait(), self._seen_wait_s)
+        while load == self._load and self._hello and not self._seen.is_set() \
+                and (self._rejoin_timer is not None or time.monotonic() < self._seen_until):
+            await asyncio.sleep(0.02)
         if load != self._load or not self._hello:
             return
         self._seen.set()
@@ -516,7 +551,7 @@ class Connection:
         self._spawn(session.leave())
 
     async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        if self.session is None or not self._hello or not items:
+        if self.session is None or not self._hello or not items or self._side is not SpeechSide.APP:
             return
         load = self._load
         if not await self._wait_load(event=self._speech_ready, load=load):

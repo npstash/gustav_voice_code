@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 import livekit.rtc as rtc
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.pcm import MODEL_RATE, Pcm
+from gustaw_voice_code_voice_client.resample import OutputResampler
 
 from . import messages
 from .sdk import RoomError, RoomEvents
@@ -15,7 +16,7 @@ from .sdk import RoomError, RoomEvents
 log = logs.get("watchdog")
 
 SPEECH_TRACK = "speech"
-SOURCE_RATE = 48000          # the rate of the audio source; the SDK converts a part with another rate
+SOURCE_RATE = 48000          # the one rate of the audio source: it refuses a frame with another rate
 QUEUE_MS = 1000              # the audio that the source holds: capture_frame waits when it is full
 FRAME_MS = 20
 JOIN_TIMEOUT_S = 15.0       # the longest wait for the answer of the server to a join
@@ -31,6 +32,7 @@ class LivekitSession:
         self._leaving = False
         self._readers: dict[str, asyncio.Task[None]] = {}      # the reader of each subscribed audio track
         self._source: rtc.AudioSource | None = None
+        self._output = OutputResampler(rate=SOURCE_RATE)       # a new one for each output
         self._publication: rtc.LocalTrackPublication | None = None
         room.on("participant_connected", self._logged(self._joined))
         room.on("participant_disconnected", self._logged(self._left))
@@ -144,6 +146,7 @@ class LivekitSession:
     async def start_speech(self) -> None:
         if self._publication is not None:
             return
+        self._output = OutputResampler(rate=SOURCE_RATE)
         self._source = rtc.AudioSource(SOURCE_RATE, 1, queue_size_ms=QUEUE_MS)
         track = rtc.LocalAudioTrack.create_audio_track(SPEECH_TRACK, self._source)
         options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
@@ -163,26 +166,34 @@ class LivekitSession:
                 await source.aclose()
 
     async def play(self, pcm: Pcm) -> None:
+        await self._capture(output=self._output, data=self._output.feed(pcm))
+
+    async def _capture(self, output: OutputResampler, data: bytes) -> None:
         source = self._source
         if source is None:
             return
-        step = pcm.rate * FRAME_MS // 1000 * 2
-        for start in range(0, len(pcm.data), step):
-            chunk = pcm.data[start:start + step]
-            if not self._plays(source=source):
+        step = SOURCE_RATE * FRAME_MS // 1000 * 2
+        for start in range(0, len(data), step):
+            chunk = data[start:start + step]
+            if not self._plays(source=source, output=output):
                 return
-            await source.capture_frame(rtc.AudioFrame(data=chunk, sample_rate=pcm.rate, num_channels=1,
+            await source.capture_frame(rtc.AudioFrame(data=chunk, sample_rate=SOURCE_RATE, num_channels=1,
                                                       samples_per_channel=len(chunk) // 2))
 
-    def _plays(self, source: rtc.AudioSource) -> bool:
-        """The audio track still has this source."""
-        return self._source is source
+    def _plays(self, source: rtc.AudioSource, output: OutputResampler) -> bool:
+        """The audio track still has this source, and the output was not cut."""
+        return self._source is source and self._output is output
 
     async def wait_playout(self) -> None:
-        if self._source is not None:
-            await self._source.wait_for_playout()
+        output = self._output
+        await self._capture(output=output, data=output.flush())
+        source = self._source
+        if source is not None and self._plays(source=source, output=output):
+            self._output = OutputResampler(rate=SOURCE_RATE)
+            await source.wait_for_playout()
 
     def clear_playback(self) -> None:
+        self._output = OutputResampler(rate=SOURCE_RATE)
         if self._source is not None:
             self._source.clear_queue()
 
