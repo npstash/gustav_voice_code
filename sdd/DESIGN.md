@@ -258,7 +258,7 @@ Conversation part:
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
-| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech or the speech items to the front end. |
+| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech or the speech items to the front end. Keeps the speech of the conversation during a hold (REQ-190). |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -301,6 +301,7 @@ Speech output:
 - The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
 - The speech and the sounds are mono PCM with the sample rate of their source. The API gives the sample rate with each audio.
 - With the speech side `app`, the channel `voice` makes no speech. It cuts the text into sentences and finds the parts in another language. It gives one speech item for each sentence to the front end (REQ-180).
+- During a hold, the channel `voice` gives no part to the speech worker. At the start of a hold, it stops the work for the output that plays. It makes the speech of the kept outputs after the hold. The worker can finish the part that it makes when the hold starts; no output waits for that part (REQ-190).
 
 Recording (REQ-155 to REQ-158):
 
@@ -453,10 +454,10 @@ flowchart TD
 | connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation with its speech side. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader, speech item path and requests are in this module. |
 | audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
 | audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech` with speech side `service`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
-| content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines. Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
+| content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines; the status of a state item can be an ERROR line of the current agent (REQ-167). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
-| speech item path (`connection`) | With speech side `app`: sends the sounds one time at the connect (REQ-182) and each speech item with the topic `voice_code.speech`. Matches each playback report to its item. Reports the start and the end of each output to the conversation (REQ-180, REQ-181). |
-| requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run` and `voice_code.playback` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
+| speech item path (`connection`) | With speech side `app`: sends the sounds one time at the connect (REQ-182) and each speech item with the topic `voice_code.speech`. Matches each playback report to its item. Reports the start and the end of each output to the conversation (REQ-180, REQ-181). At the start of a hold, it forgets the output that waits for its reports (REQ-191). |
+| requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.playback` and `voice_code.hold` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
 | front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It starts and stops the login endpoint and the room link with the shared API of voice_client. It leaves the room of a deleted user. When it stops, it leaves each room: the apps see the end at once. |
 | `settings` | The configuration keys of livekit_bot: validators, keys that apply at once (section 8.4). |
@@ -494,7 +495,7 @@ Use of the Agent Broker:
 
 - The log level command sets the key `logging.levels.<component>` of each component of the current agent of the conversation (REQ-064).
 - The voice client uses the client library of the Agent Broker (API of the Agent Broker, section 6.1.3).
-- One broker client with CLIENT_ID (`voice_code`). It reads the broker stream: the lifecycle and log events of the agents. A `lifecycle` notice of an agent goes to each conversation with that current agent. A `log` event goes to the log listeners. It names no agent session: it can come from the work of another user. Thus an ERROR line is a status only for a conversation with the option `agent log status`, and only while no other open conversation has that agent. discord_bot turns the option on, livekit_bot does not.
+- One broker client with CLIENT_ID (`voice_code`). It reads the broker stream: the lifecycle and log events of the agents. A `lifecycle` notice of an agent goes to each conversation with that current agent. A `log` event goes to the log listeners. It names no agent session: it can come from the work of another user. Thus an ERROR line is a status only for the conversations of an administrator: each open one whose current agent is that agent (REQ-037, REQ-167). The conversation reads its administrator flag when the line comes. Then it tells its front end the new latest status.
 - AGENT (`claude`) gives the default agent of each conversation. A command of a conversation changes its current agent (REQ-141, UI-02). The state file holds the current agent of each conversation.
 - Each conversation names its own user at the Agent Broker: the user that the front end gives when it opens the conversation. discord_bot gives DISCORD_USER (empty). An empty value stops the start of discord_bot with an ERROR in the log (REQ-142). A value that is not a user ID of the Agent Broker stops it too. The client library checks the user ID.
 - The state file holds one agent session ID for each conversation and each agent that the conversation used.
@@ -617,6 +618,7 @@ Owner check:
 | Typed command | app → livekit_bot | RPC `voice_code.typed` | `TypedCommand` → `Accepted` | A typed command of the conversation (REQ-177). The answer comes at once. The content items `entry` and `delivery` follow. |
 | Command run | app → livekit_bot | RPC `voice_code.run` | `CommandRun` → `Accepted` | Runs a command of the list of the conversation, with its choice and its value (REQ-178). The content item `command_output` gives the output. |
 | Playback report | app → livekit_bot | RPC `voice_code.playback` | `PlaybackReport` → `Accepted` | The start or the end of the playback of a speech item (REQ-181). |
+| Hold | app → livekit_bot | RPC `voice_code.hold` | `Hold` → `Accepted` | The start or the end of a hold of the speech, e.g. for a phone call of the user (REQ-191, flow 7.14). |
 | Content item | livekit_bot → app | Text stream, topic `voice_code.content` | `ContentItem` | One item in each text stream: `state`, `entry`, `history_end`, `delivery`, `catalog` or `command_output` (REQ-176, REQ-184). |
 | Speech item | livekit_bot → app | Text stream, topic `voice_code.speech` | `SpeechItem` | One item in each text stream: `speech` or `sounds` (REQ-180, REQ-182). Only with the speech side `app`. |
 
@@ -638,6 +640,12 @@ Owner check:
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent: livekit_bot writes a WARNING. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
 - The mute of the track `microphone` is a track event of LiveKit, not a message (REQ-175). The state item shows it.
+- A hold needs a Hello before it. The value that the hold has changes nothing. The answer comes at once; a state item with the new `hold` follows. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends `voice_code.hold` with `active` true again after each Welcome while its phone call is active.
+- At the start of a hold, livekit_bot clears the audio of the track `speech` that waits. With the speech side `app`, the app stops its speech and drops the speech items that it has. livekit_bot forgets the output that waits for its playback reports: a later report for it, also `failed`, changes nothing. The app sends the hold before it stops its speech. An output whose report of the end came before the hold, also in the same step, is played: it is not kept.
+- During a hold, livekit_bot plays no audio and sends no speech item: no output waits for the room or for a playback report. Thus PLAYBACK_REPORT_TIMEOUT (300 s) and PLAY_MARGIN (10 s) do not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
+- The first outputs after a Hello wait for the first load. A hold that comes in this time keeps them: no kept output of the hold before the Hello is played before the new hold.
+- Sound 1 at the end of the first load comes only when the state is not Speaking. With kept outputs, sound 1 comes one time, after them.
+- A livekit_bot before the version 0.1.3 does not know `voice_code.hold`: it refuses the call with `bad_request`.
 - Without a Hello in HELLO_WAIT (10 s) after the join, livekit_bot writes a WARNING and waits further. It sends nothing.
 
 **livekit_bot: LiveKit server.** livekit_bot is a participant of the LiveKit server through the LiveKit Python SDK. The deployment project of the target host holds the server (section 9.5).
@@ -693,7 +701,7 @@ Shared part, one for the process:
 | Function | Description |
 | --- | --- |
 | Start and stop | Loads the models one time. Opens the broker link and the broker stream. Starts the cleanup of the recordings and of the history. Stops them and each conversation. |
-| Open a conversation | Takes the front end ID, the user ID, the history option, the option `agent log status`, the administrator flag and the `FrontEnd` of the conversation. Gives the conversation of the key `<front end ID>/<user ID>`: the open one, or a new one. A new conversation reads its entry of the state file. A user ID that is not valid gives an error and no conversation. An open conversation keeps its `FrontEnd` and takes the new administrator flag. |
+| Open a conversation | Takes the front end ID, the user ID, the history option, the administrator flag, an optional reader of the present administrator flag, and the `FrontEnd` of the conversation. Gives the conversation of the key `<front end ID>/<user ID>`: the open one, or a new one. A new conversation reads its entry of the state file. A user ID that is not valid gives an error and no conversation. An open conversation keeps its `FrontEnd` and takes the new administrator flag. |
 | Log lines of the agents | Gives each `log` event of the broker stream to the listeners, one time for the process. discord_bot listens for its log channel. |
 | Restart | Records that Restart bot ran. The front end that ran the command sends its answer, then ends with RESTART_EXIT_CODE (3). |
 | Conversations | Gives the open conversations and their state, e.g. for the health line. |
@@ -711,27 +719,28 @@ Conversation part, one for each conversation:
 | End sound | Plays sound 2: the front end ended an utterance (REQ-030). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation, with its speech side: `service` or `app` (REQ-179). The start starts a recording (REQ-155). Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
+| Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it keeps each `reply`, `notice` and `message` in the order of their deliveries, and drops each `cue` and `sound`. The start cancels the playback call of the output that plays, and keeps that output. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end gives the kept outputs to the channel `voice` only, in their order; the state is Speaking until the last one ended. With more than HOLD_SPOKEN_MAX (3) kept outputs, the conversation speaks the message `held_skipped` with the number of the others, and the latest `reply`. The end of the connection ends the hold; the kept outputs are spoken at the start of the next connection in HOLD_KEEP (900 s), else dropped. When the connection ends while the kept outputs are spoken, the conversation cancels their sends, and the channel keeps again each one that did not end, also the one that plays. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
 | History | Gives the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first (REQ-184). Empty without a history store. |
 | Start | Reads the entry of the state file, takes the agent session of the current agent and starts the pipeline. The front end calls it one time after the open. After an error, a second call starts again: livekit_bot writes an ERROR and starts the conversation again at the next Hello or typed command. A command that comes before the first start waits for it. When the start fails, each waiting command and each new one fails with the reason `unreachable`, until the next start. |
-| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; the speech items of each output with the speech side `app`, with a callback for the start of the playback; each change of the state; each change of the agent, of its state, of the agent chat or of the latest status. |
+| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; the speech items of each output with the speech side `app`, with a callback for the start of the playback; each change of the state; each change of the agent, of its state, of the agent chat, of the latest status or of the hold. A cancel of the playback call, or of the call with the speech items, is the start of a hold: the front end stops the playback at once. |
 | Output channels | The front end gives its own output channels, e.g. the text channel. The voice client adds the channel `voice`, the channel `recording`, and the channel `history` when the history store is on (section 5.1). |
 
 - The front end plays the audio of the output callbacks. It converts the audio to its own format.
 - The API gives one output at a time, as a stream of parts. The front end plays the parts without pauses. When the next part is not there yet, it plays silence until the part comes. It reports the end of the playback when the stream ends and its last part was played.
 - With the speech side `app`, the API gives the speech items of one output to the front end. The front end returns when the app reports the end of the last item, or when the connection ends. It reports the start of the first item (REQ-181).
-- The administrator flag is an option of the conversation. discord_bot gives `true`. livekit_bot gives the flag of the user store, and reads it again at each join, at each call of the app and when a command runs (section 8.8).
+- The administrator flag is an option of the conversation. discord_bot gives `true`. livekit_bot gives the flag of the user store, and reads it again at each join, at each call of the app and when a command runs (section 8.8). The conversation asks the reader of the front end for the present flag when an ERROR log line of its current agent comes: livekit_bot reads the user store then. Without a reader, the flag is the last value that the front end gave.
 - The command-line mode is a front end of this API too (`cli`).
 
 **Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound` or `input` (a command of the user as text). An `input` has the mode `voice` (spoken) or `text` (typed). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output of a conversation to each channel of that conversation that accepts it.
 
-- Each channel delivers one output at a time, in the order of the outputs.
+- Each channel delivers one output at a time, in the order of the outputs. An output takes its turn in each channel when it is sent, before the channel does its work for it, e.g. the speech. Thus an output whose speech is ready first does not go first. The channel makes the speech of the next output while the earlier one plays. The turn of an output ends also when the output fails, is dropped or is cancelled.
 - The sender of an output can drop it while it waits: `send` takes a function `wanted`. Each channel asks it after the wait for its turn and after the gap. An output that is not wanted any more is not delivered and starts no gap. A delivery that started ends normally.
 - `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap; with the speech side `app`, its speech items are not sent. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays, or whose speech items the app has, ends first (REQ-033).
 - The channel `recording` has no gap: it can hold the line of a cue that the channel `voice` dropped.
 - A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
-- The channel `voice` accepts each kind but `input`. It plays the speech or gives the speech items, as the speech side of the connection says. Without a connection it makes no speech and delivers nothing. When the speech side changes while an output waits for the channel, the channel makes the output again for the new side.
+- The channel `voice` accepts each kind but `input`. It plays the speech or gives the speech items, as the speech side of the connection says. Without a connection it makes no speech and delivers nothing. When the speech side changes while an output waits for the channel, the channel makes the output again for the new side. During a hold it delivers nothing (function "Hold"). A kept output is a delivered output for the gap of the channel. With more than two times HOLD_SPOKEN_MAX (3) kept outputs, the channel keeps only the latest `reply` and the number of the others.
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice` and an `input` with the mode `voice`; it writes an `input` as a quote block.
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
 - The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
@@ -1345,6 +1354,68 @@ What a person gets:
 - The counts, the blocks, the limits and the known addresses live in the memory of the process. A restart of the process clears them.
 - A connection that exists continues during a block and during a limit.
 
+### 7.14 Hold of the speech during a phone call
+
+The start of the hold and an output during it, with the speech side `service`:
+
+```mermaid
+sequenceDiagram
+    participant APP as App
+    participant LK as LiveKit server
+    participant LB as livekit_bot
+    participant VC as Voice client, conversation
+    participant AB as Agent Broker
+    Note over APP,VC: a reply plays, the state is Speaking
+    APP->>LK: RPC voice_code.hold (active true)
+    LK->>LB: hold (active true)
+    LB->>VC: hold of the conversation starts
+    VC->>LB: cancel of the playback of the reply
+    LB->>LK: clear the audio of the track speech
+    VC->>VC: keep the reply, state Listening, sound 1 is dropped
+    VC->>LB: state Listening, hold true
+    LB->>LK: Accepted, content item state
+    LK->>APP: Accepted, content item state
+    AB-->>VC: SSE notice (background result)
+    VC->>LB: output notice
+    LB->>LK: content item entry (notice)
+    LK->>APP: content item entry (notice)
+    VC->>VC: keep the notice, no speech is made
+```
+
+The end of the hold:
+
+```mermaid
+sequenceDiagram
+    participant APP as App
+    participant LK as LiveKit server
+    participant LB as livekit_bot
+    participant VC as Voice client, conversation
+    APP->>LK: RPC voice_code.hold (active false)
+    LK->>LB: hold (active false)
+    LB->>VC: hold of the conversation ends
+    VC->>LB: state Speaking, hold false
+    LB->>LK: Accepted, content item state
+    LK->>APP: Accepted, content item state
+    VC->>VC: speech of the reply, from its start
+    VC->>LB: audio of the reply
+    LB->>LK: audio in the track speech
+    LK->>APP: audio of the reply
+    VC->>VC: wait OUTPUT_GAP, speech of the notice
+    VC->>LB: audio of the notice
+    LB->>LK: audio in the track speech
+    LK->>APP: audio of the notice
+    VC->>VC: wait OUTPUT_GAP
+    VC->>LB: sound 1, then state Listening
+    LB->>LK: audio of sound 1, content item state
+    LK->>APP: audio of sound 1, content item state
+```
+
+- The hold is the operation "Hold" of the conversation API (section 6.2.1). The channel `voice` of the conversation does the work (REQ-190).
+- With the speech side `app`, the conversation cancels the wait for the playback reports in place of the audio. The app stops its speech itself. After the hold, the conversation gives the speech items of each kept output as a new output (REQ-191).
+- The content items of the entries go to the app during the hold, as in flow 7.8. Only the speech waits.
+- With more than HOLD_SPOKEN_MAX (3) kept outputs, the conversation speaks the message `held_skipped` (section 8.3) with the number of the others, then the latest reply.
+- A Hello or the end of the connection ends the hold. The kept outputs wait for the next connection, at most HOLD_KEEP (900 s). The app sends the hold again after each Welcome while the call is active: then the outputs are kept again before the first load ends, because the speech waits for the first load (section 6.1).
+
 ## 8. Data model
 
 ### 8.1 State of the voice client
@@ -1364,7 +1435,8 @@ State of each conversation:
 | Item | Where | Content |
 | --- | --- | --- |
 | Key and user | memory | `<front end ID>/<user ID>` and the user ID |
-| Options | memory | The history store on or off; the option `agent log status`; the administrator flag; the speech side of the connection |
+| Options | memory | The history store on or off; the administrator flag; the speech side of the connection |
+| Hold | memory | The hold of the speech of the connection, on or off; the kept outputs and the number of the outputs that are not kept; the time of the end of the last hold |
 | Connection | memory | No connection, or a voice connection with its speech side |
 | Conversation state | memory | Listening, Working or Speaking |
 | Current language | memory | The language of the last reply, at start DEFAULT_LANGUAGE (`en`) |
@@ -1432,6 +1504,9 @@ The event `chat` of the session stream gives the new current agent chat of the a
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
 | `too_short` | Cannot understand, utterance too short. | Nie rozumiem, wypowiedź za krótka. |
+| `held_skipped` | {count} messages were not spoken. They are in the chat. | Nie odczytano wiadomości: {count}. Są na czacie. |
+
+In `held_skipped`, `{count}` is the number of the kept outputs of a hold that are not spoken (REQ-190).
 
 The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustaw_voice_code/issues/16)).
 
@@ -1559,7 +1634,7 @@ users:
 | `users` | An object with one entry for each user, by the user ID |
 | `users.<user ID>` | A user ID of 1 to 32 characters of `a-z`, `0-9`, `_` and `-` |
 | `users.<user ID>.password` | The password as plain text, at least PASSWORD_MIN (8 characters) |
-| `users.<user ID>.administrator` | Optional, default `false`. `true` gives the global commands (REQ-167). No log goes to the app |
+| `users.<user ID>.administrator` | Optional, default `false`. `true` gives the global commands, and an ERROR log line of the current agent as a status (REQ-167). No log line goes to the app as a log line |
 
 - The file has the mode 640. Its owner is the service user. It is not in git. A file that each user of the host can read gives a WARNING at a read of a changed file, at most one time in USER_STORE_ERROR_REPEAT (60 s).
 - The deployment project keeps a copy with `<SECRET>` in place of each password.
@@ -1611,15 +1686,16 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | | `value` | string? | The value of the choice, e.g. a log level or a configuration value |
 | `PlaybackReport` | `output` | string | The output ID of the speech item |
 | | `index` | integer | The index of the speech item |
-| | `event` | string | `started`, `ended` or `failed`; `failed` counts as `ended` and gives a WARNING |
-| `Accepted` | `request` | string? | The ID of the call; `null` for a playback report |
+| | `event` | string | `started`, `ended` or `failed`; `failed` counts as `ended` and gives a WARNING. A report for an output that a hold stopped changes nothing |
+| `Hold` | `active` | boolean | `true` starts the hold of the speech, `false` ends it |
+| `Accepted` | `request` | string? | The ID of the call; `null` for a playback report and for a hold |
 
 RPC errors of livekit_bot:
 
 | Code | Name | Meaning |
 | --- | --- | --- |
 | 2001 | `bad_request` | The payload does not agree with its schema, the caller is not the user of the room, or livekit_bot is not in the room |
-| 2002 | `no_hello` | A call other than Hello before Hello |
+| 2002 | `no_hello` | A call other than Hello before Hello, e.g. a hold |
 | 2003 | `unsupported_protocol` | The protocol version of Hello is not `1` |
 | 2004 | `not_allowed` | A global command of a user that is not an administrator, or a call of a user that does not exist any more |
 | 2005 | `unknown_command` | The command ID or the choice is not in the catalog of the conversation |
@@ -1634,10 +1710,11 @@ RPC errors of livekit_bot:
 | | `time` | string | UTC, ISO 8601 with milliseconds: the time of the event |
 | `state` | `state` | string | `Listening`, `Working` or `Speaking` |
 | | `muted` | boolean | The track `microphone` of the app is muted |
+| | `hold` | boolean | A hold of the speech is active (REQ-191) |
 | | `agent` | string | The current agent of the conversation |
 | | `agent_state` | string? | `idle`, `working` or `stopped`; `null` without a connection to the agent |
 | | `chat` | `AgentChat`? | The current agent chat |
-| | `status` | string? | The text of the latest status while the agent works |
+| | `status` | string? | The text of the latest status while the agent works. For an administrator, it can be an ERROR log line of the current agent (REQ-167) |
 | | `status_language` | string? | The language of `status` |
 | `entry` | `id` | integer? | The ID of the history entry; `null` when the store failed |
 | | `kind` | string | `spoken`, `not_sent`, `typed`, `reply` or `notice` |

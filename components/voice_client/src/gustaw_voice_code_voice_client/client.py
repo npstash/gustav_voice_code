@@ -88,18 +88,15 @@ class VoiceClient(SharedPart):
 
     # --- conversations -------------------------------------------------------------------
 
-    def _agent_shared(self, agent: str) -> bool:
-        """More than one open conversation has this agent as its current agent."""
-        return sum(conversation.agent == agent for conversation in self._conversations.values()) > 1
-
     def open_conversation(self, *, front_end: str, user: str, front: FrontEnd, history: bool = False,
-                          administrator: bool = False, agent_log_status: bool = False) -> Conversation:
+                          administrator: bool = False,
+                          read_administrator: Callable[[], bool] | None = None) -> Conversation:
         """The conversation of a front end and a user: the open one, or a new one.
 
         An open conversation keeps its ``FrontEnd`` and its options; it takes the new administrator flag.
-        ``agent_log_status``: an ERROR log line of the current agent is a status cue, while no other
-        conversation uses the agent. Call ``start`` of a new conversation before its first use. A user that is not
-        a user ID of the Agent Broker raises ConfigError.
+        An ERROR log line of the current agent is a status cue of each conversation of an administrator.
+        ``read_administrator()`` reads the present flag when such a line comes. Call ``start`` of a new
+        conversation before its first use. A user that is not a user ID of the Agent Broker raises ConfigError.
         """
         if not messages.is_user_id(value=user):
             raise cfg.ConfigError(f"'{user}' is not a user ID: {settings.USER_ID_HINT}")
@@ -107,8 +104,7 @@ class VoiceClient(SharedPart):
         found = self._conversations.get(key)
         if found is None:
             found = Conversation(self, front_end=front_end, user=user, front=front, history=history,
-                                 administrator=administrator, agent_log_status=agent_log_status,
-                                 agent_shared=self._agent_shared)
+                                 administrator=administrator, read_administrator=read_administrator)
             self._conversations[key] = found
             log_watchdog.info("Conversation %s opened", key)
         found.administrator = administrator

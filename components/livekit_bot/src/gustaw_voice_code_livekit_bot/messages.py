@@ -23,7 +23,8 @@ PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
 SPEECH_TOPIC = "voice_code.speech"
 HELLO, TYPED, RUN, PLAYBACK = "voice_code.hello", "voice_code.typed", "voice_code.run", "voice_code.playback"
-METHODS = (HELLO, TYPED, RUN, PLAYBACK)
+HOLD = "voice_code.hold"
+METHODS = (HELLO, TYPED, RUN, PLAYBACK, HOLD)
 SPEECH_SIDES = ("service", "app")
 PLAYBACK_EVENTS = ("started", "ended", "failed")
 REQUEST_MAX = 64                       # the most characters of a request ID
@@ -153,6 +154,18 @@ class PlaybackReport:
         return cls(output=_text(body=body, key="output"), index=_integer(body=body, key="index"), event=event)
 
 
+@dataclass(frozen=True)
+class Hold:
+    active: bool
+
+    @classmethod
+    def of(cls, body: JsonObject) -> Hold:
+        active = body.get("active")
+        if not isinstance(active, bool):
+            raise MessageError("the field active must be true or false")
+        return cls(active=active)
+
+
 # --- answers and items: JSON objects for the app ----------------------------------------------------
 
 def login_result(url: str, room: str, identity: str, token: str, expires_in_s: int) -> JsonObject:
@@ -182,9 +195,9 @@ def chat_item(chat: Chat | None) -> JsonValue:
     return {"id": chat.id, "title": chat.title, "workspace": chat.workspace}
 
 
-def state_item(state: str, muted: bool, agent: str, agent_state: str | None, chat: Chat | None,
+def state_item(state: str, muted: bool, hold: bool, agent: str, agent_state: str | None, chat: Chat | None,
                status: tuple[str, str | None] | None) -> JsonObject:
-    return {"type": "state", "state": state, "muted": muted, "agent": agent, "agent_state": agent_state,
+    return {"type": "state", "state": state, "muted": muted, "hold": hold, "agent": agent, "agent_state": agent_state,
             "chat": chat_item(chat=chat), "status": status[0] if status else None,
             "status_language": status[1] if status else None}
 

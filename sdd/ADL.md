@@ -474,3 +474,17 @@
 - 20261215-94 Fable-5.2 cecc460046fc A reply, or a notice that ends the work, drops each status cue of its conversation that did not start to play, and the latest status
 - 20261215-95 Fable-5.2 cecc460046fc The sender of an output can drop it until its delivery starts in a channel; a dropped output starts no gap
 - 20261215-96 Fable-5.2 cecc460046fc A new entry waits for its history write before livekit_bot selects the load of its content item
+- 20261215-97 Nestor 50519efca3b4 An output that comes during a phone call of the user is spoken after the call: the app holds the speech of its conversation
+- 20261215-98 Nestor 50519efca3b4 An ERROR log line of an agent is a status of each open conversation of an administrator whose current agent is that agent; the Discord conversation counts as one of an administrator; a user without the administrator flag never gets such a line; this replaces 20261215-44
+- 20261215-99 Fable-5.2 50519efca3b4 The hold of the speech is an operation of a conversation of voice_client for each front end; livekit_bot gives it to the app as the RPC voice_code.hold with the field active; discord_bot does not use it
+- 20261215-100 Fable-5.2 50519efca3b4 A hold belongs to the connection: each Hello and each end of the connection ends it; the value that the hold has changes nothing
+- 20261215-101 Fable-5.2 50519efca3b4 During a hold the channel voice keeps each reply, notice and message in their order, drops each status cue and sound, and makes no speech; each other channel gets each output at once
+- 20261215-102 Fable-5.2 50519efca3b4 A hold cuts the output that plays; the output is kept and spoken again from its start, with the speech side app as the items of a new output
+- 20261215-103 Fable-5.2 50519efca3b4 With more than HOLD_SPOKEN_MAX kept outputs, only one message with the number of the others and the latest reply are spoken after the hold
+- 20261215-104 Fable-5.2 50519efca3b4 During a hold the state of a conversation is Listening or Working, never Speaking; the state item of the room protocol has the field hold
+- 20261215-105 Fable-5.2 50519efca3b4 The kept outputs of a connection that ended are spoken at the start of the next connection in HOLD_KEEP; later they are dropped
+- 20261215-106 Fable-5.2 50519efca3b4 At the start of a hold livekit_bot forgets the output that waits for its playback reports: a later report for it changes nothing
+- 20261215-107 Fable-5.2 50519efca3b4 A hold changes only the speech: the conversation takes spoken and typed commands during a hold
+- 20261215-108 Fable-5.2 50519efca3b4 A conversation reads the present administrator flag from its front end when an ERROR log line of its current agent comes; livekit_bot reads the user store then
+- 20261215-109 Fable-5.2 50519efca3b4 An ERROR log line that becomes the latest status goes to the front end at once, as a status of the agent does
+- 20261215-110 Fable-5.2 ef421cf1f7a8 Kept outputs that were not spoken to their end when the connection ends are kept again for the next connection

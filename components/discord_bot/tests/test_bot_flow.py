@@ -220,6 +220,39 @@ def test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy(tmp_path:
     assert "<sent>" not in spoken                      # sound 3 is only for speech
 
 
+def test_the_bot_has_one_conversation_of_its_user_for_each_allowed_discord_user(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        bot, server = await make(tmp_path, discord__allowed_user_ids=["7", "8"])
+        try:
+            def message(text: str, user: int) -> SimpleNamespace:
+                async def react(emoji: str, member: object = None) -> None:
+                    pass
+                return SimpleNamespace(id=hash(text), author=SimpleNamespace(bot=False, id=user), add_reaction=react,
+                                       remove_reaction=react, channel=SimpleNamespace(id=TEXT_CHANNEL), content=text)
+
+            voice = bot.voice
+            assert bot.client.conversations() == [voice]             # one conversation, opened at the start
+            assert (voice.key, voice.user, voice.front_end) == ("discord/user-1", "user-1", "discord")
+            assert voice.history is None and "history" not in voice.outputs.ids      # no history store
+            assert voice.speech_side is client_module.SpeechSide.SERVICE and voice.administrator
+            await bot._on_message(message("from the first user", user=7))
+            await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
+            await wait_listening(bot)
+            bot._end("8", Utterance(b"\x00" * 32000, 1000, "pause"))      # speech of the second allowed user
+            await wait_listening(bot)
+            await bot._on_message(message("from a stranger", user=99))
+            await asyncio.sleep(0.1)
+            assert [(c["text"], c["mode"]) for c in server.commands] == [("from the first user", "text"),
+                                                                         ("git push the branch", "voice")]
+            assert bot.client.conversations() == [voice] and len(voice.segmenters()) <= 2
+            assert await bot.client.history.last(conversation=voice.key, count=10) == []    # no entry is stored
+            assert "en|reply to from the first user" in bot.spoken and "en|reply to git push the branch" in bot.spoken
+        finally:
+            await finish(bot, server)
+
+    asyncio.run(scenario())
+
+
 def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(tmp_path: Path) -> None:
     async def scenario() -> tuple[list[str], list[bool]]:
         bot, server = await make(tmp_path)

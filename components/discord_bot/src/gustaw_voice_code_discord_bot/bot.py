@@ -87,8 +87,7 @@ class VoiceBot:
         self.text_output = TextOutput(self._post_text)
         # One conversation, with no history store. Each allowed Discord user is a speaker of it.
         self.voice = client.open_conversation(front_end=FRONT_END, user=bot_settings.user(conf=self.conf),
-                                              front=self, history=False, administrator=True,
-                                              agent_log_status=True)
+                                              front=self, history=False, administrator=True)
         self.values = client.values
         self.exit_code = 0
         self.channel_log = ChannelLogHandler()
