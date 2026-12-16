@@ -39,7 +39,6 @@ LANGUAGES = ("en", "pl")
 # A change of these keys from the configuration menu applies at once.
 # The bot reads all other keys from StartValues: a change applies only after Restart bot.
 LIVE_PREFIXES = (
-    "server.reconnect_s",
     "guard.",
     "transcription.agree_below_ms",
     "feedback.narration_first_s",
@@ -50,7 +49,7 @@ LIVE_PREFIXES = (
     "feedback.multilingual.pl.method",
     "logging.levels.",
     "debug.recording.",
-    "history.",
+    "history.retention_days",
     "agents.chat_list_max",
 )
 

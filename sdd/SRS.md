@@ -280,7 +280,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-065 — Edit the configuration
 
 - **Trigger:** The user sends a parameter number and a value in the configuration menu.
-- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot, as [DESIGN.md](DESIGN.md), section 8.4 says. The menu shows for each entry when a change applies.
+- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot, as [DESIGN.md](DESIGN.md), section 6.1 says. The menu shows for each entry when a change applies.
 - **Exception Flow:** The voice client cannot start with the value, for example a model name that is not in `models` → the voice client refuses the value and keeps the old value.
 
 #### REQ-066 — Server configuration
@@ -290,7 +290,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-068 — Remote control
 
-- **Basic Flow:** The system shall accept remote control only through the command channel and the API of the Agent Broker.
+- **Basic Flow:** The system shall accept remote control only through the command channel, the commands of the app (REQ-167, REQ-178) and the API of the Agent Broker.
 
 ## 3. Lifecycle
 
@@ -391,7 +391,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-101 — Default and local values
 
-- **Basic Flow:** The system shall have two configuration files: the default values, which come with the code, and the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
+- **Basic Flow:** The system shall have default values, which come with the code in one file for each component, and one file with the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
 
 #### REQ-102 — Read at start
 
@@ -459,7 +459,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   1. The voice client shall list the agents of the Agent Broker.
   2. The user selects an agent by its number and its name. The voice client shall make it the current agent of the conversation. It shall store it in the state file.
   3. The voice client shall take the agent session of the new agent for the conversation (REQ-142).
-  4. The voice client shall keep the session client of the old agent until it expects no more events. Then it shall close it.
+  4. The voice client shall keep the session client of the old agent until it expects no more events, for a maximum of OLD_SESSION_WAIT (600 s). Then it shall close it.
   5. The current agent of each other conversation shall not change.
 - **Exception Flow:** The name is not the name of an agent → the voice client shows an error line and does not change the current agent.
 
@@ -783,9 +783,10 @@ Principles:
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| SUPPORTED_LANGUAGES | `en`, `pl` | — | client `language.supported` | Languages of the system |
+| SUPPORTED_LANGUAGES | `en`, `pl` | — | — | Languages of the system |
 | DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
+| OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
 | SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
 | MIN_UTTERANCE | 250 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |

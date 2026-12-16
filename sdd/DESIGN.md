@@ -246,6 +246,7 @@ Shared part:
 | `credentials` | Makes the one credential store of maya-auth of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
 | `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
 | `gitinfo` | Uptime, git commit and free memory for the status. The version for the start line. |
+| `tls` | The TLS context for the connections to public services: the downloader and discord_bot use it (section 9.2). |
 
 Conversation part:
 
@@ -253,8 +254,8 @@ Conversation part:
 | --- | --- |
 | conversation API (`conversation`) | The class of a conversation and the protocol `FrontEnd` (section 6.2.1). The only entry of a front end for the work of one conversation. |
 | pipeline (`conversation`) | The states Listening, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
-| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
-| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). |
+| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). **MISSING:** the selection ([#61](https://github.com/npstash/gustaw_voice_code/issues/61)). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
+| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). **MISSING:** the implementation ([#16](https://github.com/npstash/gustaw_voice_code/issues/16)). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
@@ -265,7 +266,7 @@ Conversation part:
 - The client library of the Agent Broker gives the TLS context, the event streams and the check of the messages. voice_client has no own code for them.
 - The text after the guard goes to the agent. The voice client does not change the text. The command has the mode `voice`. The agent repairs the recognition errors, e.g. with the rule voice-mode of maya-agent-kit.
 - All models of the voice client stay in memory from the start (REQ-006). Nothing is loaded on demand.
-- The voice client removes no noise. The audio service gives only the speech parts of an utterance to its models.
+- The voice client removes no noise. The audio service transcribes only the speech parts of an utterance.
 
 Conversations:
 
@@ -460,7 +461,7 @@ flowchart TD
 | requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.playback` and `voice_code.hold` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
 | front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It starts and stops the login endpoint and the room link with the shared API of voice_client. It leaves the room of a deleted user. When it stops, it leaves each room: the apps see the end at once. |
-| `settings` | The configuration keys of livekit_bot: validators, keys that apply at once (section 8.4). |
+| `settings` | The configuration keys of livekit_bot and their validators (section 8.4). A change of each key applies after a restart. |
 
 - livekit_bot uses only the conversation API and the shared API of voice_client. Each behaviour of a conversation comes from voice_client.
 - livekit_bot keeps no state on disk. The login counts, the blocks, the limits and the known addresses are in memory: a restart of the process clears them.
@@ -520,7 +521,7 @@ Use of the Agent Broker:
 - A `404` for the agent session gives a new agent session with a new agent chat. If the stream reader made a new agent session already, the conversation uses that agent session.
 - The event `chat` of the session stream gives the new current agent chat, e.g. after `/clear` of the agent. The conversation keeps it and writes its ID and its workspace to the log at INFO. The event gives no output. livekit_bot sends the new state (REQ-176). The `lifecycle` notices stay outputs (section 8.2).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.
-- One session client is open for each conversation at a time. After a change of agent, the old session client stays until it expects no more events. Then it closes (section 7.6).
+- One session client is open for each conversation at a time. After a change of agent, the old session client stays until it expects no more events, at most OLD_SESSION_WAIT (600 s). Then it closes (section 7.6).
 - A change to another agent session of the same agent is out of scope.
 
 **Voice client: audio service.** HTTP, `POST /v1/audio/transcriptions` at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`) (API of the audio service, section 6.1.1). Form fields:
@@ -532,7 +533,7 @@ Use of the Agent Broker:
 | `prompt` | VOCABULARY_PROMPT |
 | `priority` | `true`, always |
 | `audio_preprocessing` | `true`, always |
-| `speakers` | `identify` only when the owner check is on (section 5.2); no field when it is off |
+| `speakers` | `identify` only when the owner check is on ("Owner check" below); no field when it is off |
 | `response_format` | `verbose_json`, always |
 
 Use of the audio service:
@@ -540,7 +541,7 @@ Use of the audio service:
 - The audio service does the speech to text (API of the audio service, section 6.1.1). The voice client loads no speech recognition model.
 - The transcriber sends `POST /v1/audio/transcriptions` to AUDIO_SERVICE_URL (`http://127.0.0.1:38445`). Section 6.1 gives the fields.
 - TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) is the ID of a configuration or an alias of the audio service. The voice client sends it for each clip. It does not select the model by the length of the clip (REQ-023).
-- Each request is a priority request. With `audio_preprocessing`, the workers of the audio service get only the speech parts of the clip.
+- Each request is a priority request. With `audio_preprocessing`, the audio service transcribes only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
 - The voice client always asks for `verbose_json`. It uses the `text` of the result. It writes the detected language to the log at DEBUG.
 - The voice client reads the field `transcriptions` of the result: the text of each model. For an utterance with less than AGREE_BELOW (1000 ms) of speech, by the count of its own segmenter, it compares the words of these texts (REQ-161). An audio service that gives no such field gives no check.
@@ -672,9 +673,8 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `feedback.multilingual.<language>.method`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
-- **MISSING:** when a change of each new key of the voice client applies ([#35](https://github.com/npstash/gustaw_voice_code/issues/35)).
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
 
 **gustaw_voice_code: command line.**
@@ -788,12 +788,12 @@ Conversation part, one for each conversation:
 | `rooms` | Join and leave the room of a user; reconnect loop | `login`, `connection`, livekit_bot `frontend` |
 | room server (`sdk`) | Join a room; the events of a room; send a text; play audio; leave | `rooms`, `connection` |
 | `connection` | Start and end a connection of a user; replace an earlier connection; room events | `rooms`, room server |
-| `audio_in` | Attach to the audio track of the app; give frames to the segmenter | `connection` |
-| `audio_out` | Publish the track `speech`; play a stream of parts | `connection`, through the `FrontEnd` |
-| `content` | Send a content item to the app | `connection`, channel `content` |
-| `history_reader` | Send the last entries at a connect | `connection` |
-| `speech_items` | Send the sounds and the speech items; match the playback reports | `connection`, through the `FrontEnd` |
-| `requests` | Handle the RPC methods of section 6.1 | room server |
+| audio in | Attach to the audio track of the app; give frames to the segmenter | `connection` |
+| audio out | Publish the track `speech`; play a stream of parts | `connection`, through the `FrontEnd` |
+| content sender | Send a content item to the app | `connection`, channel `content` |
+| history reader | Send the last entries at a connect | `connection` |
+| speech item path | Send the sounds and the speech items; match the playback reports | `connection`, through the `FrontEnd` |
+| requests | Handle the RPC methods of section 6.1 | room server |
 | `cli` | Command-line entry point | `run.sh cli` |
 | `install_pycord` | Install the pinned Pycord archive | image build |
 
@@ -896,7 +896,7 @@ sequenceDiagram
 ```
 
 - HEARTBEAT_TIMEOUT (45 s) is defined in the API of the Agent Broker, section 12.
-- The session client of the client library tries again every RECONNECT_INTERVAL (5 s). The API of the Agent Broker, section 12, defines it.
+- The session client of the client library tries again every RECONNECT_INTERVAL (5 s). The API of the Agent Broker, section 12, defines it. The key `server.reconnect_s` gives the value to the client library.
 
 ### 7.4 Update of the code
 
@@ -977,6 +977,7 @@ sequenceDiagram
     VC->>VC: the old session client stays until it expects no more events, then closes
 ```
 
+- The old session client waits at most OLD_SESSION_WAIT (600 s) for the reply of a running command. It gives no later event.
 - When a conversation opens, it takes the agent session of its current agent with the same steps (REQ-142).
 - The front end shows the list and sends the choice: the `menus` of discord_bot as text, the app with a touch (UI-02). An unknown name gives an error line and no change.
 - The agent session is gone when the Agent Broker answers `404` for the session stream or for a command.
@@ -1517,7 +1518,7 @@ Each component has a committed default file with its own sections. The host has 
 - The default values: `config/config.yaml` of each component, committed, in the image. Each section belongs to one component.
 - The local values: `local.yaml` in the configuration folder `${HOST_CONFIG_HOME}/gustaw_voice_code/` of the process user, on the host (section 8.6). It holds only the keys that differ from the defaults, for all components. The configuration commands write only this file (REQ-103). The owner can edit it by hand.
 
-At start, the process merges the default files of all components. The local values replace the defaults of the same keys. A local key that no default file has gets a WARNING and is not used (REQ-105). A relative path starts at the folder of the component. The files hold no secrets. The default files name no vault and no system of the vault. The local file of the host names the vault and the system of each secret. The committed default files `config/config.yaml` of each component are the reference.
+At start, the process merges the default files of all components. The local values replace the defaults of the same keys. A local key that no default file has gets a WARNING and is not used (REQ-105). A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of the host names the vault and the system of each secret. The committed default files `config/config.yaml` of each component are the reference.
 
 | Section | Component | Content |
 | --- | --- | --- |
@@ -1525,7 +1526,7 @@ At start, the process merges the default files of all components. The local valu
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
-| `language` | voice_client | SUPPORTED_LANGUAGES (`en`, `pl`), DEFAULT_LANGUAGE (`en`) |
+| `language` | voice_client | DEFAULT_LANGUAGE (`en`). SUPPORTED_LANGUAGES (`en`, `pl`) has no key. |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1000 ms) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
@@ -1836,7 +1837,7 @@ flowchart TD
 
 - `compose.yaml` of gustaw_voice_code defines the container `gustaw_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
 - The image holds the code. A restart of the container does not update the code (section 7.4).
-- The container uses the network of the host. It has no GPU device.
+- The container uses the network of the host. It has no GPU device and no CPU limit.
 - The voice client connects to the Agent Broker at BROKER_URL (`https://localhost:38443`). It connects to the audio service at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`). The firewall of the host is off.
 - The container runs as the service user `gustaw`: `SERVICE_USER` of `config/service.env` in the folder of gustaw_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustaw_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
@@ -1864,9 +1865,9 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | `wordfreq` | Voice client | Word frequencies of each language: the parts in another language (REQ-154) |
 | `onnxruntime` | Voice client | Silero VAD |
 | `soxr`, `numpy` | Voice client | Resampling |
-| `gustaw-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. |
+| `gustaw-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.1.0 or later. |
 | `maya-auth` | Voice client | The credential store. A release wheel, pinned by URL. |
-| Credential daemon (maya-auth) | Voice client | Secrets, through CREDENTIALS_SOCKET |
+| Credential daemon (maya-auth) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-auth 0.0.5. |
 | `aiohttp` | Voice client | HTTP client and server, SSE; the login endpoint of livekit_bot |
 | `livekit` 1.3.0 | livekit_bot | The LiveKit Python SDK: rooms, audio tracks, text streams, RPC. The wheel does not depend on the Python version. `requirements-sdk.txt` of livekit_bot: only the image installs it |
 | `livekit-api` 2.0.1 | livekit_bot | Tokens of the LiveKit server. It needs no server: `requirements.txt` of livekit_bot and of process |
@@ -1898,19 +1899,15 @@ The LiveKit server is an external image. The deployment project of the target ho
 | Need | Value |
 | --- | --- |
 | Signalling for livekit_bot | Port 7880/tcp of the LiveKit server on `127.0.0.1` of the host: LIVEKIT_URL (`ws://127.0.0.1:7880`) |
-| Signalling for the app | A host name of Caddy with a WebSocket proxy to port 7880. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
+| Signalling for the app | Port 7880/tcp of the LiveKit server on the gateway of the default Docker bridge, and a host name of Caddy with a WebSocket proxy to it. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
 | Login for the app | A second host name of Caddy with a proxy to LOGIN_PORT (38447) of livekit_bot |
 | Media | Port 7882/udp of the LiveKit server on each interface. The router forwards it. The TCP media port 7881 and the TURN ports are not published |
 | Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container |
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
-- Caddy reaches a port of the host through the gateway of the default Docker bridge (`host.docker.internal`). Thus LOGIN_LISTEN of the host has `127.0.0.1` and the address of that gateway. The signalling port 7880 must be reachable there too (section 11).
-- livekit_bot sees the address of the container of Caddy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host is the subnet of that Docker network, as one entry, e.g. `["172.18.0.0/16"]`. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
-- Find the value on the host:
-  1. `docker exec <container of Caddy> ip route get <address of the gateway in LOGIN_LISTEN>` shows the address of the sender after `src`.
-  2. `docker inspect --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}} {{end}}' <container of Caddy>` shows the network with that address.
-  3. `docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' <network>` shows the subnet.
-- The compose file of Caddy gives the subnet of this network a fixed value (`ipam`). Else Docker can give the network another subnet when it makes the network again, and LOGIN_TRUSTED_PROXIES does not agree any more.
+- Caddy reaches a port of the host through the gateway of the default Docker bridge (`host.docker.internal`). Thus LOGIN_LISTEN of the host has `127.0.0.1` and the address of that gateway. The signalling port 7880 is published there too.
+- livekit_bot sees the address of the container of Caddy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host is the subnet of that Docker network, as one entry. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
+- The configuration of the host gives this subnet two times, with the same value: to the Docker network of Caddy, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again.
 - Caddy must give the address of its client in `X-Forwarded-For`. This is its default: it replaces the header of a client that is not in its own `trusted_proxies`. Do not put a public network into `trusted_proxies` of Caddy. Caddy must see the address of each client: its access log shows it.
 - A check after a deploy: the INFO line of the start of the endpoint names the subnet, and a login through Caddy gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its subnet is the value for LOGIN_TRUSTED_PROXIES.
 - Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (section 11).
@@ -1934,6 +1931,8 @@ The full reasons are in the ADRs and the [ADL](ADL.md).
 
 The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voice_code/issues) of the repository.
 
+- **MISSING:** the selection of the segmenter with SEGMENTER_PROVIDER (REQ-145, [#61](https://github.com/npstash/gustaw_voice_code/issues/61)).
+- **MISSING:** the health line of each conversation and of livekit_bot (REQ-093, [#62](https://github.com/npstash/gustaw_voice_code/issues/62)). discord_bot writes the only health line, for its own conversation.
 - The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustaw_voice_code/issues/44)).
 - The remaining risk of the login limit (REQ-170, flow 7.13, [#56](https://github.com/npstash/gustaw_voice_code/issues/56)):
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
@@ -1944,13 +1943,11 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
   - A program on the host that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists, and ends the block of an address early (section 6.1).
 - Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustaw_agent_broker#16](https://github.com/npstash/gustaw_agent_broker/issues/16)).
-- The port 7880 of the LiveKit server is published only on `127.0.0.1` of the host. Caddy reaches the host only through the gateway of the default Docker bridge. **MISSING:** the address on which the deployment project publishes the port for Caddy.
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
 - UDP media, Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
 - That voice code on the host reaches the UDP media port while the LiveKit server announces the public address (section 9.5).
-- That the Python SDK installs on Python 3.14. The wheel does not depend on the Python version.
 
 ## 12. Default values
 
@@ -2005,4 +2002,3 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | ENTRY_TEXT_MAX | 256 | KiB | — | Maximum text of a content item `entry`; a longer text is cut |
 | PASSWORD_MIN | 8 | characters | — | Minimum length of a password of the user store |
 | RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |
-| EXTRA_APT_PACKAGES | (none) | — | host `.env` file: `EXTRA_APT_PACKAGES` | More Ubuntu packages for the server image |
