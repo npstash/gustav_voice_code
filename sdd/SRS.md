@@ -290,7 +290,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-068 — Remote control
 
-- **Basic Flow:** The system shall accept remote control only through the command channel and the API of the Agent Broker.
+- **Basic Flow:** The system shall accept remote control only through the command channel, the commands of the app (REQ-167, REQ-178) and the API of the Agent Broker.
 
 ## 3. Lifecycle
 
@@ -391,7 +391,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-101 — Default and local values
 
-- **Basic Flow:** The system shall have two configuration files: the default values, which come with the code, and the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
+- **Basic Flow:** The system shall have default values, which come with the code in one file for each component, and one file with the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
 
 #### REQ-102 — Read at start
 
@@ -783,7 +783,7 @@ Principles:
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| SUPPORTED_LANGUAGES | `en`, `pl` | — | client `language.supported` | Languages of the system |
+| SUPPORTED_LANGUAGES | `en`, `pl` | — | — | Languages of the system |
 | DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
 | SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |

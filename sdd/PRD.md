@@ -19,8 +19,8 @@ Change the stable core of this document only through a pull request. User storie
 | Metric | Current state | Target |
 | :-: | :-: | :-: |
 | An app created hands-free by voice, from the design to the implementation | **MISSING** ([#34](https://github.com/npstash/gustaw_voice_code/issues/34)) | 1 app, a complete success |
-| Time from speech to command | 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, target tests on nuc15, 2026-10-28); small margin ([#5](https://github.com/npstash/gustaw_voice_code/issues/5)) | QAS-001 |
-| Time from reply to speech | 0.18–0.28 s to the first sentence (median, target tests on nuc15, 2026-10-28) | QAS-002 |
+| Time from speech to command | 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, tests on the target machine, 2026-10-28); small margin ([#5](https://github.com/npstash/gustaw_voice_code/issues/5)) | QAS-001 |
+| Time from reply to speech | 0.18–0.28 s to the first sentence (median, tests on the target machine, 2026-10-28) | QAS-002 |
 
 ## 4. Scope
 
@@ -30,10 +30,10 @@ Change the stable core of this document only through a pull request. User storie
 - A voice conversation through an own Android app (the project gustaw_voice_code_android), over WebRTC with a self-hosted LiveKit server. Both front ends at the same time.
 - Several users. Each user has an own login, an own conversation for each front end and an own history in the app.
 - The list and the switch of the agent chats of a user.
-- Typed commands in a Discord text channel.
+- Typed commands in a Discord text channel and in the app.
 - Replies in voice and in text.
 - Status cues while the agent works.
-- Maintenance through Discord text channels: status, start and stop, restarts, log levels, configuration.
+- Maintenance through Discord text channels and, for an administrator, through the app: status, start and stop, restarts, log levels, configuration. Only Discord shows the log.
 - English and Polish.
 - A command-line client for tests.
 - Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.
@@ -63,6 +63,6 @@ Add them progressively. Each entry links to its issue.
 
 | # | Story | Requirements | Link |
 | :-: | :-: | :-: | :-: |
-| 1 | As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive. | REQ-001 to REQ-053, REQ-138 to REQ-145 | [#16](https://github.com/npstash/gustaw_voice_code/issues/16) |
-| 2 | As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine. | REQ-054 to REQ-105, REQ-152 | — |
-| 3 | As a user, I talk with a coding agent through my own Android app, with my own conversation and history. | REQ-162 to REQ-189 | — |
+| 1 | As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive. | REQ-001 to REQ-053, REQ-138 to REQ-145, REQ-154, REQ-159 to REQ-161 | [#16](https://github.com/npstash/gustaw_voice_code/issues/16) |
+| 2 | As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine. | REQ-054 to REQ-105, REQ-152, REQ-153, REQ-155 to REQ-158 | — |
+| 3 | As a user, I talk with a coding agent through my own Android app, with my own conversation and history. | REQ-162 to REQ-191 | — |
