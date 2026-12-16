@@ -461,7 +461,7 @@ flowchart TD
 | requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.playback` and `voice_code.hold` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
 | front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It starts and stops the login endpoint and the room link with the shared API of voice_client. It leaves the room of a deleted user. When it stops, it leaves each room: the apps see the end at once. |
-| `settings` | The configuration keys of livekit_bot: validators, keys that apply at once (section 8.4). |
+| `settings` | The configuration keys of livekit_bot and their validators (section 8.4). A change of each key applies after a restart. |
 
 - livekit_bot uses only the conversation API and the shared API of voice_client. Each behaviour of a conversation comes from voice_client.
 - livekit_bot keeps no state on disk. The login counts, the blocks, the limits and the known addresses are in memory: a restart of the process clears them.

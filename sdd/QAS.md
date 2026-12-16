@@ -54,7 +54,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The voice client sends the command again with the same ID. The agent runs it one time and answers the second request with the status `duplicate`.
 - **Response measure:** Number of runs of the command = 1
 - **Related ADR:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
-- **Verification (test):** `test_agent_unavailable_is_unreachable_then_the_same_command_goes`
+- **Verification (test):** `test_agent_unavailable_is_unreachable_then_the_same_command_goes`: the second try has the same ID. **MISSING:** a test of a command that the agent received before the failure ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
 
 ## QAS-007 — Connection to the server lost
 
@@ -66,7 +66,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The client speaks "unreachable" one time and connects again every RECONNECT_INTERVAL (5 s). At each connection, the Agent Broker gives the state of the session. Then it gives the last reply one time, if it is not older than REPLY_REPLAY (600 s) and no stream got it. RECONNECT_INTERVAL is a value of the client library. The design of the project gustaw_agent_broker, section 12, defines RECONNECT_INTERVAL and REPLY_REPLAY.
 - **Response measure:** Interval between tries = RECONNECT_INTERVAL (5 s). A reply not older than REPLY_REPLAY (600 s) reaches the client 1 time.
 - **Related ADR:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
-- **Verification (test):** `test_chat_is_read_again_at_each_connect_of_the_session_stream`, `test_unreachable_agent_is_spoken_once`. **MISSING:** a test of the interval between the tries and of the reply after a reconnect.
+- **Verification (test):** `test_chat_is_read_again_at_each_connect_of_the_session_stream`, `test_unreachable_agent_is_spoken_once`. **MISSING:** a test of the interval between the tries and of the reply after a reconnect ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
 
 ## QAS-008 — Voice connection lost
 
@@ -175,7 +175,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | QAS-001 | Performance | ≤ SPEECH_TO_COMMAND_MAX (1 s) for 10 s, ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for 30 s | ADR-20261027-move_to_nuc15, ADR-20261115-service_split | target machine |
 | QAS-002 | Performance | ≤ REPLY_TO_SPEECH_MAX (0.25 s) | ADR-20261027-move_to_nuc15 | target machine |
 | QAS-003 | Performance | ≤ EVENT_PUSH_MAX (0.5 s) | — | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
-| QAS-004 | Reliability | 1 run | ADR-20261003-server_client_split | yes |
+| QAS-004 | Reliability | 1 run | ADR-20261003-server_client_split | partial |
 | QAS-007 | Availability | RECONNECT_INTERVAL (5 s), 1 replay | ADR-20261003-server_client_split | partial |
 | QAS-008 | Availability | VOICE_REJOIN (10 s) | — | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
 | QAS-010 | Security | 0 accepted | ADR-20261115-service_split | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
