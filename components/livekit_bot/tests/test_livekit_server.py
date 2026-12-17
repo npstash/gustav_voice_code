@@ -225,7 +225,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
                 await first.call(messages.RUN, {"request": "c1", "command": "nothing"})
             assert refused.value.code == messages.UNKNOWN_COMMAND
 
-            # A hold: the reply of a command is in the chat at once; it is heard only after the hold.
+            # A hold: the reply of a command is in the chat at once; it is not heard, also not after the hold.
             await asyncio.sleep(1.0)                                            # sound 1 ended
             quiet, shown = first.loud_frames, len(first.content)
             assert await first.call(messages.HOLD, {"active": True}) == {"request": None}
@@ -236,7 +236,11 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             held = [i for i in first.content[shown:] if i["type"] == "state"]
             assert held and all(i["hold"] is True and i["state"] != "Speaking" for i in held)
             assert await first.call(messages.HOLD, {"active": False}) == {"request": None}
-            await until(lambda: first.loud_frames > quiet + 10, timeout=10)     # the reply is heard now
+            await asyncio.sleep(2.0)
+            assert first.loud_frames == quiet
+            reply = next(i["id"] for i in first.content if i.get("text") == "reply to wait")
+            assert await first.call(messages.REPLAY, {"entry": reply, "active": True}) == {"request": None}
+            await until(lambda: first.loud_frames > quiet + 10, timeout=10)     # the replay is heard
             await until(lambda: [(i["state"], i["hold"]) for i in first.content if i["type"] == "state"][-1] == (
                 "Listening", False), timeout=15)
             with pytest.raises(rtc.RpcError) as refused:

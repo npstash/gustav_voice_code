@@ -12,9 +12,8 @@ from gustaw_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
-from gustaw_voice_code_voice_client import feedback as feedback_module
 from gustaw_voice_code_voice_client import settings
-from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING
+from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING, SpeechOff, UnknownEntry
 from gustaw_voice_code_voice_client.config import ConfigError
 from gustaw_voice_code_voice_client.conversation import Conversation, SpeechSide
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
@@ -495,8 +494,8 @@ def test_only_a_notice_that_ends_the_work_drops_a_waiting_status_cue(tmp_path: P
 # --- hold of the speech ------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("side", [SpeechSide.SERVICE, SpeechSide.APP])
-def test_a_hold_keeps_the_outputs_and_speaks_them_in_their_order_after_it(tmp_path: Path, store: CredentialStore,
-                                                                         side: SpeechSide) -> None:
+def test_a_hold_drops_each_output_and_speaks_nothing_after_it(tmp_path: Path, store: CredentialStore,
+                                                             side: SpeechSide) -> None:
     async def scenario(rig: Rig) -> None:
         conversation, front = await rig.open("livekit", OWNER, history=True, connect=False)
         conversation.hold(active=True)
@@ -534,93 +533,59 @@ def test_a_hold_keeps_the_outputs_and_speaks_them_in_their_order_after_it(tmp_pa
         await until(lambda: "en|reply to the other one" in other_front.spoken)
 
         conversation.hold(active=False)
-        assert not conversation.held and conversation.state == SPEAKING
-        await until(lambda: len(spoken()) == 4)
-        assert spoken() == {
-            SpeechSide.SERVICE: ["en|reply to run it", "en|The job ended.", "en|A message.", "<listen>"],
-            SpeechSide.APP: ["reply to run it", "The job ended.", "A message.", "<sound 1>"]}[side]
+        assert not conversation.held
+        await asyncio.sleep(0.2)
+        assert spoken() == [] and conversation.state == LISTENING
+        assert rig.voices.made == ["en|reply to the other one"]
+        assert await conversation.typed(OWNER, "run more", TEXT_MODE)        # a new output is spoken
+        reply = "en|reply to run more" if side is SpeechSide.SERVICE else "reply to run more"
+        await until(lambda: reply in spoken())
         await wait_listening(conversation)
-        assert len(front.text.posted) == 2                       # no entry comes a second time
-        conversation.hold(active=False)                          # nothing is held: nothing is spoken
-        await asyncio.sleep(0.1)
-        assert len(spoken()) == 4 and conversation.state == LISTENING
+        assert not any("run it" in text or "job" in text or "message" in text for text in spoken())
 
     run(tmp_path, store, scenario)
 
 
 @pytest.mark.parametrize("side", [SpeechSide.SERVICE, SpeechSide.APP])
-def test_a_hold_cuts_the_output_that_plays_and_speaks_it_again_from_its_start(tmp_path: Path, store: CredentialStore,
-                                                                             side: SpeechSide) -> None:
+@pytest.mark.parametrize("short", [False, True])
+def test_a_hold_cuts_the_output_that_plays_and_drops_the_output_that_waits(
+        tmp_path: Path, store: CredentialStore, side: SpeechSide, short: bool) -> None:
     async def scenario(rig: Rig) -> None:
         conversation, front = await rig.open("livekit", OWNER, connect=False)
         conversation.start_connection(speech_side=side)
         front.play_s = 0.3
         front.release_items.clear()                              # the app plays the items until the test says so
+        rig.voices.delay_s = 0.05
         playing = asyncio.ensure_future(conversation._speak(
             conversation._entry_output(OutputKind.REPLY, "One. Two. Three.", "en")))
         if side is SpeechSide.SERVICE:
             await until(lambda: front.spoken == ["en|One."])
         else:
             await until(lambda: len(front.items) == 3)
-        waiting = asyncio.ensure_future(conversation.feedback.say("Next."))     # it waits for the channel
-        await asyncio.sleep(0.05)
+        waiting = asyncio.ensure_future(conversation.feedback.say("Next. Last. And more. And the end."))
+        await asyncio.sleep(0.02)                                # it waits for the channel
         assert conversation.state == SPEAKING
         conversation.hold(active=True)
-        await asyncio.wait_for(asyncio.gather(playing, waiting), 1)          # the cut output does not wait
-        await wait_listening(conversation)                       # not Speaking; sound 1 is dropped
+        if short:
+            conversation.hold(active=False)                      # a hold of no time drops them too
+        await asyncio.wait_for(asyncio.gather(playing, waiting), 1)
+        await asyncio.sleep(0.1)                                 # the worker ends the part that it makes
         made = len(rig.voices.made)
-        await asyncio.sleep(0.5)
-        assert len(rig.voices.made) == made                      # the speech worker makes no part of a held output
         front.play_s = 0.005
         front.release_items.set()
+        conversation.hold(active=False)
+        await wait_listening(conversation)
+        await asyncio.sleep(0.3)
+        assert len(rig.voices.made) == made                      # no part of a dropped output is made
         if side is SpeechSide.SERVICE:
-            assert front.spoken == ["en|One."]
-            conversation.hold(active=False)
-            await until(lambda: front.spoken[-1:] == ["<listen>"])
-            assert front.spoken == ["en|One.", "en|One.", "en|Two.", "en|Three.", "en|Next.", "<listen>"]
+            assert [text for text in front.spoken if text != "<listen>"] == ["en|One."]
         else:
-            first = [(item.output, item.index, item.text) for item in front.items]
-            conversation.hold(active=False)
-            await until(lambda: len(front.items) == 8)
-            again = [(item.output, item.index, item.text) for item in front.items[3:6]]
-            assert [item[1:] for item in again] == [item[1:] for item in first]      # from its start
-            assert again[0][0] != first[0][0]                    # the items of a new output
-            assert [item.text for item in front.items[6:]] == ["Next.", ""]
-        await wait_listening(conversation)
+            assert [item.text for item in front.items if item.text] == ["One.", "Two.", "Three."]
 
     run(tmp_path, store, scenario)
 
 
-def test_more_held_outputs_than_the_maximum_give_their_number_and_the_latest_reply(tmp_path: Path,
-                                                                                  store: CredentialStore) -> None:
-    async def scenario(rig: Rig) -> None:
-        conversation, front = await rig.open("livekit", OWNER)
-        conversation.hold(active=True)
-        for number in range(3):
-            await conversation.feedback.say(f"Message {number}.")
-        assert await conversation.typed(OWNER, "run it", TEXT_MODE)
-        await until(lambda: front.replies == ["reply to run it"])
-        await wait_listening(conversation)
-        for number in range(3, 20):                              # a long call
-            await conversation.feedback.say(f"Message {number}.")
-        assert len(conversation._voice._held) <= 6               # the channel keeps a small number of outputs
-        conversation.hold(active=False)
-        await until(lambda: front.spoken[-1:] == ["<listen>"])
-        assert front.spoken == ["en|20 messages were not spoken.", "en|They are in the chat.", "en|reply to run it",
-                                "<listen>"]
-
-        front.spoken.clear()
-        conversation.hold(active=True)
-        for number in range(3):                                  # the maximum: each one is spoken
-            await conversation.feedback.say(f"Message {number}.")
-        conversation.hold(active=False)
-        await until(lambda: front.spoken[-1:] == ["<listen>"])
-        assert front.spoken == ["en|Message 0.", "en|Message 1.", "en|Message 2.", "<listen>"]
-
-    run(tmp_path, store, scenario)
-
-
-def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_the_held_outputs(
+def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_nothing_of_it(
         tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: Rig) -> None:
         conversation, front = await rig.open("livekit", OWNER)
@@ -628,22 +593,6 @@ def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_
         await conversation.feedback.say("During the call.")
         conversation.end_connection()
         assert not conversation.held
-        await asyncio.sleep(0.05)
-        assert front.spoken == []
-        conversation.start_connection()                          # the app sends the hold again after its Hello
-        conversation.hold(active=True)
-        await asyncio.sleep(0.05)
-        assert front.spoken == [] and conversation.state == LISTENING
-        conversation.end_connection()
-        conversation.start_connection()                          # the call ended before this connection
-        await until(lambda: front.spoken[-1:] == ["<listen>"])
-        assert front.spoken == ["en|During the call.", "<listen>"]
-
-        front.spoken.clear()
-        conversation.hold(active=True)
-        await conversation.feedback.say("An old message.")
-        conversation.end_connection()
-        conversation._voice._hold_ended -= feedback_module.HOLD_KEEP_S + 1      # a long time with no connection
         conversation.start_connection()
         await asyncio.sleep(0.1)
         assert front.spoken == [] and conversation.state == LISTENING
@@ -651,31 +600,164 @@ def test_the_end_of_the_connection_ends_the_hold_and_the_next_connection_speaks_
     run(tmp_path, store, scenario)
 
 
-def test_the_kept_outputs_stay_when_the_connection_ends_before_they_are_spoken(tmp_path: Path,
-                                                                              store: CredentialStore) -> None:
+# --- replay of an entry --------------------------------------------------------------------------------------------
+
+async def entries_of(conversation: Conversation, *texts: str) -> list[int]:
+    """Make a reply entry for each text while the speech is off. Return the IDs."""
+    conversation.hold(active=True)
+    for text in texts:
+        await conversation.feedback.send(conversation._entry_output(OutputKind.REPLY, text, "pl"))
+    conversation.hold(active=False)
+    return [entry.id for entry in await conversation.last_entries(count=len(texts))]
+
+
+@pytest.mark.parametrize("side", [SpeechSide.SERVICE, SpeechSide.APP])
+def test_a_replay_speaks_an_entry_again_in_the_queue_and_makes_no_new_entry(tmp_path: Path, store: CredentialStore,
+                                                                           side: SpeechSide) -> None:
     async def scenario(rig: Rig) -> None:
-        conversation, front = await rig.open("livekit", OWNER)
-        conversation.hold(active=True)
-        await conversation.feedback.say("First. Its end.")
-        await conversation.feedback.say("Second.")
-        conversation.hold(active=False)
-        conversation.end_connection()                            # directly after the end of the hold
-        await asyncio.sleep(0.1)
-        assert front.spoken == [] and conversation.state == LISTENING
-        front.play_s = 0.2
-        conversation.start_connection()
-        await until(lambda: front.spoken == ["en|First."])
-        conversation.end_connection()                            # a new Hello while the first one plays
-        conversation.start_connection()
-        front.play_s = 0.005
-        await until(lambda: front.spoken[-1:] == ["<listen>"])
+        conversation, front = await rig.open("livekit", OWNER, history=True, connect=False)
+        conversation.start_connection(speech_side=side)
+        first, _ = await entries_of(conversation, "One. Two.", "Other.")
+        posted = len(front.text.posted)
+        front.play_s = 0.1
+        front.release_items.clear()
+
+        def spoken() -> list[str]:
+            if side is SpeechSide.SERVICE:
+                return list(front.spoken)
+            return [item.text and f"{item.language}|{item.text}" or "<listen>" for item in front.items]
+
+        before = asyncio.ensure_future(conversation.feedback.say("Before."))
+        await until(lambda: spoken() == ["en|Before."])
+        await conversation.start_replay(entry_id=first)
+        await conversation.start_replay(entry_id=first)                      # a second start changes nothing
+        assert conversation.replayed_entry == first and conversation.state == SPEAKING       # it waits
+        after = asyncio.ensure_future(conversation.feedback.say("After."))
+        front.release_items.set()
+        await asyncio.gather(before, after)
         await wait_listening(conversation)
-        assert front.spoken[1:] == ["en|First.", "en|Its end.", "en|Second.", "<listen>"]    # again from its start
-        assert conversation._voice._released == [] and conversation._voice._held == []
-        conversation.end_connection()
-        conversation.start_connection()                          # nothing is kept any more
-        await asyncio.sleep(0.1)
-        assert front.spoken[-1] == "<listen>" and len(front.spoken) == 5
+        assert spoken() == ["en|Before.", "pl|One.", "pl|Two.", "en|After.", "<listen>"]
+        assert conversation.replayed_entry is None and conversation.language == "en"
+        assert len(front.text.posted) == posted and len(await conversation.last_entries(count=9)) == 2
+        front.spoken.clear()
+        front.items.clear()
+        await conversation.start_replay(entry_id=first)                      # again, after its end
+        await until(lambda: spoken()[:2] == ["pl|One.", "pl|Two."])
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_replay_waits_for_the_gap_of_the_speech(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        entry, = await entries_of(conversation, "One.")
+        await conversation.feedback.say("Before.")
+        await conversation.start_replay(entry_id=entry)
+        await asyncio.sleep(0.2)
+        assert front.spoken == ["en|Before."] and conversation.replayed_entry == entry
+        await until(lambda: "pl|One." in front.spoken)
+
+    run(tmp_path, store, scenario, changes={"outputs.voice.gap_s": 0.5})
+
+
+def test_a_replay_stops_while_it_plays_and_while_it_waits(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        long_text = " ".join(f"Part {number}." for number in range(20))
+        first, second = await entries_of(conversation, long_text, "Other.")
+        rig.voices.delay_s = 0.02
+        front.play_s = 0.3
+        await conversation.start_replay(entry_id=first)
+        await until(lambda: front.spoken == ["pl|Part 0."])
+        conversation.stop_replay(entry_id=second)                # not the one that plays: nothing changes
+        assert conversation.replayed_entry == first
+        changes = front.agent_changes
+        conversation.stop_replay(entry_id=first)
+        assert conversation.replayed_entry is None and front.agent_changes == changes + 1
+        front.play_s = 0.005
+        await wait_listening(conversation)
+        assert front.spoken == ["pl|Part 0.", "<listen>"]
+
+        front.spoken.clear()
+        front.play_s = 0.3
+        before = asyncio.ensure_future(conversation.feedback.say("Before."))
+        await until(lambda: front.spoken == ["en|Before."])
+        rig.voices.made.clear()
+        await conversation.start_replay(entry_id=first)
+        conversation.stop_replay(entry_id=first)
+        await before
+        await wait_listening(conversation)
+        await asyncio.sleep(0.2)
+        assert front.spoken == ["en|Before.", "<listen>"]
+        assert len(rig.voices.made) <= 1                         # the speech worker does not work for it
+
+        front.spoken.clear()
+        await conversation.start_replay(entry_id=first)
+        await until(lambda: front.spoken == ["pl|Part 0."])
+        await conversation.start_replay(entry_id=second)         # another entry takes its place
+        assert conversation.replayed_entry == second
+        await until(lambda: front.spoken == ["pl|Part 0.", "pl|Other."])
+        await wait_listening(conversation)
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_replay_is_refused_for_an_unknown_entry_and_while_the_speech_is_off(tmp_path: Path,
+                                                                             store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        other, _ = await rig.open("livekit", GUEST, history=True)
+        without, _ = await rig.open("discord", OWNER)
+        entry, = await entries_of(conversation, "One. Two.")
+        foreign, = await entries_of(other, "A secret of the other user.")
+        for target, entry_id in ((conversation, 9999), (conversation, foreign), (without, entry)):
+            with pytest.raises(UnknownEntry):
+                await target.start_replay(entry_id=entry_id)
+            assert target.replayed_entry is None and target.state == LISTENING
+
+        front.play_s = 0.3
+        await conversation.start_replay(entry_id=entry)
+        await until(lambda: front.spoken == ["pl|One."])
+        conversation.hold(active=True)                           # a hold ends the replay
+        assert conversation.replayed_entry is None and conversation.state == LISTENING
+        with pytest.raises(SpeechOff):
+            await conversation.start_replay(entry_id=entry)
+        await asyncio.sleep(0.05)
+        conversation.hold(active=False)
+        await asyncio.sleep(0.2)
+        assert front.spoken == ["pl|One."]
+        await conversation.start_replay(entry_id=entry)
+        conversation.end_connection()                            # the end of the connection too
+        with pytest.raises(SpeechOff):
+            await conversation.start_replay(entry_id=entry)
+        conversation.start_connection()
+        await asyncio.sleep(0.2)
+        assert [text for text in front.spoken if text != "<listen>"] == ["pl|One."]
+        assert conversation.replayed_entry is None
+
+    run(tmp_path, store, scenario)
+
+
+@pytest.mark.parametrize("event", ["stop", "hold", "end"])
+def test_a_replay_that_waits_for_the_history_store_does_not_start_after_its_stop(
+        tmp_path: Path, store: CredentialStore, event: str) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        entry, = await entries_of(conversation, "One.")
+        start = asyncio.ensure_future(conversation.start_replay(entry_id=entry))
+        await asyncio.sleep(0)                                   # the read of the history runs
+        assert not start.done()
+        if event == "stop":
+            conversation.stop_replay(entry_id=entry)
+        elif event == "hold":
+            conversation.hold(active=True)
+            conversation.hold(active=False)
+        else:
+            conversation.end_connection()
+            conversation.start_connection()
+        await start
+        await asyncio.sleep(0.2)
+        assert front.spoken == [] and conversation.replayed_entry is None
 
     run(tmp_path, store, scenario)
 

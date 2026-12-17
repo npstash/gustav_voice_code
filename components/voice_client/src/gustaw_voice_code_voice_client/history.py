@@ -185,14 +185,16 @@ class HistoryStore:
 
     # --- a read, in its own connection ----------------------------------------------------------
 
-    def _last(self, conversation: str, count: int) -> list[HistoryEntry]:
+    def _read(self, where: str, values: tuple[str | int, ...], count: int) -> list[HistoryEntry]:
+        """The last ``count`` entries that agree with the SQL condition ``where``, the oldest first."""
         while True:
             generation = self._generation
-            entries = self._read_last(conversation=conversation, count=count, generation=generation)
+            entries = self._read_file(where=where, values=values, count=count, generation=generation)
             if generation == self._generation:      # else a new file started during the read
                 return entries
 
-    def _read_last(self, conversation: str, count: int, generation: int) -> list[HistoryEntry]:
+    def _read_file(self, where: str, values: tuple[str | int, ...], count: int,
+                   generation: int) -> list[HistoryEntry]:
         if not self.path.is_file():
             return []
         try:
@@ -204,8 +206,7 @@ class HistoryStore:
             return []                       # the file got another name since the check
         try:
             rows = connection.execute(
-                f"SELECT {_COLUMNS} FROM entry WHERE conversation = ? ORDER BY id DESC LIMIT ?",
-                (conversation, count)).fetchall()
+                f"SELECT {_COLUMNS} FROM entry WHERE {where} ORDER BY id DESC LIMIT ?", (*values, count)).fetchall()
         except sqlite3.OperationalError as exc:
             if "no such table" in str(exc):
                 return []                   # no entry was written yet
@@ -225,9 +226,20 @@ class HistoryStore:
 
     async def last(self, conversation: str, count: int) -> list[HistoryEntry]:
         """The last ``count`` entries of a conversation, the oldest first. No entries when the file fails."""
+        return await self._entries(conversation=conversation, where="conversation = ?", values=(conversation,),
+                                   count=count)
+
+    async def entry(self, conversation: str, entry_id: int) -> HistoryEntry | None:
+        """One entry of a conversation. None: the conversation has no such entry, or the file fails."""
+        found = await self._entries(conversation=conversation, where="conversation = ? AND id = ?",
+                                    values=(conversation, entry_id), count=1)
+        return found[0] if found else None
+
+    async def _entries(self, conversation: str, where: str, values: tuple[str | int, ...],
+                       count: int) -> list[HistoryEntry]:
         inode = self._inode()
         try:
-            return await asyncio.to_thread(self._last, conversation, count)
+            return await asyncio.to_thread(self._read, where, values, count)
         except (sqlite3.Error, OSError) as exc:
             log.error("The history of %s is not readable: %s", conversation, exc)
             if isinstance(exc, sqlite3.Error) and is_damage(exc=exc):

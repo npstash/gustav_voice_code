@@ -51,6 +51,26 @@ class SpeechSide(enum.StrEnum):
     APP = "app"              # the voice client gives speech items, the front end makes the speech
 
 
+class ReplayRefused(Exception):
+    """A replay cannot start."""
+
+
+class UnknownEntry(ReplayRefused):
+    """The history of the conversation has no such entry."""
+
+
+class SpeechOff(ReplayRefused):
+    """A hold is active, or the conversation has no voice connection."""
+
+
+@dataclass(frozen=True)
+class Replay:
+    """A history entry that is spoken again, or waits for it."""
+    entry_id: int
+    output: Output
+    task: asyncio.Task[None]
+
+
 class FrontEnd(Protocol):
     """What a conversation gives to its front end."""
 
@@ -58,16 +78,16 @@ class FrontEnd(Protocol):
         """Play the mono PCM parts of one output as one stream, without pauses between them.
 
         The next part can come later than the end of the part before: then the stream plays silence until
-        it comes. Return when the playback of the last part ends. A cancel of the call is the start of a hold:
-        a front end that uses the hold stops the playback at once.
+        it comes. Return when the playback of the last part ends. A cancel of the call is the start of a hold
+        or the stop of a replay: a front end that uses them stops the playback at once.
         """
 
     async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
         """Speak the items of one output, with the speech side app.
 
         Call ``on_start`` when the playback of the first item starts. Return when the playback of the last
-        item ends, or when the connection ends. A cancel of the call is the start of a hold: the items do not
-        count any more. A call whose last item ended already returns as usual.
+        item ends, or when the connection ends. A cancel of the call is the start of a hold or the
+        stop of a replay: the items do not count any more. A call whose last item ended already returns as usual.
         """
 
     def output_channels(self) -> Sequence[OutputChannel]:
@@ -77,7 +97,8 @@ class FrontEnd(Protocol):
         """The state changed: Listening, Working or Speaking."""
 
     def on_agent(self) -> None:
-        """The current agent, its state, the current agent chat, the latest status or the hold changed."""
+        """The current agent, its state, the current agent chat, the latest status, the hold or the
+        replay changed."""
 
 
 @dataclass
@@ -154,7 +175,9 @@ class Conversation:
         self._current: tuple[str, str] | None = None     # (command ID, text)
         self._unreachable_spoken = False
         self._to_listening: asyncio.Task[None] | None = None    # sound 1, then the state Listening
-        self._held_speech: asyncio.Task[None] | None = None     # speaks the held outputs after a hold
+        self._replay: Replay | None = None
+        self._replay_asked: int | None = None    # the entry of a replay that waits for the history store
+        self._replay_calls = 0                   # a later call replaces a replay that waits for the history store
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
         self._started = False
@@ -206,17 +229,13 @@ class Conversation:
         self.connected = True
         self.recorder.start()
         log_capture.info("Connection of %s starts, speech side %s", self.key, speech_side.value)
-        self._speak_held()                  # the held outputs of the connection before
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording ends. A hold ends. The conversation stays."""
+        """The voice connection ends. The recording, a hold and a replay end. The conversation stays."""
         if not self.connected:
             return
-        # The held outputs, and those that were not spoken after a hold, wait for the next connection.
-        self._voice.connection_ended()
-        if self._held_speech is not None:
-            self._held_speech.cancel()
-            self._held_speech = None
+        self._drop_replay()
+        self._voice.hold(active=False)
         self.connected = False
         self.reset_segmenters()
         self.recorder.end()
@@ -232,9 +251,8 @@ class Conversation:
     def hold(self, active: bool) -> None:
         """Start or end a hold of the speech of this connection, e.g. for the time of a phone call.
 
-        During a hold, the conversation plays nothing. It cuts the output that plays. It drops each status cue
-        and each sound. It keeps each reply, notice and message, and speaks them in their order after the
-        hold. With more than HOLD_SPOKEN_MAX held outputs, it speaks only their number and the latest reply.
+        During a hold, the conversation plays nothing. It cuts the output that plays, and drops each output that
+        waits or comes. It does not speak a dropped output after the hold. A replay ends.
         Each other output channel gets each output at once. The state is never Speaking. A repeated value
         changes nothing. Without a voice connection, the call changes nothing.
         """
@@ -242,39 +260,74 @@ class Conversation:
             return
         log_feedback.debug("Hold of the speech of %s %s", self.key, "starts" if active else "ends")
         state = self.state
+        self._drop_replay()
         self._voice.hold(active=active)
-        if not active:
-            self._speak_held()
         self._update_state()
         if self.state == state:
             self.front.on_agent()               # a new state tells the hold too
 
-    def _speak_held(self) -> None:
-        """Speak the held outputs, in their order. Only the channel voice gets them."""
-        held = self._voice.take_held()
-        outputs = list(held.outputs)
-        if held.skipped:
-            text = message("held_skipped", self.language).format(count=held.skipped)
-            outputs.insert(0, Output(OutputKind.MESSAGE, text, self.language))
-        if outputs:
-            self._voice.released(outputs=outputs)
-            self._speaking += 1
-            self._update_state()
-            self._held_speech = asyncio.get_running_loop().create_task(self._speak_all(outputs=outputs))
-            self._held_speech.add_done_callback(self._held_spoken)     # also for a task that never ran
+    # --- replay ----------------------------------------------------------------------------
 
-    async def _speak_all(self, outputs: Sequence[Output]) -> None:
-        sends = [asyncio.ensure_future(self.outputs.send(output, only=self._voice.id)) for output in outputs]
+    @property
+    def replayed_entry(self) -> int | None:
+        """The ID of the history entry that is spoken again now, or waits for it."""
+        return self._replay.entry_id if self._replay is not None else None
+
+    async def start_replay(self, entry_id: int) -> None:
+        """Speak a history entry again. Return when it is in the queue of the speech.
+
+        It waits for the outputs before it, as each output does. Only the speech gets it: it is no new
+        conversation entry. A replay of another entry ends. A second start of the same replay changes nothing.
+        """
+        if not self.connected or self._voice.held:
+            raise SpeechOff("the speech of the conversation is off")
+        if entry_id in (self.replayed_entry, self._replay_asked):
+            return
+        self._replay_calls += 1
+        call = self._replay_calls
+        self._replay_asked = entry_id
+        entry = None
         try:
-            await asyncio.gather(*sends)
+            if self.history is not None:
+                entry = await self.history.entry(conversation=self.key, entry_id=entry_id)
         finally:
-            for send in sends:
-                send.cancel()                   # the end of the connection ends each send
+            if call == self._replay_calls:
+                self._replay_asked = None
+        if entry is None or not entry.text.strip():
+            raise UnknownEntry(f"the history has no text with the ID {entry_id}")
+        if call != self._replay_calls:
+            return                              # a stop, a hold or another replay came during the read
+        self._drop_replay()
+        log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
+        output = Output(OutputKind.REPLY, entry.text, entry.language or self.language, agent=entry.agent)
+        self._speaking += 1
+        task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
+        self._replay = Replay(entry_id=entry_id, output=output, task=task)
+        task.add_done_callback(self._replay_ended)
+        self._update_state()
+        self.front.on_agent()
 
-    def _held_spoken(self, task: asyncio.Task[None]) -> None:
+    def stop_replay(self, entry_id: int) -> None:
+        """Stop the replay of an entry, also one that waits. Without such a replay, the call changes nothing."""
+        if entry_id in (self.replayed_entry, self._replay_asked):
+            self._drop_replay()
+            self.front.on_agent()
+
+    def _drop_replay(self) -> None:
+        self._replay_calls += 1
+        self._replay_asked = None
+        replay, self._replay = self._replay, None
+        if replay is not None:
+            replay.task.cancel()
+            self._voice.drop(output=replay.output)
+
+    def _replay_ended(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
-            log_feedback.error("The held outputs of %s were not spoken", self.key, exc_info=task.exception())
+            log_feedback.error("A replay of %s failed", self.key, exc_info=task.exception())
         self._speaking -= 1
+        if self._replay is not None and self._replay.task is task:
+            self._replay = None
+            self.front.on_agent()
         self._update_state()
 
     # --- state -----------------------------------------------------------------------------
@@ -693,4 +746,5 @@ class Conversation:
         return lines
 
 
-__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "SPEAKING", "SpeechSide", "WORKING"]
+__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "ReplayRefused", "SPEAKING", "SpeechOff",
+           "SpeechSide", "UnknownEntry", "WORKING"]

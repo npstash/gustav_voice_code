@@ -15,7 +15,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Seque
 from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, Conversation, SpeechSide, VoiceClient
+from gustaw_voice_code_voice_client.client import (LISTENING, SPEAKING, Conversation, SpeechOff, SpeechSide,
+                                                   UnknownEntry, VoiceClient)
 from gustaw_voice_code_voice_client.commands import (CommandError, CommandOutput, NotAllowed, UnknownChoice,
                                                      UnknownCommand)
 from gustaw_voice_code_voice_client.history import HistoryEntry, entry_kind, iso_time
@@ -361,6 +362,9 @@ class Connection:
             if method == messages.PLAYBACK:
                 self._playback(report=messages.PlaybackReport.of(body=body))
                 return messages.encode(messages.accepted(request=None))
+            if method == messages.REPLAY:
+                await self._replay(conversation=conversation, replay=messages.Replay.of(body=body))
+                return messages.encode(messages.accepted(request=None))
             if method == messages.HOLD:
                 hold = messages.Hold.of(body=body)
                 waiting = self._waiting
@@ -371,6 +375,17 @@ class Connection:
         except messages.MessageError as exc:
             raise RpcRefused(messages.BAD_REQUEST, str(exc)) from None
         raise RpcRefused(messages.BAD_REQUEST, f"no method {method}")
+
+    async def _replay(self, conversation: Conversation, replay: messages.Replay) -> None:
+        if not replay.active:
+            conversation.stop_replay(entry_id=replay.entry)
+            return
+        try:
+            await conversation.start_replay(entry_id=replay.entry)
+        except UnknownEntry as exc:
+            raise RpcRefused(messages.UNKNOWN_ENTRY, str(exc)) from None
+        except SpeechOff as exc:
+            raise RpcRefused(messages.SPEECH_OFF, str(exc)) from None
 
     def _hello_call(self, hello: messages.Hello) -> JsonObject:
         if hello.protocol != messages.PROTOCOL:
@@ -561,7 +576,7 @@ class Connection:
                     and not await self._bounded(work=session.wait_playout(), limit_s=length_s + self._play_margin_s):
                 self._lost(session=session, what="the end of the audio")
         except asyncio.CancelledError:
-            session.clear_playback()            # a hold cuts the output: the audio that waits is not played
+            session.clear_playback()            # a hold or the stop of a replay: the audio that waits is not played
             raise
 
     async def _bounded(self, work: Coroutine[object, object, None], limit_s: float) -> bool:
@@ -605,10 +620,6 @@ class Connection:
         except asyncio.TimeoutError:
             log_feedback.warning("No playback report of %s for the output %s in %.0f s: the output ended", self.user,
                                  items[0].output, self._report_timeout_s)
-        except asyncio.CancelledError:
-            if not (ended.done() and not ended.cancelled()):
-                raise
-            # The report of the end came in the same step as a hold: the output was played, it is not held.
         finally:
             if self._waiting is not None and self._waiting.ended is ended:
                 self._waiting = None
@@ -627,7 +638,7 @@ class Connection:
     def _state_item(self, conversation: Conversation) -> JsonObject:
         agent_state = conversation.agent_state
         return messages.state_item(state=conversation.state, muted=self.is_muted, hold=conversation.held,
-                                   agent=conversation.agent,
+                                   replay=conversation.replayed_entry, agent=conversation.agent,
                                    agent_state=agent_state.value if agent_state is not None else None,
                                    chat=conversation.agent_chat, status=conversation.latest_status)
 

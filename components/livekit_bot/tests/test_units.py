@@ -280,15 +280,22 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     assert messages.login_error("blocked", "Wait.", retry_after_s=5) == {"error": "blocked", "message": "Wait.",
                                                                          "retry_after_s": 5}
     assert "retry_after_s" not in messages.login_error("invalid_login", "No.")
-    state = messages.state_item(state="Working", muted=True, hold=True, agent="claude", agent_state="working",
-                                chat=None, status=("editing a.py", "en"))
-    assert state == {"type": "state", "state": "Working", "muted": True, "hold": True, "agent": "claude",
-                     "agent_state": "working", "chat": None, "status": "editing a.py", "status_language": "en"}
+    state = messages.state_item(state="Working", muted=True, hold=True, replay=7, agent="claude",
+                                agent_state="working", chat=None, status=("editing a.py", "en"))
+    assert state == {"type": "state", "state": "Working", "muted": True, "hold": True, "replay": 7,
+                     "agent": "claude", "agent_state": "working", "chat": None, "status": "editing a.py", "status_language": "en"}
     assert messages.Hold.of(body={"active": False, "later": 1}) == messages.Hold(active=False)
     bad_holds: list[JsonObject] = [{}, {"active": 1}, {"active": "true"}, {"active": None}]
     for bad in bad_holds:
         with pytest.raises(MessageError):
             messages.Hold.of(body=bad)
+    assert messages.Replay.of(body={"entry": 7, "active": True, "later": 1}) == messages.Replay(entry=7, active=True)
+    bad_replays: list[JsonObject] = [{}, {"entry": 7}, {"active": True}, {"entry": "7", "active": True},
+                                     {"entry": True, "active": True}, {"entry": 0, "active": True},
+                                     {"entry": 2 ** 63, "active": True}, {"entry": 7, "active": 1}]
+    for bad in bad_replays:
+        with pytest.raises(MessageError):
+            messages.Replay.of(body=bad)
     long_text = "ż" * (messages.ENTRY_TEXT_MAX // 2 + 10)            # 2 bytes for each character
     cut = messages.cut(text=long_text)
     assert cut.endswith(" (cut)") and len(cut.encode()) <= messages.ENTRY_TEXT_MAX + 6

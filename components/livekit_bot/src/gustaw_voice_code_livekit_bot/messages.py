@@ -23,17 +23,19 @@ PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
 SPEECH_TOPIC = "voice_code.speech"
 HELLO, TYPED, RUN, PLAYBACK = "voice_code.hello", "voice_code.typed", "voice_code.run", "voice_code.playback"
-HOLD = "voice_code.hold"
-METHODS = (HELLO, TYPED, RUN, PLAYBACK, HOLD)
+HOLD, REPLAY = "voice_code.hold", "voice_code.replay"
+METHODS = (HELLO, TYPED, RUN, PLAYBACK, HOLD, REPLAY)
 SPEECH_SIDES = ("service", "app")
 PLAYBACK_EVENTS = ("started", "ended", "failed")
 REQUEST_MAX = 64                       # the most characters of a request ID
+ENTRY_ID_MAX = 2 ** 63 - 1             # the largest ID that the history store can hold
 ITEM_MAX = 1024 * 1024                 # the most bytes of one text stream
 ENTRY_TEXT_MAX = 256 * 1024            # ENTRY_TEXT_MAX: a longer text of an entry is cut
 CUT_MARK = " (cut)"
 
 # The codes of the RPC errors.
 BAD_REQUEST, NO_HELLO, UNSUPPORTED_PROTOCOL, NOT_ALLOWED, UNKNOWN_COMMAND = 2001, 2002, 2003, 2004, 2005
+UNKNOWN_ENTRY, SPEECH_OFF = 2006, 2007
 
 
 class MessageError(ValueError):
@@ -72,6 +74,13 @@ def _optional_text(body: JsonObject, key: str) -> str | None:
     if value is not None and not isinstance(value, str):
         raise MessageError(f"the field {key} must be a text")
     return clean_text(text=value) if value is not None else None
+
+
+def _flag(body: JsonObject, key: str) -> bool:
+    value = body.get(key)
+    if not isinstance(value, bool):
+        raise MessageError(f"the field {key} must be true or false")
+    return value
 
 
 def _integer(body: JsonObject, key: str) -> int:
@@ -160,10 +169,21 @@ class Hold:
 
     @classmethod
     def of(cls, body: JsonObject) -> Hold:
-        active = body.get("active")
-        if not isinstance(active, bool):
-            raise MessageError("the field active must be true or false")
-        return cls(active=active)
+        return cls(active=_flag(body=body, key="active"))
+
+
+@dataclass(frozen=True)
+class Replay:
+    """``entry``: the ID of a history entry. ``active``: True speaks it again, False stops that."""
+    entry: int
+    active: bool
+
+    @classmethod
+    def of(cls, body: JsonObject) -> Replay:
+        entry = _integer(body=body, key="entry")
+        if not 1 <= entry <= ENTRY_ID_MAX:
+            raise MessageError(f"the field entry must be from 1 to {ENTRY_ID_MAX}")
+        return cls(entry=entry, active=_flag(body=body, key="active"))
 
 
 # --- answers and items: JSON objects for the app ----------------------------------------------------
@@ -195,10 +215,10 @@ def chat_item(chat: Chat | None) -> JsonValue:
     return {"id": chat.id, "title": chat.title, "workspace": chat.workspace}
 
 
-def state_item(state: str, muted: bool, hold: bool, agent: str, agent_state: str | None, chat: Chat | None,
-               status: tuple[str, str | None] | None) -> JsonObject:
-    return {"type": "state", "state": state, "muted": muted, "hold": hold, "agent": agent, "agent_state": agent_state,
-            "chat": chat_item(chat=chat), "status": status[0] if status else None,
+def state_item(state: str, muted: bool, hold: bool, replay: int | None, agent: str, agent_state: str | None,
+               chat: Chat | None, status: tuple[str, str | None] | None) -> JsonObject:
+    return {"type": "state", "state": state, "muted": muted, "hold": hold, "replay": replay, "agent": agent,
+            "agent_state": agent_state, "chat": chat_item(chat=chat), "status": status[0] if status else None,
             "status_language": status[1] if status else None}
 
 

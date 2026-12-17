@@ -488,3 +488,12 @@
 - 20261215-108 Fable-5.2 50519efca3b4 A conversation reads the present administrator flag from its front end when an ERROR log line of its current agent comes; livekit_bot reads the user store then
 - 20261215-109 Fable-5.2 50519efca3b4 An ERROR log line that becomes the latest status goes to the front end at once, as a status of the agent does
 - 20261215-110 Fable-5.2 ef421cf1f7a8 Kept outputs that were not spoken to their end when the connection ends are kept again for the next connection
+- 20261217-01 Nestor b52aee8ecd71 A hold drops the speech: nothing that comes or plays during a hold is spoken after it; replaces 20261215-103, -105 and -110
+- 20261217-02 Nestor b52aee8ecd71 A front end can replay a history entry by the ID of the history store; the service makes the speech again and the app keeps no speech
+- 20261217-03 Nestor b52aee8ecd71 One RPC voice_code.replay starts and stops a replay; the state item shows the ID of the entry that plays or waits; an unknown ID is an error
+- 20261217-04 Nestor b52aee8ecd71 A replay waits in the same queue as each other speech, with the same gap
+- 20261217-05 Nestor b52aee8ecd71 No speech goes to the app while its voice is off: no replay during a hold, and no download of speech
+- 20261217-06 Nestor b52aee8ecd71 The version with the replay is 0.2.0
+- 20261217-07 Opus-5.5 b52aee8ecd71 Each kind of history entry can be replayed
+- 20261217-08 Opus-5.5 b52aee8ecd71 The RPC errors 2006 unknown_entry and 2007 speech_off refuse a replay
+- 20261217-09 Opus-5.5 b52aee8ecd71 A hold, a new Hello and the end of the connection end a replay; a replay does not change the current language

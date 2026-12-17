@@ -46,6 +46,9 @@ def test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first(t
                                         time="2026-11-30T00:53:25.000+00:00", id=ids[5])
         assert [entry.text for entry in await store.last(conversation=OTHER, count=50)] == [
             f"other {number}" for number in range(6)]
+        assert await store.entry(conversation=APP, entry_id=ids[5]) == last[-1]
+        assert await store.entry(conversation=OTHER, entry_id=ids[5]) is None      # an entry of another conversation
+        assert await store.entry(conversation=APP, entry_id=9999) is None
         path = tmp_path / "state" / "history.sqlite"
         assert stat.S_IMODE(path.stat().st_mode) == 0o600                   # only the process user reads it
         connection = sqlite3.connect(path)
