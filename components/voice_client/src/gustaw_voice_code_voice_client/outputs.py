@@ -56,6 +56,7 @@ class Output:
     input, the transcription before the guard. ``not_sent``: a spoken input that did not go to the agent.
     ``notice_kind``: the kind of a NOTICE of an agent. ``entry`` gives the key of the history entry of the
     output, or None when the history store failed; it is None for an output without a history entry.
+    ``replay``: the ID of the history entry that this output speaks again.
     """
     kind: OutputKind
     text: str = ""
@@ -68,6 +69,7 @@ class Output:
     notice_kind: str | None = None
     command_id: str | None = None
     agent: str = ""
+    replay: int | None = None
     entry: asyncio.Future[EntryKey | None] | None = None
 
 

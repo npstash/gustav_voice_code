@@ -299,7 +299,8 @@ class Conversation:
             return                              # a stop, a hold or another replay came during the read
         self._drop_replay()
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
-        output = Output(OutputKind.REPLY, entry.text, entry.language or self.language, agent=entry.agent)
+        output = Output(OutputKind.REPLY, entry.text, entry.language or self.language, agent=entry.agent,
+                        replay=entry_id)
         self._speaking += 1
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
@@ -430,7 +431,8 @@ class Conversation:
         texts = sentences(output.text) or [output.text]
         return tuple(
             SpeechItem(output=output_id, index=index, last=index == len(texts) - 1, kind=output.kind.value,
-                       text=text, language=language, parts=self._text_parts(text=text, language=language))
+                       text=text, language=language, parts=self._text_parts(text=text, language=language),
+                       replay=output.replay)
             for index, text in enumerate(texts))
 
     def _text_parts(self, text: str, language: str) -> tuple[SpeechPart, ...]:

@@ -694,7 +694,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The app tells livekit_bot to start or to stop the replay of a conversation entry, with the ID of the entry.
 - **Basic Flow:** livekit_bot shall start or stop the replay in the conversation of the user (REQ-192). The state of the conversation (REQ-176) shall show the ID of the entry while its replay plays or waits. Each Hello and each end of the connection ends the replay.
-- **Alternative Flow:** The speech side is `app` → the voice client sends the speech items of the replay (REQ-180). When the state shows the replay no more, the app stops its speech of the replay.
+- **Alternative Flow:** The speech side is `app` → the voice client sends the speech items of the replay (REQ-180), with the ID of the entry. When the state shows the replay no more, the app stops its speech of the replay.
 - **Exception Flow:** The app sends the call before Hello, or the voice client refuses the replay → livekit_bot refuses the call.
 
 #### REQ-182 — Sounds at the connect

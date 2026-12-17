@@ -262,7 +262,8 @@ def command_output_item(request: str, output: CommandOutput) -> JsonObject:
 def speech_item(item: SpeechItem) -> JsonObject:
     return {"type": "speech", "output": item.output, "index": item.index, "last": item.last, "kind": item.kind,
             "text": item.text, "language": item.language,
-            "parts": [{"text": part.text, "language": part.language} for part in item.parts], "sound": item.sound}
+            "parts": [{"text": part.text, "language": part.language} for part in item.parts], "sound": item.sound,
+            "replay": item.replay}
 
 
 def wav_base64(pcm: Pcm) -> str:

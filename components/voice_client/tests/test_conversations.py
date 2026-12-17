@@ -638,6 +638,8 @@ def test_a_replay_speaks_an_entry_again_in_the_queue_and_makes_no_new_entry(tmp_
         await wait_listening(conversation)
         assert spoken() == ["en|Before.", "pl|One.", "pl|Two.", "en|After.", "<listen>"]
         assert conversation.replayed_entry is None and conversation.language == "en"
+        if side is SpeechSide.APP:
+            assert [item.replay for item in front.items] == [None, first, first, None, None]
         assert len(front.text.posted) == posted and len(await conversation.last_entries(count=9)) == 2
         front.spoken.clear()
         front.items.clear()

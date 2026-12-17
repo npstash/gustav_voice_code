@@ -497,3 +497,4 @@
 - 20261217-07 Opus-5.5 b52aee8ecd71 Each kind of history entry can be replayed
 - 20261217-08 Opus-5.5 b52aee8ecd71 The RPC errors 2006 unknown_entry and 2007 speech_off refuse a replay
 - 20261217-09 Opus-5.5 b52aee8ecd71 A hold, a new Hello and the end of the connection end a replay; a replay does not change the current language
+- 20261217-10 Opus-5.5 fd652c64e996 Each speech item of a replay has the ID of the history entry, so that the app stops only the speech of the replay

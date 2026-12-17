@@ -131,6 +131,7 @@ class SpeechItem:
 
     ``output`` is the ID of the output. ``index`` counts the items of the output from 0. ``kind`` is the kind
     of the output. ``sound`` is the number of the sound of an item with the kind sound, else None.
+    ``replay`` is the ID of the history entry that the output speaks again, else None.
     """
     output: str
     index: int
@@ -140,6 +141,7 @@ class SpeechItem:
     language: str
     parts: tuple[SpeechPart, ...]
     sound: int | None = None
+    replay: int | None = None
 
 
 def speech_parts(voices: VoiceSynthesizer, words: WordFrequency, text: str, language: str,

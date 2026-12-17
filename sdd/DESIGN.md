@@ -1798,6 +1798,7 @@ RPC errors of livekit_bot:
 | | `language` | string | The language of the sentence |
 | | `parts` | list of `SpeechPart` | The parts of the sentence in their order; one part with the language of the sentence when no part is in another language |
 | | `sound` | integer? | `sound` only: 1, 2 or 3 |
+| | `replay` | integer? | The ID of the conversation entry that the output speaks again; `null` for each other output (REQ-193) |
 | `sounds` | `type` | string | `sounds` |
 | | `load` | integer | The load number of the Hello of the item |
 | | `sounds` | list of `Sound` | Sounds 1, 2 and 3 |
