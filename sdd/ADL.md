@@ -498,3 +498,4 @@
 - 20261217-08 Opus-5.5 b52aee8ecd71 The RPC errors 2006 unknown_entry and 2007 speech_off refuse a replay
 - 20261217-09 Opus-5.5 b52aee8ecd71 A hold, a new Hello and the end of the connection end a replay; a replay does not change the current language
 - 20261217-10 Opus-5.5 fd652c64e996 Each speech item of a replay has the ID of the history entry, so that the app stops only the speech of the replay
+- 20261218-01 Nestor e3c899d4dc9c Without Hugging Face, the voice client uses the saved file list of the model; a file with the size and the SHA-256 of that list is used also without a marker; this limits 20261025-10
