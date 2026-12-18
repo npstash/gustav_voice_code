@@ -238,6 +238,7 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
     conf.set("server.url", broker.url)
     conf.set("server.ca_file", broker.tls.cert.as_posix())
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
+    conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
     for key, value in (changes or {}).items():
         conf.set(key, value)
     client = VoiceClient(conf, CREDENTIALS, store, engines=fake_engines())

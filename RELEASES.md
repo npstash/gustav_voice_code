@@ -1,5 +1,11 @@
 # Releases
 
+## 0.2.2 — 2026-12-18 — ea5464acb54f
+
+### Functional changes
+- Each new agent chat gets the kit command: a command with the steps for the agent kits. The instructions of an agent session hold only SYSTEM_PROMPT (REQ-159, REQ-194).
+- The reply to the kit command goes to the text channel and to the recording. It is not spoken and does not change the language (REQ-194).
+
 ## 0.2.1 — 2026-12-18 — a6f45a759425
 
 ### Functional changes

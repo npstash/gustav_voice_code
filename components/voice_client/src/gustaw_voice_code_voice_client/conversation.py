@@ -639,7 +639,14 @@ class Conversation:
                 self.front.on_agent()
         elif isinstance(event, ReplyEvent):
             self.feedback.drop_cues()                   # a status can hold the first words of this reply
-            asyncio.get_running_loop().create_task(self._speak_reply(event))
+            if self.agents.is_kit_command(command_id=event.command_id):
+                # The reply to the kit command is text only. It does not change the language.
+                text = event.message or message("empty_reply", event.language)
+                asyncio.get_running_loop().create_task(self.feedback.send(Output(
+                    OutputKind.KIT_REPLY, clean_text(text=text), event.language or self.language,
+                    command_id=event.command_id, agent=self.agents.agent)))
+            else:
+                asyncio.get_running_loop().create_task(self._speak_reply(event))
         elif isinstance(event, LogEvent):
             # An ERROR line of the current agent is also a status for the cues of an administrator. Other
             # levels are never spoken.

@@ -116,6 +116,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     conf.set("discord.allowed_user_ids", ["7"])
     conf.set("discord.user", "user-1")
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
+    conf.set("agents.kits", [])                 # no kit command
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
     client = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0], bot_settings.applies_at_restart,
@@ -275,8 +276,8 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
     assert [len(p) for p in posted[:3]] == [1801, 1801, 900]
     assert posted[3] == "> run the tests"              # a spoken command is a quote block
     assert posted[4] == "> (not sent) Yes. / Tak."    # a spoken command that did not go to the agent has a mark
-    # reply, notice, message, cue, sound, spoken input, an empty reply, typed input
-    assert kinds == [True, True, False, False, False, True, False, False]
+    # reply, notice, message, cue, sound, spoken input, kit_reply, an empty reply, typed input
+    assert kinds == [True, True, False, False, False, True, True, False, False]
 
 
 def test_audio_conversion() -> None:

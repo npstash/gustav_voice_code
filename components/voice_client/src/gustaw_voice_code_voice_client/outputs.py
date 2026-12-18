@@ -31,6 +31,7 @@ class OutputKind(enum.StrEnum):
     CUE = "cue"              # a status cue while the agent works
     SOUND = "sound"          # a sound of the voice client
     INPUT = "input"          # a command of the user as text, for a channel that shows the conversation
+    KIT_REPLY = "kit_reply"  # the reply of an agent to the kit command of a new chat; it is not spoken
 
 
 VOICE_MODE, TEXT_MODE = "voice", "text"      # the mode of an input: spoken or typed

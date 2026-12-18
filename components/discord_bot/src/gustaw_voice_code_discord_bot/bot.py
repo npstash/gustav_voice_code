@@ -58,7 +58,8 @@ class TextOutput:
     def accepts(self, output: Output) -> bool:
         if output.kind is OutputKind.INPUT and output.mode != VOICE_MODE:
             return False                         # a typed command is in the text channel already
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT) and bool(output.text.strip())
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT, OutputKind.KIT_REPLY) \
+            and bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
         if output.kind is OutputKind.INPUT:
