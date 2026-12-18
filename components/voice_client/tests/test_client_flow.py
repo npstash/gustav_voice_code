@@ -24,14 +24,15 @@ from gustaw_voice_code_voice_client import logs, settings, sounds  # noqa: E402
 from gustaw_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: E402
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
 from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
-from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputChannel, OutputKind  # noqa: E402
+from gustaw_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
+                                                    OutputKind, shown_text)
 from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 RIG_STORE: list[CredentialStore] = []
-USER = "user-1"          # the user of the front end at the Agent Broker
+USER = "user-1"          # the user of the conversation at the Agent Broker
 
 
 @pytest.fixture(autouse=True)
@@ -107,7 +108,9 @@ class FakeText:
         self.posted: list[Output] = []
 
     def accepts(self, output: Output) -> bool:
-        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT, OutputKind.KIT_REPLY)
+        if output.kind is OutputKind.INPUT:
+            return output.mode == VOICE_MODE        # a typed command is in the channel already
+        return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.KIT_REPLY)
 
     async def prepare(self, output: Output) -> Delivery:
         async def post() -> None:
@@ -139,7 +142,7 @@ class FakeFront:
     @property
     def shown(self) -> list[str]:
         """The spoken commands that the text channel got."""
-        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
+        return [shown_text(o) for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:
@@ -152,14 +155,16 @@ class FakeFront:
         self.states.append(state)
         self.timeline.append(state)
 
-    def on_agent_log(self, event: LogEvent) -> None:
-        self.agent_logs.append(event)
+    def on_agent(self) -> None:
+        pass
 
 
 class Rig:
-    def __init__(self, voice: client_module.VoiceClient, front: FakeFront, broker: ScriptedBroker,
-                 voices: FakeVoices, transcriber: FakeTranscriber):
-        self.voice, self.front, self.broker = voice, front, broker
+    """``client`` is the shared part. ``voice`` is the conversation of the test front end."""
+
+    def __init__(self, client: client_module.VoiceClient, voice: client_module.Conversation, front: FakeFront,
+                 broker: ScriptedBroker, voices: FakeVoices, transcriber: FakeTranscriber):
+        self.client, self.voice, self.front, self.broker = client, voice, front, broker
         self.voices, self.transcriber = voices, transcriber
 
 
@@ -182,7 +187,9 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await broker.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.SESSIONS_DIR = tmp_path / "sessions"                # not the recorded sessions of the machine
+    settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
+    settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
+    settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     path = tmp_path / "config.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
     conf = settings.load(path, None)
@@ -193,24 +200,28 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
     front = FakeFront()
-    voice = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0], front, user=USER)
+    client = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0])
+    client.on_agent_log(front.agent_logs.append)
     voices, transcriber = FakeVoices(), FakeTranscriber()
-    voice.voices = voices
-    voice.words = FakeWords()
-    voice.transcriber = transcriber
+    client.voices = voices
+    client.words = FakeWords()
+    client.transcriber = transcriber
     voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")},   # all voices at start
                 {"en": {"en": "voice_en", "pl": "voice_pl"}, "pl": {"pl": "voice_pl", "en": "voice_en"}})
+    await client.start()
+    voice = client.open_conversation(front_end="test", user=USER, front=front, administrator=True)
     await voice.start()
+    voice.start_connection()                    # the front end of the test has a voice connection
     await voice.agents.wait_state(lambda s: s is not None, 5)
-    return Rig(voice, front, broker, voices, transcriber)
+    return Rig(client, voice, front, broker, voices, transcriber)
 
 
 async def finish(rig: Rig) -> None:
-    await rig.voice.close()
+    await rig.client.close()
     await rig.broker.stop()
 
 
-async def wait_listening(voice: client_module.VoiceClient, timeout: float = 5.0) -> None:
+async def wait_listening(voice: client_module.Conversation, timeout: float = 5.0) -> None:
     for _ in range(int(timeout / 0.01)):
         if voice.state == client_module.LISTENING and voice._jobs.empty() and not voice._pipeline_busy:
             await asyncio.sleep(0.05)
@@ -269,8 +280,8 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
         await wait_listening(rig.voice)
         spoken = [s for s in rig.front.spoken if s.startswith("pl|")]
         assert spoken == ["pl|phonemes|reply to zrób <en:push> po polsku"]
-        rig.voice.conf.set("feedback.multilingual.pl.method", "split")     # applies at once
-        rig.voice.conf.set("feedback.multilingual.en.method", "none")
+        rig.client.conf.set("feedback.multilingual.pl.method", "split")     # applies at once
+        rig.client.conf.set("feedback.multilingual.en.method", "none")
         await rig.voice.feedback.say("Testy w GitHub Actions.", "pl")
         await rig.voice.feedback.say("Push to GitHub.", "en")
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
@@ -284,7 +295,7 @@ def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: 
     short = Utterance(b"\x00" * 32000, 736, "pause")
 
     async def scenario(rig: Rig) -> None:
-        rig.voice.start_session()
+        rig.voice.start_connection()
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
         rig.voice.utterance("7", short)
         await wait_listening(rig.voice)
@@ -296,7 +307,7 @@ def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: 
         rig.voice.utterance("7", short)                                     # short, and the models agree
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["Thanks, bye boy.", "Yes."]
-        folder = next((tmp_path / "sessions").iterdir())
+        folder = next((tmp_path / "recordings").iterdir())
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
@@ -307,11 +318,12 @@ def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: 
     run(tmp_path, scenario)
 
 
-def test_a_session_records_the_inputs_and_the_outputs(tmp_path: Path) -> None:
+def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
-        rig.voice.utterance("7", UTTERANCE)                  # before the session: not recorded
+        rig.voice.end_connection()
+        rig.voice.utterance("7", UTTERANCE)                  # without a connection: not recorded
         await wait_listening(rig.voice)
-        rig.voice.start_session()
+        rig.voice.start_connection()
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # the guard discards it
         await wait_listening(rig.voice)
@@ -321,11 +333,11 @@ def test_a_session_records_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         noise = rig.voice.segmenter("7").on_noise           # an utterance with too little speech
         assert noise is not None
         noise(UTTERANCE)
-        session = rig.voice.recorder.session
-        rig.voice.end_session()
-        rig.voice.utterance("7", UTTERANCE)                  # after the session: not recorded
+        session = rig.voice.recorder.current
+        rig.voice.end_connection()
+        rig.voice.utterance("7", UTTERANCE)                  # after the connection: not recorded
         await wait_listening(rig.voice)
-        folders = list((tmp_path / "sessions").iterdir())
+        folders = list((tmp_path / "recordings").iterdir())
         assert session is not None and [f.name for f in folders] == [session]
         entries = [json.loads(line) for line in (folders[0] / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         kinds = [(e["kind"], e["text"]) for e in entries]
@@ -382,10 +394,10 @@ def test_failed_transcription_is_spoken_and_drops_the_utterance(tmp_path: Path) 
 def test_restart_keys_keep_the_start_value(tmp_path: Path) -> None:
     """a menu change of a restart key does not change the running voice client."""
     def scenario(rig: Rig) -> None:
-        rig.voice.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
-        rig.voice.conf.set("guard.enabled", True, save=False)
+        rig.client.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
+        rig.client.conf.set("guard.enabled", True, save=False)
         assert (rig.voice.values.get("segmenter.silence_timeout_ms"), rig.voice.values.get("guard.enabled"),
-                rig.voice.conf.get("segmenter.silence_timeout_ms")) == (2000, True, 3000)
+                rig.client.conf.get("segmenter.silence_timeout_ms")) == (2000, True, 3000)
 
     run(tmp_path, scenario)
 
@@ -468,11 +480,11 @@ def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
         root = logging.getLogger(logs.ROOT)
         root.addHandler(handler)
         try:
-            await rig.voice._agent_event(LogEvent("claude", "watchdog", LogLevel.WARNING, "t", "slow"))
+            await rig.client.link.dispatch(LogEvent("claude", "watchdog", LogLevel.WARNING, "t", "slow"))
             after_warning = rig.voice.feedback.latest_status
-            await rig.voice._agent_event(LogEvent("opencode", "api", LogLevel.ERROR, "t", "other agent"))
+            await rig.client.link.dispatch(LogEvent("opencode", "api", LogLevel.ERROR, "t", "other agent"))
             after_other = rig.voice.feedback.latest_status
-            await rig.voice._agent_event(LogEvent("claude", "api", LogLevel.ERROR, "t", "it failed"))
+            await rig.client.link.dispatch(LogEvent("claude", "api", LogLevel.ERROR, "t", "it failed"))
         finally:
             root.removeHandler(handler)
         assert [e.message for e in rig.front.agent_logs] == ["slow", "other agent", "it failed"]

@@ -1,8 +1,9 @@
 """The Discord bot: the front end of the voice client in Discord.
 
 The bot connects Discord to the API of voice_client: the voice channel, the text channel, the
-command channel and the log channel. It ends each utterance with the segmenter of voice_client
-or at the end of the Discord frames of the speaker. It holds no function of the voice client.
+command channel and the log channel. It opens one conversation for DISCORD_USER and gives it the
+speech and the commands of each allowed Discord user. It ends each utterance with the segmenter of
+voice_client or at the end of the Discord frames of the speaker. It holds no function of the voice client.
 """
 from __future__ import annotations
 
@@ -15,10 +16,10 @@ from typing import TYPE_CHECKING
 
 from gustaw_agent_broker_client import LogEvent
 from gustaw_voice_code_voice_client import config as cfg
-from gustaw_voice_code_voice_client import gitinfo, logs, settings, tls
-from gustaw_voice_code_voice_client.client import LISTENING, VoiceClient, prepare
+from gustaw_voice_code_voice_client import gitinfo, logs, tls
+from gustaw_voice_code_voice_client.client import LISTENING, VoiceClient
 from gustaw_voice_code_voice_client.credentials import CredentialStore, Credentials
-from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputChannel, OutputKind
+from gustaw_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.segmenter import Utterance
 
@@ -37,6 +38,7 @@ log_feedback = logs.get("feedback")
 log_server = logs.get("server_client")
 
 RESTART = 3
+FRONT_END = "discord"          # the front end ID of the Discord conversation
 HOURGLASS = "\N{HOURGLASS WITH FLOWING SAND}"
 THUMBS_UP = "\N{THUMBS UP SIGN}"
 
@@ -54,20 +56,23 @@ class TextOutput:
         self._post = post
 
     def accepts(self, output: Output) -> bool:
+        if output.kind is OutputKind.INPUT and output.mode != VOICE_MODE:
+            return False                         # a typed command is in the text channel already
         return output.kind in (OutputKind.REPLY, OutputKind.NOTICE, OutputKind.INPUT, OutputKind.KIT_REPLY) \
             and bool(output.text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
         if output.kind is OutputKind.INPUT:
-            quote = "\n".join(f"> {line}" for line in output.text.splitlines())
+            quote = "\n".join(f"> {line}" for line in shown_text(output).splitlines())
             return lambda: self._post(quote)
         return lambda: self._post(output.text)
 
 
 class VoiceBot:
-    """The Discord front end. ``self.voice`` is the voice client."""
+    """The Discord front end. ``self.client`` is the shared part of the voice client. ``self.voice`` is the
+    conversation of DISCORD_USER."""
 
-    def __init__(self, conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore):
+    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore):
         import aiohttp
         import discord
 
@@ -75,18 +80,19 @@ class VoiceBot:
 
         self.discord = discord
         self.audio = audio
-        self.conf = conf
+        self.client = client
+        self.conf: cfg.ConfigFile = client.conf
         self.creds = creds
         self.store = store
         self.text_output = TextOutput(self._post_text)
-        self.voice = VoiceClient(conf, creds, store, self, bot_settings.applies_at_restart,
-                                 user=bot_settings.user(conf=conf))
-        self.values = self.voice.values
+        # One conversation, with no history store. Each allowed Discord user is a speaker of it.
+        self.voice = client.open_conversation(front_end=FRONT_END, user=bot_settings.user(conf=self.conf),
+                                              front=self, history=False, administrator=True)
+        self.values = client.values
         self.exit_code = 0
-        self._restart_pending = False
         self.channel_log = ChannelLogHandler()
-        self.menu = CommandChannel(conf, self.voice.agents, settings.COMPONENTS, self._bot_status, self.restart,
-                                   bot_settings.applies_at_restart, bot_settings.check)
+        client.on_agent_log(self.on_agent_log)
+        self.menu = CommandChannel(self.voice.commands)
         self._downmixers: dict[str, Downmixer] = {}
         self._hourglass: set[int] = set()    # the IDs of the typed messages that show the hourglass
         self._reaction_lock = asyncio.Lock()
@@ -108,20 +114,17 @@ class VoiceBot:
     def state(self) -> str:
         return self.voice.state
 
-    def restart(self) -> None:
+    async def _close_for_restart(self) -> None:
         """Restart bot: end with exit code 3. Docker starts the container again (restart policy unless-stopped).
 
         The bot closes only after it sent the reply of the command channel (_on_message).
         """
         self.exit_code = RESTART
-        self._restart_pending = True
-
-    async def _close_for_restart(self) -> None:
         log_watchdog.info("Restart of the bot")
         await self.channel_log.flush_once()
         await self.bot.close()
 
-    # --- the front end of the voice client -------------------------------------------------
+    # --- the front end of the conversation -------------------------------------------------
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
         """Play the speech or a sound of the voice client in the voice channel: one stream for each output."""
@@ -163,7 +166,10 @@ class VoiceBot:
         return [self.text_output]
 
     def on_state(self, state: str) -> None:
-        """The state of the voice client changed. The bot shows no state."""
+        """The state of the conversation changed. The bot shows no state."""
+
+    def on_agent(self) -> None:
+        """The agent or the agent chat of the conversation changed. The bot shows no state."""
 
     def on_agent_log(self, event: LogEvent) -> None:
         """A log line of an agent: to the log channel only, not to the log file of the bot.
@@ -349,7 +355,7 @@ class VoiceBot:
             log_watchdog.warning("Voice join failed: %s", exc)
             return False
         log_capture.info("Voice connected to %s", channel.name)
-        self.voice.start_session()
+        self.voice.start_connection()
         await self.voice.listen_sound()
         return True
 
@@ -361,7 +367,7 @@ class VoiceBot:
             with contextlib.suppress(Exception):
                 await vc.disconnect(force=True)
         self.voice.reset_segmenters()
-        self.voice.end_session()
+        self.voice.end_connection()
         log_capture.info("Voice left: %s", reason)
 
     async def _channel(self, key: str) -> VoiceChannel | None:
@@ -418,7 +424,7 @@ class VoiceBot:
             output = await self.menu.handle(msg.content)
             for part in pack(output.splitlines()):
                 await msg.channel.send(part, allowed_mentions=self.discord.AllowedMentions.none())
-            if self._restart_pending:
+            if self.client.restart_requested:
                 await self._close_for_restart()
         elif channel_id == self.values.get_int("discord.text_channel_id"):
             # The text chat of the voice channel is not used: the bot ignores it.
@@ -430,14 +436,8 @@ class VoiceBot:
             # Accept typed commands in each state. They wait in the queue of the voice client.
             self._tasks.append(asyncio.get_running_loop().create_task(self._typed(msg, text)))
 
-    def _bot_status(self) -> list[str]:
-        vc = self._vc
-        lines = self.voice.status_lines()
-        lines.insert(2, f"voice connection: {'connected' if vc is not None and vc.is_connected() else 'not connected'}")
-        return lines
-
     async def run(self) -> int:
-        await asyncio.to_thread(self.voice.load_models)
+        """Run the bot until it ends. Return the exit code: 3 after Restart bot."""
         try:
             token = bot_settings.bot_token(self.conf)
             await self.bot.start(self.store.get_secret(vault=self.creds.vault, system=token.system, key=token.key))
@@ -450,27 +450,8 @@ class VoiceBot:
                 task.cancel()
             await self.channel_log.flush_once()
             await self.channel_log.close_async()
-            await self.voice.close()
         return self.exit_code
 
-
-def main() -> int:
-    prepared = prepare(bot_settings.load_for_start, lambda conf: [bot_settings.bot_token(conf)])
-    if prepared is None:
-        return 1
-    conf, creds, store = prepared
-
-    async def start() -> int:
-        bot = VoiceBot(conf, creds, store)
-        logs.add_handler(bot.channel_log, by_level=True)
-        # After the log channel handler: the start line also goes to the log channel.
-        log_watchdog.info("Voice client starts, version %s", gitinfo.version(settings.PROJECT))
-        return await bot.run()
-
-    try:
-        return asyncio.run(start())
-    except KeyboardInterrupt:
-        return 0
-    except Exception:  # noqa: BLE001 - write the cause to the log, then let Docker restart
-        log_watchdog.exception("The bot stopped with an error")
-        return 1
+    async def stop(self) -> None:
+        """End the bot: another front end ended the process."""
+        await self.bot.close()

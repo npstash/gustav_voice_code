@@ -168,9 +168,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Basic Flow:** The voice client shall speak the full reply or notice in the language that the Agent Broker gives. It shall not shorten a reply. This applies also to commands from other clients in the same agent session. The language of a reply or a background result becomes the current language of the conversation.
 - **Alternative Flow:**
   - A status cue plays when a reply comes → the voice client speaks the reply after the cue ends.
+  - A status cue did not start to play when a reply comes, or a notice that ends the work → the voice client drops the cue. It speaks no status of the ended work any more. An agent can give the first words of its reply as a status: the user must not hear them two times.
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
   - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
-  - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
+  - A hold of the speech is active → the voice client does not speak the reply or the notice, also not after the hold (REQ-190). The user can replay a history entry (REQ-192).
 
 #### REQ-034 — Speech of a long text
 
@@ -194,7 +195,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-037 — Status cues
 
 - **Pre-condition:** The agent works.
-- **Basic Flow:** The voice client shall speak the latest status NARRATION_FIRST (3 s) after the agent starts to work, and then NARRATION_INTERVAL (15 s) after each status cue, in the language that the Agent Broker gives for it. If no status exists after NARRATION_FIRST (3 s), it shall speak the first status when it comes. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (15 s) again. A log event of level ERROR from the current agent is a status for the cues. The voice client shall never speak log events of other levels.
+- **Basic Flow:** The voice client shall speak the latest status NARRATION_FIRST (3 s) after the agent starts to work, and then NARRATION_INTERVAL (15 s) after each status cue, in the language that the Agent Broker gives for it. If no status exists after NARRATION_FIRST (3 s), it shall speak the first status when it comes. It shall not speak older statuses. Each status cue starts the NARRATION_INTERVAL (15 s) again. A log event of level ERROR from an agent is a status for the cues of each open conversation of an administrator whose current agent is that agent (REQ-167). The voice client shall read the administrator flag when the event comes. The conversation of discord_bot is a conversation of an administrator. The voice client shall never speak log events of other levels.
 - **Alternative Flow:** The user speaks → the voice client speaks the latest status at once, without sound 1, a maximum of one time in STATUS_COOLDOWN (10 s).
 
 #### REQ-042 — Failure messages
@@ -278,7 +279,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-065 — Edit the configuration
 
 - **Trigger:** The user sends a parameter number and a value in the configuration menu.
-- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot, as [DESIGN.md](DESIGN.md), section 8.4 says. The menu shows for each entry when a change applies.
+- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot, as [DESIGN.md](DESIGN.md), section 6.1 says. The menu shows for each entry when a change applies.
 - **Exception Flow:** The voice client cannot start with the value, for example a model name that is not in `models` → the voice client refuses the value and keeps the old value.
 
 #### REQ-066 — Server configuration
@@ -288,7 +289,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-068 — Remote control
 
-- **Basic Flow:** The system shall accept remote control only through the command channel and the API of the Agent Broker.
+- **Basic Flow:** The system shall accept remote control only through the command channel, the commands of the app (REQ-167, REQ-178) and the API of the Agent Broker.
 
 ## 3. Lifecycle
 
@@ -325,6 +326,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The file has the size that the server gives, and the correct SHA-256 when the repository or the configuration gives one → the voice client does not download it again.
 - **Exception Flow:**
   - A download stops → the voice client continues the partial file and tries a maximum of DOWNLOAD_ATTEMPTS (3) times.
+  - Hugging Face cannot give the file list of a model → the voice client uses the file list that it saved at the last successful listing of the same repository and revision. A file with the size of that list, and with its SHA-256 when the list gives one, is used also without a marker.
   - The server cannot give the size of a file → the voice client uses the local file only if its marker has the size of the file, and the SHA-256 is correct when the configuration gives one. Otherwise the voice client does not start.
 
 ### 4.2 Logs
@@ -389,7 +391,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-101 — Default and local values
 
-- **Basic Flow:** The system shall have two configuration files: the default values, which come with the code, and the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
+- **Basic Flow:** The system shall have default values, which come with the code in one file for each component, and one file with the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
 
 #### REQ-102 — Read at start
 
@@ -457,7 +459,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   1. The voice client shall list the agents of the Agent Broker.
   2. The user selects an agent by its number and its name. The voice client shall make it the current agent of the conversation. It shall store it in the state file.
   3. The voice client shall take the agent session of the new agent for the conversation (REQ-142).
-  4. The voice client shall keep the session client of the old agent until it expects no more events. Then it shall close it.
+  4. The voice client shall keep the session client of the old agent until it expects no more events, for a maximum of OLD_SESSION_WAIT (600 s). Then it shall close it.
   5. The current agent of each other conversation shall not change.
 - **Exception Flow:** The name is not the name of an agent → the voice client shows an error line and does not change the current agent.
 
@@ -481,13 +483,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
 
-#### REQ-190 — Kit command of a new agent chat
+#### REQ-194 — Kit command of a new agent chat
 
 - **Trigger:** The agent session of a conversation gets a new agent chat: the voice client creates the agent session, the user selects the command New chat (REQ-160), or the agent makes a new agent chat, e.g. after `/clear`.
 - **Pre-condition:** AGENT_KITS is not empty.
 - **Basic Flow:**
   1. The voice client shall send the kit command to the agent as a command of the new agent chat, with the mode `text`. It shall send it before each later command of the conversation.
-  2. The kit command shall hold the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+  2. The kit command shall hold the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules. If the kit has a `setup.sh`, the steps tell the agent to run it with `skills --workspace` and the workspace folder, so that the skills of the kit are in the workspace at the next session.
   3. The voice client shall write the reply to the kit command to the text channel. It shall not speak it.
   4. The voice client shall send the kit command to each agent chat one time.
 - **Alternative Flow:** The agent works on a command → the kit command waits until the agent is idle.
@@ -534,11 +536,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-164 — Options of a conversation
 
-- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection the speech side `service` or `app` (REQ-179).
+- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection a hold of the speech (REQ-190). A front end can replay an entry of the history store (REQ-192).
 
 #### REQ-165 — The Discord conversation
 
-- **Basic Flow:** discord_bot shall open one conversation for DISCORD_USER at its start. It shall give this conversation the speech and the commands of each user in ALLOWED_USERS (the owner). The conversation has no history store. Its speech side is always `service`.
+- **Basic Flow:** discord_bot shall open one conversation for DISCORD_USER at its start. It shall give this conversation the speech and the commands of each user in ALLOWED_USERS (the owner). The conversation has no history store.
 
 #### REQ-166 — Front ends of the process
 
@@ -550,14 +552,43 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall apply these commands to the process or to an agent, for all conversations: Restart bot, Start agent, Stop agent, Restart agent, Log levels, Edit configuration and Server configuration. The process has one log for all conversations.
 - **Alternative Flow:** The user of a conversation of livekit_bot is not an administrator → the command list has no global command.
-- livekit_bot sends no log line to the app, also not to an administrator.
+- livekit_bot sends no log line as a log line to the app, also not to an administrator: the app has no log view.
+- One log line can go to the app as a status: an ERROR log line of the current agent is a status of the conversation of an administrator (REQ-037). Thus the latest status in the state of such a conversation (REQ-176) can be the text of that line. No other log line of an agent and no log line of the voice client goes to the app.
+- A conversation of a user that is not an administrator never gets a log line, also not as a status: the line names no agent session and can hold data of another user.
+
+#### REQ-190 — Hold of the speech
+
+- **Trigger:** A front end starts a hold of the speech of a connection, e.g. for the time of a phone call.
+- **Basic Flow:** While the hold is active, the voice client shall play nothing in this conversation. It shall stop the spoken output that plays at the start of the hold. It shall drop each output that waits for the speech or comes during the hold. It shall not speak a dropped output after the hold. It shall give each output to the other output channels at once: the text of an entry does not wait for the hold. The state of the conversation shall be Listening or Working, never Speaking.
+- **Alternative Flow:**
+  - A replay plays or waits (REQ-192) → the start of the hold ends it.
+  - The connection ends during the hold → the hold ends.
+  - The front end gives the value that the hold has → nothing changes.
+- A hold changes nothing in another conversation. The voice client gives no part of a dropped output to the speech worker. The worker can finish the part that it makes when the hold starts. The conversation takes spoken and typed commands during a hold.
+
+#### REQ-192 — Replay of a history entry
+
+- **Pre-condition:** The history store of the conversation is on (REQ-183).
+- **Trigger:** A front end starts the replay of a history entry with the ID of the entry.
+- **Basic Flow:** The voice client shall speak the text of the entry again, in the language of the entry. It shall make the speech again from the history store. The replay takes its turn after the outputs before it, with OUTPUT_GAP (1 s), as each spoken output does. An output that comes later waits for the replay. The replay shall make no new conversation entry and shall not change the current language. While the replay plays or waits, the state of the conversation shall be Speaking.
+- **Alternative Flow:**
+  - The front end stops the replay → the speech stops at once. A replay that waits does not start.
+  - The front end starts the replay of another entry → the earlier replay ends.
+  - The front end starts the same replay again while it plays or waits → nothing changes.
+  - The connection ends → the replay ends.
+- **Exception Flow:**
+  - The history of the conversation has no text with this ID → the voice client refuses the replay.
+  - A hold is active (REQ-190), or the conversation has no voice connection → the voice client refuses the replay.
 
 ### 6.2 Users and login
 
 #### REQ-168 — Users
 
 - **Basic Flow:** The voice client shall know its users from a user store. USER_STORE_PROVIDER (`file`) selects the provider of the user store. A user has a user ID, a password and an administrator flag. A user ID has 1 to 32 characters of `a-z`, `0-9`, `_` and `-`. The provider `file` reads the file USERS_FILE (`users.yaml`) of the configuration folder. The passwords are plain text in this file.
-- **Alternative Flow:** The file changed since the last read → the next login reads the new content.
+- **Alternative Flow:**
+  - The file changed since the last read → the next login reads the new content.
+  - The administrator flag of a connected user changed → the change applies to the next command of the user.
+  - A connected user is not in the file any more → livekit_bot ends its connection.
 - **Exception Flow:** The file is missing or not valid → livekit_bot refuses each login and logs an ERROR. discord_bot does not use the user store.
 
 #### REQ-169 — Login
@@ -570,14 +601,33 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - The token allows only the room of the user, with the user ID as identity: publish audio, publish data and subscribe. A join with it is possible during TOKEN_TTL (60 s).
 - **Exception Flow:**
   - The user ID is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
-  - The user ID is blocked (REQ-170) → the answer tells the block and the time until its end.
+  - The limit of failed logins refuses the login (REQ-170) → the answer tells the block and the time until its end.
   - livekit_bot has no connection to the LiveKit server, or it cannot join the room → the answer tells that the service is not available.
 
 #### REQ-170 — Limit of failed logins
 
-- **Trigger:** A login fails for a user ID.
-- **Basic Flow:** livekit_bot shall count the failed logins of each user ID, also of an unknown user ID. After LOGIN_ATTEMPTS_MAX (5) failed logins in LOGIN_WINDOW (60 s), it shall refuse each login of that user ID for LOGIN_BLOCK (30 min). This applies also to a login with the right password. livekit_bot shall log a WARNING with the user ID at the start of a block.
-- **Alternative Flow:** A login of the user ID succeeds → the count of its failed logins starts again at 0.
+- **Trigger:** A login fails.
+- **Basic Flow:** livekit_bot shall count the failed logins of each network address and of each user ID, also of an unknown user ID.
+  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), livekit_bot shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each user ID, also to a login with the right password.
+  2. Limit of a user ID: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one user ID from all addresses in LOGIN_WINDOW (30 min), livekit_bot shall refuse the logins of that user ID for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the user ID.
+  3. A known address of a user ID is an address from which a login of that user ID succeeded since the start of the process. livekit_bot shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each user ID.
+  4. livekit_bot shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
+  5. A login that succeeds changes no count.
+  6. The answers shall not show if a user ID exists.
+- The address of a login is the sender of the connection. If the sender is in LOGIN_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in LOGIN_TRUSTED_PROXIES. A sender that is not in LOGIN_TRUSTED_PROXIES and sends no such header is the client. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
+- livekit_bot shall log a WARNING with the address at the start of a block, and a WARNING with the user ID at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a user ID that the user store does not have. In a flood of refused logins, one line can give the number of the lines that are not in the log.
+- **Exception Flow:** The address of the client is not known: a sender that is not in LOGIN_TRUSTED_PROXIES sends the header, or the header of a sender in LOGIN_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the user ID applies, and the login makes no known address. livekit_bot logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
+- Remaining risk:
+  - One address gets at most LOGIN_ATTEMPTS_MAX (5) password checks in each LOGIN_BLOCK (30 min), for all user IDs together: 240 in a day.
+  - Many addresses together get at most LOGIN_USER_ATTEMPTS_MAX (20) password checks of one user ID in each LOGIN_BLOCK (30 min): 960 in a day. Only a known address of the user ID gets more.
+  - A person with 4 or more addresses can keep a user ID limited. Then the user cannot log in from a new address, e.g. after a change of the address in a mobile network. A connection that exists continues.
+  - The clients of one shared address, e.g. behind a NAT or a VPN, share its count: one of them can block the address for the others.
+  - The limit of a user ID does not hold a person at a known address of that user ID; the block of the address holds. There, the answer to a wrong password during a limit shows that the user ID exists.
+  - A restart of the process clears each count, block, limit and known address.
+  - A sender in LOGIN_TRUSTED_PROXIES can give each address in the header.
+  - Behind a proxy that is not in LOGIN_TRUSTED_PROXIES, no address is blocked: only the limit of each user ID holds.
+  - A program that reaches an address of LOGIN_LISTEN directly, and sends the header, gets no block of its address. LOGIN_LISTEN is not reachable from the internet.
+  - The owner of a large IPv6 network has many addresses. Only the limit of the user ID holds such a person.
 
 ### 6.3 Front end of the app
 
@@ -590,7 +640,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The app of a user joins the room. An earlier connection of the same user is in the room.
 - **Basic Flow:** The earlier connection shall end. The LiveKit server ends it because the identity is the same. The new connection gets the conversation of the user. A command that runs shall continue. Each output after the change goes to the new connection.
-- **Alternative Flow:** An output of the earlier connection waits for a playback report (REQ-181) → the voice client ends the output and does not send it again.
 
 #### REQ-173 — Audio from the app
 
@@ -599,7 +648,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-174 — Audio to the app
 
-- **Pre-condition:** The speech side of the connection is `service`.
 - **Basic Flow:** livekit_bot shall play the speech and the sounds of the conversation as one audio track in the room. It shall report the end of the playback of each output to the conversation, as discord_bot does.
 
 #### REQ-175 — Mute
@@ -611,7 +659,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
   - each conversation entry: a spoken command, a typed command, a reply and a notice;
-  - each change of the state: Listening, Working or Speaking, the mute, the current agent and its state, the current agent chat and the latest status;
+  - each change of the state: Listening, Working or Speaking, the mute, the hold of the speech (REQ-191), the entry of the replay (REQ-193), the current agent and its state, the current agent chat and the latest status;
   - the output of each command of the conversation (REQ-178).
 - **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
 
@@ -625,30 +673,18 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it. In the app, the output starts empty at each connect.
 
-#### REQ-179 — Speech side
+#### REQ-191 — Hold from the app
 
-- **Trigger:** The app connects.
-- **Basic Flow:** The app shall select the speech side of the connection: `service` or `app`. With `service`, the voice client makes the speech and livekit_bot plays it in the room (REQ-174). With `app`, the voice client makes no audio for the conversation and sends speech items (REQ-180).
-- **Alternative Flow:** The app gives no speech side → the speech side is `service`.
+- **Trigger:** The app tells livekit_bot the start or the end of a hold of the speech, e.g. at the start and at the end of a phone call.
+- **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends the hold again after each Hello while its phone call is active.
+- **Exception Flow:** The app sends the hold before Hello → livekit_bot refuses the call.
+- During a hold, no output waits for the room. Thus the time limits of the audio end no output and no connection because of the hold.
 
-#### REQ-180 — Speech items
+#### REQ-193 — Replay from the app
 
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Basic Flow:** The voice client shall send one speech item for each sentence of a spoken output: the text, its language, and each part in another language with its language (REQ-154). For a sound, it shall send a speech item with the number of the sound. It shall send the items of one output in order. It shall start the next output only after the report of the end of the earlier output, and after OUTPUT_GAP (1 s).
-- **Exception Flow:**
-  - No report of the end of an output comes in PLAYBACK_REPORT_TIMEOUT (300 s) → the voice client treats the output as ended and logs a WARNING.
-  - The connection ends → the voice client treats the output as ended.
-
-#### REQ-181 — Playback reports
-
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Basic Flow:** The voice client shall accept the reports of the app for the playback of each speech item: its start and its end. The start of the first item of an output is the start of the playback. The end of the last item is the end of the playback. Then the states change as with the speech side `service` (REQ-029, REQ-033).
-
-#### REQ-182 — Sounds at the connect
-
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Trigger:** The app connects.
-- **Basic Flow:** livekit_bot shall send the audio of sounds 1, 2 and 3 at the connect, one time. Later, a speech item names the sound to play (REQ-180).
+- **Trigger:** The app tells livekit_bot to start or to stop the replay of a conversation entry, with the ID of the entry.
+- **Basic Flow:** livekit_bot shall start or stop the replay in the conversation of the user (REQ-192). The state of the conversation (REQ-176) shall show the ID of the entry while its replay plays or waits. Each Hello and each end of the connection ends the replay.
+- **Exception Flow:** The app sends the call before Hello, or the voice client refuses the replay → livekit_bot refuses the call.
 
 ### 6.4 History
 
@@ -673,8 +709,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-187 — Reconnect to the LiveKit server
 
 - **Trigger:** The connection of livekit_bot to the LiveKit server, or to a room, ends without a request.
-- **Basic Flow:** livekit_bot shall connect again every LIVEKIT_REJOIN (5 s), with no limit. It shall join again each room in which it was. It shall attach the audio streams again. The conversations and their agent sessions shall stay.
-- **Alternative Flow:** A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
+- **Basic Flow:** livekit_bot shall connect again every LIVEKIT_REJOIN (5 s), with no limit. It shall join again each room of its list: the rooms that it must be in (REQ-171). It shall attach the audio streams again. The conversations and their agent sessions shall stay.
+- **Alternative Flow:**
+  - A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
+  - ROOM_KEEP (60 s) ends during the outage → livekit_bot removes the room from its list. It joins the room again at the next login.
 
 ---
 
@@ -698,9 +736,11 @@ Principles:
   - Speak a command → sounds 2 and 3, status cues, spoken reply (REQ-025 to REQ-037).
   - Type a command → reaction, spoken and written reply (REQ-045). In the app: the result of the delivery (REQ-177).
   - In the app: mute the microphone (REQ-175).
+  - In the app: hold the speech during a phone call; the app does this itself (REQ-191).
+  - In the app: replay a conversation entry, and stop the replay (REQ-193).
   - Speak while the agent works → the latest status (REQ-037).
-- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031, REQ-182), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
-- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174) or the speech of the app (REQ-180).
+- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
+- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174).
 
 ### UI-02 — Commands
 
@@ -728,7 +768,7 @@ Principles:
 ### UI-03 — Log
 
 - **Purpose:** Follow what the system does, for troubleshooting.
-- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines (REQ-167).
+- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines; only an ERROR line of the current agent can be the latest status of an administrator (REQ-167).
 - **Actions:** None. The levels change in UI-02.
 - **Feedback:** —
 - **Realization:** The Discord log channel.
@@ -747,9 +787,10 @@ Principles:
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| SUPPORTED_LANGUAGES | `en`, `pl` | — | client `language.supported` | Languages of the system |
+| SUPPORTED_LANGUAGES | `en`, `pl` | — | — | Languages of the system |
 | DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
+| OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
 | SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
 | MIN_UTTERANCE | 250 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |
@@ -794,12 +835,14 @@ Principles:
 | USER_STORE_PROVIDER | `file` | — | livekit_bot `users.provider` | Provider of the user store |
 | USERS_FILE | `users.yaml` | — | livekit_bot `users.file` | The file of the provider `file`, in the configuration folder |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
-| LOGIN_ATTEMPTS_MAX | 5 | logins | livekit_bot `login.attempts_max` | Failed logins of one user ID in LOGIN_WINDOW that start a block |
-| LOGIN_WINDOW | 60 | s | — | Time in which the failed logins count |
-| LOGIN_BLOCK | 30 | min | livekit_bot `login.block_min` | Time in which livekit_bot refuses each login of a blocked user ID |
+| LOGIN_ATTEMPTS_MAX | 5 | logins | livekit_bot `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
+| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | livekit_bot `login.user_attempts_max` | Failed logins of one user ID from all addresses in LOGIN_WINDOW that start a limit of the user ID |
+| LOGIN_WINDOW | 30 | min | — | Time in which the failed logins count |
+| LOGIN_BLOCK | 30 | min | livekit_bot `login.block_min` | Time of a block of an address and of a limit of a user ID |
+| LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one user ID |
+| LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
-| PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
-| HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
+| HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |

@@ -1,0 +1,3 @@
+# The Discord, LiveKit, audio and model libraries of all components. Only the image installs this file.
+-r ../discord_bot/requirements-audio.txt
+-r ../livekit_bot/requirements-sdk.txt

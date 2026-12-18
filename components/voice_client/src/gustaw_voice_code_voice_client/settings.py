@@ -29,7 +29,9 @@ LOCAL_CONFIG = CONFIG_DIR / "local.yaml"
 LOG_FILE = STATE_DIR / "logs" / "gustaw_voice_code.log"
 MODELS_DIR = CACHE_DIR / "models"
 STATE_FILE = STATE_DIR / "state" / "agents.json"
-SESSIONS_DIR = STATE_DIR / "sessions"                 # the recorded sessions (REQ-155)
+HISTORY_FILE = STATE_DIR / "state" / "history.sqlite" # the history store of all conversations
+RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings (REQ-155)
+LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
 COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
               "server_client", "feedback", "downloader")
 LANGUAGES = ("en", "pl")
@@ -37,7 +39,6 @@ LANGUAGES = ("en", "pl")
 # A change of these keys from the configuration menu applies at once.
 # The bot reads all other keys from StartValues: a change applies only after Restart bot.
 LIVE_PREFIXES = (
-    "server.reconnect_s",
     "guard.",
     "transcription.agree_below_ms",
     "feedback.narration_first_s",
@@ -48,6 +49,8 @@ LIVE_PREFIXES = (
     "feedback.multilingual.pl.method",
     "logging.levels.",
     "debug.recording.",
+    "history.retention_days",
+    "agents.chat_list_max",
 )
 
 
@@ -175,6 +178,9 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "debug.recording.enabled": lambda v: None,
     "debug.recording.retention_days": cfg.number_range(1),
     "debug.recording.storage_max_mb": cfg.number_range(1),
+    "history.retention_days": cfg.number_range(1),
+    "history.load": cfg.number_range(0, 1000),
+    "agents.chat_list_max": cfg.number_range(1, 200),
     "credentials.vault": _text,
     "credentials.socket": _socket,
     **{f"credentials.secrets.{n}": cfg.secret_ref

@@ -1,0 +1,5 @@
+# The LiveKit Python SDK: the rooms, the audio tracks, the text streams and RPC. Only the image installs this file.
+livekit==1.3.0
+# The resampler of the outputs: the same versions as requirements-audio.txt of voice_client.
+numpy==2.5.4
+soxr==1.1.0

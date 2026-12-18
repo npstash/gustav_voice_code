@@ -27,7 +27,7 @@ from gustaw_voice_code_voice_client import client as client_module  # noqa: E402
 from gustaw_voice_code_voice_client import logs, settings, sounds  # noqa: E402
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
 from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
-from gustaw_voice_code_voice_client.outputs import Output, OutputKind  # noqa: E402
+from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind  # noqa: E402
 from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustaw_voice_code_voice_client.transcriber import Transcript  # noqa: E402
@@ -105,7 +105,9 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     server = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await server.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.SESSIONS_DIR = tmp_path / "sessions"                # not the recorded sessions of the machine
+    settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
+    settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
+    settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     conf = bot_settings.load(local_path=tmp_path / "local.yaml")
     conf.set("server.url", server.url)
     conf.set("server.ca_file", server.tls.cert.as_posix())
@@ -117,7 +119,9 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     conf.set("agents.kits", [])                 # no kit command
     for key, value in changes.items():
         conf.set(key.replace("__", "."), value)
-    bot = RigBot(conf, CREDENTIALS, RIG_STORE[0])
+    client = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0], bot_settings.applies_at_restart,
+                                       check=bot_settings.check)
+    bot = RigBot(client, CREDENTIALS, RIG_STORE[0])
     bot.spoken = []
     names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>",
              sounds.sent_sound().data: "<sent>"}
@@ -135,10 +139,12 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
 
     chat = SimpleNamespace(id=TEXT_CHANNEL, send=post)
     setattr(bot, "bot", SimpleNamespace(user=SimpleNamespace(id=999), guilds=[], get_channel={TEXT_CHANNEL: chat}.get))
-    bot.voice.voices = FakeVoices()
-    bot.voice.words = FakeWords()
-    bot.voice.transcriber = FakeTranscriber()
+    client.voices = FakeVoices()
+    client.words = FakeWords()
+    client.transcriber = FakeTranscriber()
+    await client.start()
     await bot.voice.start()
+    bot.voice.start_connection()                # the bot of the test is in the voice channel
     await bot.voice.agents.wait_state(lambda s: s is not None, 5)
     return bot, server
 
@@ -146,7 +152,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
 async def finish(bot: RigBot, server: ScriptedBroker) -> None:
     for task in bot._tasks:
         task.cancel()
-    await bot.voice.close()
+    await bot.client.close()
     await server.stop()
 
 
@@ -215,6 +221,39 @@ def test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy(tmp_path:
     assert "<sent>" not in spoken                      # sound 3 is only for speech
 
 
+def test_the_bot_has_one_conversation_of_its_user_for_each_allowed_discord_user(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        bot, server = await make(tmp_path, discord__allowed_user_ids=["7", "8"])
+        try:
+            def message(text: str, user: int) -> SimpleNamespace:
+                async def react(emoji: str, member: object = None) -> None:
+                    pass
+                return SimpleNamespace(id=hash(text), author=SimpleNamespace(bot=False, id=user), add_reaction=react,
+                                       remove_reaction=react, channel=SimpleNamespace(id=TEXT_CHANNEL), content=text)
+
+            voice = bot.voice
+            assert bot.client.conversations() == [voice]             # one conversation, opened at the start
+            assert (voice.key, voice.user, voice.front_end) == ("discord/user-1", "user-1", "discord")
+            assert voice.history is None and "history" not in voice.outputs.ids      # no history store
+            assert voice.administrator
+            await bot._on_message(message("from the first user", user=7))
+            await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
+            await wait_listening(bot)
+            bot._end("8", Utterance(b"\x00" * 32000, 1000, "pause"))      # speech of the second allowed user
+            await wait_listening(bot)
+            await bot._on_message(message("from a stranger", user=99))
+            await asyncio.sleep(0.1)
+            assert [(c["text"], c["mode"]) for c in server.commands] == [("from the first user", "text"),
+                                                                         ("git push the branch", "voice")]
+            assert bot.client.conversations() == [voice] and len(voice.segmenters()) <= 2
+            assert await bot.client.history.last(conversation=voice.key, count=10) == []    # no entry is stored
+            assert "en|reply to from the first user" in bot.spoken and "en|reply to git push the branch" in bot.spoken
+        finally:
+            await finish(bot, server)
+
+    asyncio.run(scenario())
+
+
 def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(tmp_path: Path) -> None:
     async def scenario() -> tuple[list[str], list[bool]]:
         bot, server = await make(tmp_path)
@@ -222,10 +261,13 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
             text = bot.text_output
             deliver = await text.prepare(Output(OutputKind.REPLY, "\n".join(["x" * 900] * 5)))
             await deliver()
-            kinds = [text.accepts(Output(kind, "a text")) for kind in OutputKind] + [
-                text.accepts(Output(OutputKind.REPLY, " "))]
-            spoken = await text.prepare(Output(OutputKind.INPUT, "run the tests"))
+            kinds = [text.accepts(Output(kind, "a text", mode=VOICE_MODE)) for kind in OutputKind] + [
+                text.accepts(Output(OutputKind.REPLY, " ")),
+                text.accepts(Output(OutputKind.INPUT, "a typed command", mode=TEXT_MODE))]
+            spoken = await text.prepare(Output(OutputKind.INPUT, "run the tests", mode=VOICE_MODE))
             await spoken()
+            not_sent = await text.prepare(Output(OutputKind.INPUT, "Yes. / Tak.", mode=VOICE_MODE, not_sent=True))
+            await not_sent()
             return bot.posted, kinds
         finally:
             await finish(bot, server)
@@ -233,8 +275,9 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
     posted, kinds = asyncio.run(scenario())
     assert [len(p) for p in posted[:3]] == [1801, 1801, 900]
     assert posted[3] == "> run the tests"              # a spoken command is a quote block
-    # reply, notice, message, cue, sound, input, kit_reply, an empty reply
-    assert kinds == [True, True, False, False, False, True, True, False]
+    assert posted[4] == "> (not sent) Yes. / Tak."    # a spoken command that did not go to the agent has a mark
+    # reply, notice, message, cue, sound, spoken input, kit_reply, an empty reply, typed input
+    assert kinds == [True, True, False, False, False, True, True, False, False]
 
 
 def test_audio_conversion() -> None:
@@ -335,7 +378,6 @@ def test_restart_sends_the_reply_then_ends_with_exit_code_3(tmp_path: Path) -> N
             raise RuntimeError("Session is closed")
 
         setattr(bot, "bot", SimpleNamespace(close=close, start=start, user=None))
-        setattr(bot.voice, "load_models", lambda: None)
         msg = SimpleNamespace(author=SimpleNamespace(bot=False, id=7), channel=SimpleNamespace(id=333, send=send),
                               content="5")
         try:
@@ -343,6 +385,7 @@ def test_restart_sends_the_reply_then_ends_with_exit_code_3(tmp_path: Path) -> N
             code = await bot.run()
             return events, code
         finally:
+            await bot.client.close()
             await server.stop()
 
     events, code = asyncio.run(scenario())

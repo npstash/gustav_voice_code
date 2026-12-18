@@ -384,3 +384,130 @@
 - 20261214-65 Nestor 16c5b0d802bf The reply to the kit command goes to the text channel and is not spoken
 - 20261214-66 Nestor 16c5b0d802bf A kit command that fails gives a WARNING; the voice client uses the agent chat and sends no second kit command
 - 20261214-67 Fable-5.2 16c5b0d802bf Each other command waits until the kit command is sent, DELIVERY_TIMEOUT at most; an agent chat gets the kit command one time in a run of the process
+- 20261215-01 Fable-5.2 4bf2bd2f31c2 The open of a conversation gives the conversation at once; a separate start reads its state entry and takes the agent session; an open conversation keeps its FrontEnd and takes the new administrator flag
+- 20261215-02 Fable-5.2 4bf2bd2f31c2 The log lines of the agents go to listeners of the shared part, one time for the process, not to the FrontEnd of a conversation
+- 20261215-03 Fable-5.2 4bf2bd2f31c2 The command-line mode uses the agent selection with the state entry of the conversation cli/<DISCORD_USER>; it makes no pipeline and loads no model
+- 20261215-04 Fable-5.2 4bf2bd2f31c2 A command run gives lines and the choices of the next step; the choice 0 is Back; a choice must be a choice of the last output of the same command; a check refuses a run before it starts
+- 20261215-05 Fable-5.2 4bf2bd2f31c2 A choice of a command has an optional note; for a configuration key it tells when a change applies
+- 20261215-06 Fable-5.2 4bf2bd2f31c2 Without a voice connection the channel voice makes no speech
+- 20261215-07 Fable-5.2 4bf2bd2f31c2 The history channel gives the ID of the entry to the output; the content channel sends a new entry only after the history entries of the connect, and not when its ID is in them
+- 20261215-08 Fable-5.2 4bf2bd2f31c2 The section history with HISTORY_LOAD belongs to voice_client; livekit_bot reads HISTORY_LOAD through the API
+- 20261215-09 Fable-5.2 4bf2bd2f31c2 A front end keeps the references of its secrets in its own section: livekit.api_key and livekit.api_secret
+- 20261215-10 Fable-5.2 4bf2bd2f31c2 The token of the app allows to publish only from the source microphone
+- 20261215-11 Fable-5.2 4bf2bd2f31c2 livekit_bot uses the LiveKit SDK only behind the interface of a room server; livekit-api makes the tokens with no server and is in the test requirements
+- 20261215-12 Fable-5.2 4bf2bd2f31c2 livekit_bot does not use the reconnect of the SDK: when the SDK reports a broken connection, livekit_bot leaves the room and joins again with its own loop
+- 20261215-13 Fable-5.2 4bf2bd2f31c2 A Hello can come before the join event of its app: livekit_bot answers at once and sends the start items when it knows the participant; a join event in JOIN_EVENT_WAIT after a Hello is the participant of that Hello
+- 20261215-14 Fable-5.2 4bf2bd2f31c2 Each Hello starts the connection again with seq from 1; a second Hello on the same connection keeps the track speech
+- 20261215-15 Fable-5.2 4bf2bd2f31c2 seq of the content items has no gap: only a sent item takes a number
+- 20261215-16 Fable-5.2 4bf2bd2f31c2 livekit_bot publishes the track speech and waits at most SUBSCRIBE_WAIT until the app gets it, before the first audio
+- 20261215-17 Fable-5.2 4bf2bd2f31c2 A login in a break of the room connection gives 503; the login endpoint starts when at least one address of LOGIN_LISTEN is available
+- 20261215-18 Fable-5.2 4bf2bd2f31c2 When one front end ends, the process stops the others and ends with its exit code; on SIGTERM it stops each front end and ends with 0; livekit_bot leaves each room when it stops
+- 20261215-19 Fable-5.2 4bf2bd2f31c2 With livekit_bot on, a LIVEKIT_PUBLIC_URL that is empty or not a wss address stops the start
+- 20261215-20 Fable-5.2 13e32d223ff1 The Welcome carries a load number from one counter of the process, never used again; each content item and each speech item carries the load of its Hello; livekit_bot sends no item of an earlier load after a new Hello
+- 20261215-21 Fable-5.2 13e32d223ff1 A new Hello ends the output that plays or waits for a playback report; it is not sent again
+- 20261215-22 Fable-5.2 13e32d223ff1 A join event in JOIN_EVENT_WAIT after a Hello ends no connection and sends no item a second time
+- 20261215-23 Fable-5.2 13e32d223ff1 A join of a room has a time limit JOIN_TIMEOUT; a join that gets its answer later is left again
+- 20261215-24 Fable-5.2 4bf2bd2f31c2 The open of a conversation gives the conversation at once
+- 20261215-25 Fable-5.2 4bf2bd2f31c2 A separate start of a conversation reads its state entry and takes the agent session
+- 20261215-26 Fable-5.2 4bf2bd2f31c2 An open conversation keeps its FrontEnd
+- 20261215-27 Fable-5.2 4bf2bd2f31c2 An open conversation takes the new administrator flag
+- 20261215-28 Fable-5.2 4bf2bd2f31c2 A command run gives lines and the choices of the next step
+- 20261215-29 Fable-5.2 4bf2bd2f31c2 The choice 0 of a command is Back
+- 20261215-30 Fable-5.2 4bf2bd2f31c2 A choice must be a choice of the last output of the same command
+- 20261215-31 Fable-5.2 4bf2bd2f31c2 A check refuses a command run before it starts
+- 20261215-32 Fable-5.2 4bf2bd2f31c2 A login in a break of the room connection gives 503
+- 20261215-33 Fable-5.2 4bf2bd2f31c2 The login endpoint starts when at least one address of LOGIN_LISTEN is available
+- 20261215-34 Fable-5.2 4bf2bd2f31c2 When one front end ends, the process stops the others and ends with its exit code
+- 20261215-35 Fable-5.2 4bf2bd2f31c2 On SIGTERM the process stops each front end and ends with 0
+- 20261215-36 Fable-5.2 4bf2bd2f31c2 livekit_bot leaves each room when it stops
+- 20261215-37 Opus-5.5 756d20fa545d A login endpoint with no available address does not end the process while another front end is on; this replaces 20261215-33 and, for this case, 20261215-34
+- 20261215-38 Opus-5.5 756d20fa545d livekit_bot tries a login address that is not available again every LOGIN_LISTEN_RETRY
+- 20261215-39 Opus-5.5 756d20fa545d The start fails when livekit_bot is the only front end and no login address is available
+- 20261215-40 Opus-5.5 756d20fa545d The log gets only the class, the line and the column of an error of the user store file, never its text
+- 20261215-41 Opus-5.5 756d20fa545d The counts and the blocks of logins hold at most LOGIN_TRACKED_MAX user IDs; a full limit drops the oldest count, then the oldest block, only of a user ID that is not in the user store
+- 20261215-42 Opus-5.5 756d20fa545d The log gets LOGIN_LOG_LINES lines of refused logins in LOGIN_LOG_INTERVAL, then one line with the number of the others
+- 20261215-43 Opus-5.5 756d20fa545d The start of a block of a user of the user store always comes into the log
+- 20261215-44 Opus-5.5 756d20fa545d An ERROR log line of an agent is a status only for a conversation with the option agent log status, while no other open conversation has that agent; only discord_bot turns the option on
+- 20261215-45 Opus-5.5 756d20fa545d livekit_bot reads the administrator flag from the user store at each join, at each call and when a command runs
+- 20261215-46 Opus-5.5 756d20fa545d While the user store is not readable, a connection stays and has no global command
+- 20261215-47 Opus-5.5 756d20fa545d A user that is not in the user store any more loses its connection at its next call, or after USER_CHECK at the latest
+- 20261215-48 Opus-5.5 756d20fa545d A text that UTF-8 cannot hold gets the replacement character when it enters voice code
+- 20261215-49 Opus-5.5 756d20fa545d An output before the end of the first load waits at most LOAD_WAIT, then it ends and is not sent
+- 20261215-50 Opus-5.5 756d20fa545d A login body that is not complete in LOGIN_BODY_TIMEOUT gives bad_request and the connection closes
+- 20261215-51 Opus-5.5 756d20fa545d livekit_bot leaves a room again when its join gets the answer after the room left the list
+- 20261215-52 Opus-5.5 756d20fa545d livekit_bot makes one join of a room at a time
+- 20261215-53 Opus-5.5 756d20fa545d A damaged history file gets another name and a new file starts
+- 20261215-54 Opus-5.5 756d20fa545d A conversation whose start failed starts again at the next Hello
+- 20261215-55 Opus-5.5 756d20fa545d No event and no command of a stored agent session goes through before its user is known
+- 20261215-56 Opus-5.5 756d20fa545d A user store file that each user of the host can read gives a WARNING and stays in use
+- 20261215-57 Opus-5.5 e2d9eefd16de One call or one check without the user does not end a connection; USER_MISSES checks in a row every USER_CHECK end it; this replaces 20261215-47
+- 20261215-58 Opus-5.5 e2d9eefd16de A call of a user that is not in the user store is refused at once
+- 20261215-59 Opus-5.5 e2d9eefd16de The check of the user runs for each app in the room, also before its Hello
+- 20261215-60 Opus-5.5 e2d9eefd16de The log gets only the class and the place of an error of the HTTP server of the login endpoint, counted as a refused login
+- 20261215-61 Opus-5.5 e2d9eefd16de A user whose password UTF-8 cannot hold is skipped
+- 20261215-62 Opus-5.5 e2d9eefd16de The key of a history entry has the generation of its file; only IDs of one generation are compared
+- 20261215-63 Opus-5.5 e2d9eefd16de A room that does not take an item in SEND_TIMEOUT, or audio in its length and PLAY_MARGIN, is a lost connection
+- 20261215-64 Opus-5.5 e2d9eefd16de After a failed start of a conversation, each command fails with the reason unreachable until the next start
+- 20261215-65 Opus-5.5 e2d9eefd16de A typed command of the app starts a conversation again whose start failed
+- 20261215-66 Opus-5.5 374c784583e8 livekit_bot converts each output to the one sample rate SPEECH_RATE of the track speech, with one resampler for each output
+- 20261215-67 Opus-5.5 374c784583e8 The resampler of the outputs is a module of voice_client that both front ends use
+- 20261215-68 Opus-5.5 374c784583e8 A leave of the known participant in JOIN_EVENT_WAIT after a second Hello does not end the connection; the start items wait for the join event, and without it the connection ends
+- 20261215-69 Opus-5.5 374c784583e8 Only the first Hello after a join event gets its start items at once; a repeated one waits at most PRESENCE_GRACE for a join event
+- 20261215-70 Opus-5.5 374c784583e8 An output that waits while the speech side changes is made again for the new side
+- 20261215-71 Opus-5.5 374c784583e8 The local file must give the system of each secret, also when the environment gives the value
+- 20261215-72 Nestor 6aa39c2fabfd The failed logins are counted for each network address as well as for each user ID
+- 20261215-73 Fable-5.2 6aa39c2fabfd An address with LOGIN_ATTEMPTS_MAX failed logins in a LOGIN_WINDOW of 30 min is blocked for LOGIN_BLOCK, for each user ID; this replaces the block of a user ID
+- 20261215-74 Fable-5.2 6aa39c2fabfd A user ID with LOGIN_USER_ATTEMPTS_MAX failed logins from all addresses in LOGIN_WINDOW is limited for LOGIN_BLOCK: its logins are refused, but not from its known addresses
+- 20261215-75 Fable-5.2 6aa39c2fabfd A known address of a user ID is an address of a login of that user ID that succeeded since the start of the process; livekit_bot keeps the last LOGIN_KNOWN_ADDRESSES_MAX of each user ID in memory
+- 20261215-76 Fable-5.2 6aa39c2fabfd A login that succeeds changes no count of failed logins
+- 20261215-77 Fable-5.2 6aa39c2fabfd A refused login is not checked with the user store and is not counted
+- 20261215-78 Fable-5.2 6aa39c2fabfd The address of a login is the sender of the connection; X-Forwarded-For counts only from a sender in LOGIN_TRUSTED_PROXIES, and gives its last address that is no trusted proxy
+- 20261215-79 Fable-5.2 6aa39c2fabfd A missing X-Forwarded-For, or a text there that is no address, gives the sender as the address
+- 20261215-80 Fable-5.2 6aa39c2fabfd The addresses of one IPv6 network with a prefix of 64 bits count as one address
+- 20261215-81 Fable-5.2 6aa39c2fabfd The addresses and the user IDs of the login limit each have their own maximum LOGIN_TRACKED_MAX
+- 20261215-82 Fable-5.2 6aa39c2fabfd The log gets a network address only at the start of the block of that address
+- 20261215-83 Fable-5.2 6aa39c2fabfd The log gets a user ID only when the user store has it
+- 20261215-84 Fable-5.2 6aa39c2fabfd A login with X-Forwarded-For from a sender that is no trusted proxy gives one WARNING in the life of the process
+- 20261215-85 Fable-5.2 6aa39c2fabfd An app that livekit_bot knows only from a call must get its join event in JOIN_EVENT_WAIT, from each Hello again; else its connection ends
+- 20261215-86 Fable-5.2 6aa39c2fabfd livekit_bot refuses each call with bad_request while it is not in the room
+- 20261215-87 Fable-5.2 6aa39c2fabfd A room that does not take the track speech in PUBLISH_TIMEOUT is a lost connection
+- 20261215-88 Fable-5.2 6aa39c2fabfd A connection of the login endpoint with no complete request closes after LOGIN_IDLE_TIMEOUT
+- 20261215-89 Fable-5.2 6aa39c2fabfd A read of the history opens the file without the right to make it
+- 20261215-90 Fable-5.2 cecc460046fc A login with no known address of the client gets no block and no count of an address, and makes no known address; the limit of its user ID applies
+- 20261215-91 Fable-5.2 cecc460046fc The address of the client is not known when a sender that is no trusted proxy sends X-Forwarded-For, or the header of a trusted proxy gives no address of a client; this replaces 20261215-79
+- 20261215-92 Fable-5.2 cecc460046fc Each login with no known address gives a WARNING with the cause, the key and the address of the sender, with the limit of the lines of refused logins; this replaces 20261215-84
+- 20261215-93 Fable-5.2 cecc460046fc A network with the prefix length 0 in LOGIN_TRUSTED_PROXIES stops the start
+- 20261215-94 Fable-5.2 cecc460046fc A reply, or a notice that ends the work, drops each status cue of its conversation that did not start to play, and the latest status
+- 20261215-95 Fable-5.2 cecc460046fc The sender of an output can drop it until its delivery starts in a channel; a dropped output starts no gap
+- 20261215-96 Fable-5.2 cecc460046fc A new entry waits for its history write before livekit_bot selects the load of its content item
+- 20261215-97 Nestor 50519efca3b4 An output that comes during a phone call of the user is spoken after the call: the app holds the speech of its conversation
+- 20261215-98 Nestor 50519efca3b4 An ERROR log line of an agent is a status of each open conversation of an administrator whose current agent is that agent; the Discord conversation counts as one of an administrator; a user without the administrator flag never gets such a line; this replaces 20261215-44
+- 20261215-99 Fable-5.2 50519efca3b4 The hold of the speech is an operation of a conversation of voice_client for each front end; livekit_bot gives it to the app as the RPC voice_code.hold with the field active; discord_bot does not use it
+- 20261215-100 Fable-5.2 50519efca3b4 A hold belongs to the connection: each Hello and each end of the connection ends it; the value that the hold has changes nothing
+- 20261215-101 Fable-5.2 50519efca3b4 During a hold the channel voice keeps each reply, notice and message in their order, drops each status cue and sound, and makes no speech; each other channel gets each output at once
+- 20261215-102 Fable-5.2 50519efca3b4 A hold cuts the output that plays; the output is kept and spoken again from its start, with the speech side app as the items of a new output
+- 20261215-103 Fable-5.2 50519efca3b4 With more than HOLD_SPOKEN_MAX kept outputs, only one message with the number of the others and the latest reply are spoken after the hold
+- 20261215-104 Fable-5.2 50519efca3b4 During a hold the state of a conversation is Listening or Working, never Speaking; the state item of the room protocol has the field hold
+- 20261215-105 Fable-5.2 50519efca3b4 The kept outputs of a connection that ended are spoken at the start of the next connection in HOLD_KEEP; later they are dropped
+- 20261215-106 Fable-5.2 50519efca3b4 At the start of a hold livekit_bot forgets the output that waits for its playback reports: a later report for it changes nothing
+- 20261215-107 Fable-5.2 50519efca3b4 A hold changes only the speech: the conversation takes spoken and typed commands during a hold
+- 20261215-108 Fable-5.2 50519efca3b4 A conversation reads the present administrator flag from its front end when an ERROR log line of its current agent comes; livekit_bot reads the user store then
+- 20261215-109 Fable-5.2 50519efca3b4 An ERROR log line that becomes the latest status goes to the front end at once, as a status of the agent does
+- 20261215-110 Fable-5.2 ef421cf1f7a8 Kept outputs that were not spoken to their end when the connection ends are kept again for the next connection
+- 20261217-01 Nestor b52aee8ecd71 A hold drops the speech: nothing that comes or plays during a hold is spoken after it; replaces 20261215-103, -105 and -110
+- 20261217-02 Nestor b52aee8ecd71 A front end can replay a history entry by the ID of the history store; the service makes the speech again and the app keeps no speech
+- 20261217-03 Nestor b52aee8ecd71 One RPC voice_code.replay starts and stops a replay; the state item shows the ID of the entry that plays or waits; an unknown ID is an error
+- 20261217-04 Nestor b52aee8ecd71 A replay waits in the same queue as each other speech, with the same gap
+- 20261217-05 Nestor b52aee8ecd71 No speech goes to the app while its voice is off: no replay during a hold, and no download of speech
+- 20261217-06 Nestor b52aee8ecd71 The version with the replay is 0.2.0
+- 20261217-07 Opus-5.5 b52aee8ecd71 Each kind of history entry can be replayed
+- 20261217-08 Opus-5.5 b52aee8ecd71 The RPC errors 2006 unknown_entry and 2007 speech_off refuse a replay
+- 20261217-09 Opus-5.5 b52aee8ecd71 A hold, a new Hello and the end of the connection end a replay; a replay does not change the current language
+- 20261217-10 Opus-5.5 fd652c64e996 Each speech item of a replay has the ID of the history entry, so that the app stops only the speech of the replay
+- 20261218-01 Nestor e3c899d4dc9c Without Hugging Face, the voice client uses the saved file list of the model; a file with the size and the SHA-256 of that list is used also without a marker; this limits 20261025-10
+- 20261218-02 Nestor e3c899d4dc9c The service has no speech side app: it always speaks itself; Hello and Welcome have no speech side; the topics voice_code.speech and voice_code.playback are removed
+- 20261218-03 Opus-5.5 e3c899d4dc9c A field speech_side in a Hello of an earlier app is ignored like each unknown field, with each value
+- 20261218-04 Opus-5.5 e3c899d4dc9c livekit_bot registers no RPC method voice_code.playback and sends no item sounds
+- 20261218-05 Nestor a6f45a759425 Version 0.2.1
+- 20261218-06 Opus-5.5 ea5464acb54f The kit command holds also the step that runs setup.sh skills --workspace of each kit; the instructions of an agent session hold only SYSTEM_PROMPT
+- 20261218-07 Opus-5.5 ea5464acb54f Version 0.2.2

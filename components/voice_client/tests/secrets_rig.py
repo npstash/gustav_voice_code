@@ -14,8 +14,13 @@ CREDENTIALS = Credentials(
     broker_password=SecretRef(system="Example Broker 01", key="password", env="GUSTAW_VOICE_CODE_BROKER_PASSWORD"),
     hf_token=SecretRef(system="Example HF 01", key="token", env="GUSTAW_VOICE_CODE_HF_TOKEN"))
 DISCORD_BOT_TOKEN = SecretRef(system="Example Discord 01", key="token", env="GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN")
+LIVEKIT_API_KEY = SecretRef(system="Example LiveKit 01", key="api_key", env="GUSTAW_VOICE_CODE_LIVEKIT_API_KEY")
+LIVEKIT_API_SECRET = SecretRef(system="Example LiveKit 01", key="api_secret",
+                               env="GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET")
+LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE = "voice_code", "an-api-secret-of-the-tests-0123456789"
 # Each secret of the tests with its value in the fake store.
 SECRET_VALUES: list[tuple[SecretRef, str]] = [
     (CREDENTIALS.broker_username, USERNAME), (CREDENTIALS.broker_password, PASSWORD),
-    (CREDENTIALS.hf_token, "hf-test-token"), (DISCORD_BOT_TOKEN, "discord-test-token")]
+    (CREDENTIALS.hf_token, "hf-test-token"), (DISCORD_BOT_TOKEN, "discord-test-token"),
+    (LIVEKIT_API_KEY, LIVEKIT_KEY_VALUE), (LIVEKIT_API_SECRET, LIVEKIT_SECRET_VALUE)]
 FAKE_SECRETS = [FakeSecret(vault=VAULT, system=ref.system, key=ref.key, value=value) for ref, value in SECRET_VALUES]

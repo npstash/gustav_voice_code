@@ -85,6 +85,12 @@ def test_multilingual_methods_of_the_committed_configuration() -> None:
     assert settings.applies_at_restart("feedback.voices.en")
 
 
+def test_keys_that_apply_at_once_and_after_a_restart() -> None:
+    assert settings.applies_at_restart("server.reconnect_s")
+    assert settings.applies_at_restart("history.load")
+    assert not settings.applies_at_restart("history.retention_days")
+
+
 def test_local_values_of_the_machine(tmp_path: Path) -> None:
     """local values replace the defaults; menus write only the local file."""
     local = tmp_path / "local.yaml"

@@ -20,7 +20,7 @@ The owner wants a second front end: an own Android app. The app connects over We
 Voice code gets conversations, users and the front end livekit_bot.
 
 - **Conversations.** A front end opens a conversation for itself and one user. A conversation has its own state, command queue, outputs, current agent, history and recordings. It stays when its connection ends. A command and its outputs stay in its conversation. Nothing is mirrored between conversations.
-- **One API for each front end.** No part of the API of voice_client exists for one front end only. A front-end need is a generic option of a conversation: the history store and the speech side.
+- **One API for each front end.** No part of the API of voice_client exists for one front end only. A front-end need is a generic option of a conversation, e.g. the history store.
 - **Discord.** discord_bot opens one conversation with a fixed key. It gives it the commands of each allowed Discord user.
 - **Agents.** The current agent is a setting of each conversation. AGENT is one default for all conversations. Each conversation has one agent session for each agent that it used. Two conversations never share an agent session. A stored agent session of another user is deleted and replaced.
 - **Agent chats.** The list, the switch and the new agent chat are commands of the API for each front end.
@@ -28,7 +28,6 @@ Voice code gets conversations, users and the front end livekit_bot.
 - **livekit_bot.** A new component `components/livekit_bot`. It has an HTTP login endpoint behind Caddy that gives a LiveKit token. Each user has one room. livekit_bot joins the room of each user with a connection. A new connection of a user replaces the earlier one. livekit_bot has its own reconnect loop to the LiveKit server.
 - **Content.** All content goes through the room as text streams and RPC. The schemas are independent of LiveKit.
 - **History.** A conversation can keep a history in one SQLite file. The app loads the last entries at each connect.
-- **Speech side.** The app selects at the connect where the speech is made: on the service, as audio through the room; or on the app, from speech items.
 - **Recordings.** A recording is one period with a voice connection of a conversation. The folder `sessions/` becomes `recordings/`.
 - **Process.** One process loads the models once. The start of the process moves out of discord_bot. The configuration turns each front end on or off.
 

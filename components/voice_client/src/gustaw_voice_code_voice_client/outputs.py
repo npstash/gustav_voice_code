@@ -1,9 +1,9 @@
 """The output channels of the voice client.
 
-An ``Output`` is one item for the user: a reply, a notice, a message of the voice client, a status cue or a
-sound. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
+An ``Output`` is one item for the user: a reply, a notice, a message of the voice client, a status cue, a
+sound or a command of the user as text. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
 output to each channel that accepts it. Each channel delivers one output at a time, in the order of the
-calls. Between the end of one delivery and the start of the next, a channel waits for its gap.
+calls: an output takes its turn in each channel before the channel prepares it. Between the end of one delivery and the start of the next, a channel waits for its gap.
 The gap of a channel is the key ``outputs.<channel ID>.gap_s``, or the default gap of the channel.
 """
 from __future__ import annotations
@@ -30,16 +30,53 @@ class OutputKind(enum.StrEnum):
     MESSAGE = "message"      # a message of the voice client, e.g. "The agent is busy."
     CUE = "cue"              # a status cue while the agent works
     SOUND = "sound"          # a sound of the voice client
-    INPUT = "input"          # a spoken command of the user as text, for a channel that shows the conversation
+    INPUT = "input"          # a command of the user as text, for a channel that shows the conversation
     KIT_REPLY = "kit_reply"  # the reply of an agent to the kit command of a new chat; it is not spoken
+
+
+VOICE_MODE, TEXT_MODE = "voice", "text"      # the mode of an input: spoken or typed
+
+
+@dataclass(frozen=True)
+class EntryKey:
+    """A stored entry. ``generation``: the number of the history file in the process. A new file after a damage
+    has a new generation, and its IDs start again."""
+    generation: int
+    id: int
+
+    def is_in_load(self, last: EntryKey) -> bool:
+        """The entry was in the history that ends with ``last``."""
+        return self.generation == last.generation and self.id <= last.id
 
 
 @dataclass(frozen=True)
 class Output:
+    """One item for the user.
+
+    ``mode``: the mode of an INPUT. ``original``: for a spoken input, the transcription before the guard.
+    ``not_sent``: a spoken input that did not go to the agent. ``notice_kind``: the kind of a NOTICE of an agent.
+    ``entry`` gives the key of the history entry of the output, or None when the history store failed; it is
+    None for an output without a history entry.
+    """
     kind: OutputKind
     text: str = ""
     language: str = "en"
     pcm: Pcm | None = None   # only for SOUND
+    mode: str = ""
+    original: str | None = None
+    not_sent: bool = False
+    notice_kind: str | None = None
+    command_id: str | None = None
+    agent: str = ""
+    entry: asyncio.Future[EntryKey | None] | None = None
+
+
+NOT_SENT = "(not sent)"         # the mark of a spoken command that did not go to the agent
+
+
+def shown_text(output: Output) -> str:
+    """The text of an output for a channel that shows it as plain text: a command that was not sent gets a mark."""
+    return f"{NOT_SENT} {output.text}" if output.not_sent else output.text
 
 
 class OutputChannel(Protocol):
@@ -68,6 +105,7 @@ class _Lane:
     channel: OutputChannel
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     last_end: float = float("-inf")
+    turn: asyncio.Future[None] | None = None     # it ends when the last output of the channel ended
 
 
 class Outputs:
@@ -92,24 +130,50 @@ class Outputs:
         """A channel delivers an output now."""
         return any(lane.lock.locked() for lane in self._lanes)
 
-    async def send(self, output: Output) -> None:
-        """Give the output to each channel that accepts it. Return when each of them delivered it."""
-        lanes = [lane for lane in self._lanes if lane.channel.accepts(output)]
-        results = await asyncio.gather(*(self._deliver(lane, output) for lane in lanes), return_exceptions=True)
+    async def send(self, output: Output, wanted: Callable[[], bool] = lambda: True, *,
+                   only: str | None = None) -> None:
+        """Give the output to each channel that accepts it. Return when each of them delivered it.
+
+        ``wanted()``: False drops the output in each channel whose delivery did not start. A delivery that
+        started ends normally. ``only``: the ID of the one channel that gets the output.
+        """
+        lanes = [lane for lane in self._lanes
+                 if (only is None or lane.channel.id == only) and lane.channel.accepts(output)]
+        results = await asyncio.gather(*(self._deliver(lane, output, wanted) for lane in lanes),
+                                       return_exceptions=True)
         for lane, result in zip(lanes, results, strict=True):
             if isinstance(result, asyncio.CancelledError):
                 raise result
             if isinstance(result, BaseException):
                 log.warning("The output channel %s did not deliver a %s: %s", lane.channel.id, output.kind, result)
 
-    async def _deliver(self, lane: _Lane, output: Output) -> None:
-        delivery = await lane.channel.prepare(output)
-        async with lane.lock:
-            wait = lane.last_end + self._gap_s(lane.channel.id, lane.channel.default_gap_s) - self._clock()
-            if wait > 0:
-                log.debug("The %s of the channel %s waits %.1f s for the gap", output.kind, lane.channel.id, wait)
-                await asyncio.sleep(wait)
-            try:
-                await delivery()
-            finally:
-                lane.last_end = self._clock()
+    async def _deliver(self, lane: _Lane, output: Output, wanted: Callable[[], bool]) -> None:
+        # The turn is taken before the work of the channel: an output whose work ends first does not go first.
+        before, turn = lane.turn, asyncio.get_running_loop().create_future()
+        lane.turn = turn
+        try:
+            delivery = await lane.channel.prepare(output)
+            if before is not None:
+                await asyncio.shield(before)         # a cancel of this output must not end the turn before it
+            async with lane.lock:
+                wait = lane.last_end + self._gap_s(lane.channel.id, lane.channel.default_gap_s) - self._clock()
+                if wait > 0 and wanted():
+                    log.debug("The %s of the channel %s waits %.1f s for the gap", output.kind, lane.channel.id, wait)
+                    await asyncio.sleep(wait)
+                if not wanted():
+                    # The output waited for its speech, for the channel or for the gap: it is not delivered.
+                    log.debug("The %s of the channel %s is dropped: %s", output.kind, lane.channel.id, output.text)
+                    return
+                try:
+                    await delivery()
+                finally:
+                    lane.last_end = self._clock()
+        finally:
+            # Also for an output that failed, was dropped or was cancelled: the next one must not wait for ever.
+            # Such an output can end before the output before it: its turn ends only after that one.
+            if before is None or before.done():
+                turn.set_result(None)
+            else:
+                before.add_done_callback(lambda ended: turn.set_result(None))
+            if lane.turn is turn and turn.done():
+                lane.turn = None

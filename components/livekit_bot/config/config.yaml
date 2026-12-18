@@ -1,0 +1,31 @@
+# Default configuration of the component livekit_bot: the sections livekit, login and users.
+# The process merges it with config/config.yaml of the other components. Do not change this file for one
+# machine. Put the values of the machine into the one local file of the process (local.yaml).
+# The files hold no secrets. They hold the names of the systems in the vault. A change of each key applies
+# after a restart.
+livekit:
+  url: ws://127.0.0.1:7880     # LIVEKIT_URL: the signalling of the LiveKit server for livekit_bot
+  public_url: ""               # LIVEKIT_PUBLIC_URL: the signalling for the app, a wss URL; local.yaml gives it
+  token_ttl_s: 60.0              # TOKEN_TTL: the time in which a join with a new token is possible
+  room_keep_s: 60.0              # ROOM_KEEP: the time that livekit_bot stays in a room with no connection of the user
+  rejoin_s: 5.0                  # LIVEKIT_REJOIN: the interval of the tries to connect again to the LiveKit server
+  # The API key and the API secret of the LiveKit server. local.yaml gives the system. It is required, also
+  # when the environment variable gives the value: an empty system stops the start.
+  api_key: {system: "", key: api_key, env: GUSTAW_VOICE_CODE_LIVEKIT_API_KEY}
+  api_secret: {system: "", key: api_secret, env: GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET}
+
+login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
+  listen: ["127.0.0.1"]        # LOGIN_LISTEN: the addresses of the endpoint
+  port: 38447                  # LOGIN_PORT
+  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
+  block_min: 30.0                # LOGIN_BLOCK: the time of a block of an address and of a limit of a user ID
+  user_attempts_max: 20        # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one user ID from all addresses in 30 min
+                               # that limit the user ID to its known addresses
+  # LOGIN_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
+  # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
+  # Behind a proxy, local.yaml must give it: else no address is blocked, and each login gives a WARNING.
+  trusted_proxies: []
+
+users:
+  provider: file               # USER_STORE_PROVIDER
+  file: users.yaml             # USERS_FILE: the file of the provider file, in the configuration folder
