@@ -21,6 +21,18 @@ agents:
   system_prompt: "Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken."
   kits:                        # agent kits: git repositories with an AGENTS.md. Each new chat gets a command to clone each kit and to read its rules.
     - https://github.com/npstash/maya-agent-kit
+  # The kit command: the first command of each new chat. {kits} becomes the list of the kits, one "- <name>: <URL>" line
+  # each. Empty: no kit command.
+  kit_command: |
+    Agent kits. An agent kit is a git repository with rules for agents in its file AGENTS.md.
+    Before you answer, do these steps for each kit of the list:
+    1. If the workspace holds the kit already, e.g. as a folder or a git submodule, use that copy.
+    2. Else clone the kit into the folder .agent_kits/<name> of the workspace. If this folder exists, update it with git pull.
+    3. Read the file AGENTS.md of the kit. Apply its rules in this chat.
+    4. If the kit has a file setup.sh, run <kit folder>/setup.sh skills --workspace <workspace folder>. It copies the skills of the kit into the workspace. They are available in the next session.
+    Kits:
+    {kits}
+    Then reply with one short sentence: the result.
   chat_list_max: 20            # CHAT_LIST_MAX: the most agent chats in the list of the command Chats
 
 segmenter:

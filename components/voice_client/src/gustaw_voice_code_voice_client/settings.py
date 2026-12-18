@@ -137,7 +137,8 @@ def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue
     return AgentSettings(get_str("agents.workspace"), get_str("agents.model"),
                          names("agents.workspaces"), names("agents.models"),
                          system_prompt=get_str("agents.system_prompt"),
-                         kits=tuple(cfg.as_str_list("agents.kits", get("agents.kits"))))
+                         kits=tuple(cfg.as_str_list("agents.kits", get("agents.kits"))),
+                         kit_command_template=get_str("agents.kit_command"))
 
 
 VALIDATORS: dict[str, cfg.Validator] = {
@@ -152,6 +153,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "agents.models": _names_map,
     "agents.system_prompt": _text,
     "agents.kits": _kit_urls,
+    "agents.kit_command": _text,
     "segmenter.vad_threshold": cfg.number_range(0.1, 0.9),
     "segmenter.silence_timeout_ms": cfg.number_range(100),
     "segmenter.post_speech_ms": cfg.number_range(0, 2000),

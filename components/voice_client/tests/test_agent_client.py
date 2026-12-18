@@ -160,7 +160,8 @@ def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_pa
     run(tmp_path, scenario, prompt)
 
 
-KITS = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",))
+KITS = AgentSettings(system_prompt="Speak short.", kits=("https://example.com/org/example-kit.git",),
+                     kit_command_template="\nClone the kits:\n{kits}\nThen reply.\n")
 LATER = "2026-11-16T11:00:00Z"      # after the time of each chat of the fake
 
 
@@ -188,9 +189,7 @@ def test_each_new_chat_gets_the_kit_command_one_time(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         answer_each_command(setup=setup)
         text = KITS.kit_command
-        assert text.startswith("Agent kits.") and ".agent_kits/<name>" in text
-        assert "\n- example-kit: https://example.com/org/example-kit.git\n" in text
-        assert "setup.sh skills --workspace <workspace folder>" in text
+        assert text == "Clone the kits:\n- example-kit: https://example.com/org/example-kit.git\nThen reply."
         client = await started(setup)
         assert setup.creates()[0]["instructions"] == "Speak short."     # the kit steps are no instructions
         await idle_after(setup=setup, client=client, commands=1)        # the chat of the new session

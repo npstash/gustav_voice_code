@@ -486,10 +486,10 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-194 — Kit command of a new agent chat
 
 - **Trigger:** The agent session of a conversation gets a new agent chat: the voice client creates the agent session, the user selects the command New chat (REQ-160), or the agent makes a new agent chat, e.g. after `/clear`.
-- **Pre-condition:** AGENT_KITS is not empty.
+- **Pre-condition:** AGENT_KITS and KIT_COMMAND are not empty.
 - **Basic Flow:**
   1. The voice client shall send the kit command to the agent as a command of the new agent chat, with the mode `text`. It shall send it before each later command of the conversation.
-  2. The kit command shall hold the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules. If the kit has a `setup.sh`, the steps tell the agent to run it with `skills --workspace` and the workspace folder, so that the skills of the kit are in the workspace at the next session.
+  2. The kit command shall be the text KIT_COMMAND. The voice client shall put the list of the agent kits of AGENT_KITS in place of `{kits}`: one line `- <name>: <URL>` for each kit. An agent kit is a git repository with an `AGENTS.md`. The default text holds the steps for each agent kit. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules. If the kit has a `setup.sh`, the steps tell the agent to run it with `skills --workspace` and the workspace folder, so that the skills of the kit are in the workspace at the next session.
   3. The voice client shall write the reply to the kit command to the text channel. It shall not speak it.
   4. The voice client shall send the kit command to each agent chat one time.
 - **Alternative Flow:** The agent works on a command → the kit command waits until the agent is idle.

@@ -511,3 +511,8 @@
 - 20261218-05 Nestor a6f45a759425 Version 0.2.1
 - 20261218-06 Opus-5.5 ea5464acb54f The kit command holds also the step that runs setup.sh skills --workspace of each kit; the instructions of an agent session hold only SYSTEM_PROMPT
 - 20261218-07 Opus-5.5 ea5464acb54f Version 0.2.2
+- 20261218-08 Nestor 4439d0befd1d The kit command is the configuration value KIT_COMMAND (agents.kit_command), a template in which {kits} becomes the list of the kits; its default is the earlier fixed text
+- 20261218-09 Nestor 4439d0befd1d The folder .agent_kits is a part of the text of KIT_COMMAND, not a separate value
+- 20261218-10 Nestor 4439d0befd1d An empty KIT_COMMAND or an empty AGENT_KITS gives no kit command
+- 20261218-11 Nestor 4439d0befd1d A change of KIT_COMMAND applies after a restart, as SYSTEM_PROMPT
+- 20261218-12 Nestor 4439d0befd1d Version 0.2.3

@@ -32,6 +32,9 @@ def test_committed_configuration_loads() -> None:
     assert agents.instructions.startswith("Commands marked [Voice mode] were spoken")
     assert agents.instructions.endswith("The reply will be spoken.")
     assert "- maya-agent-kit: https://github.com/npstash/maya-agent-kit\n" in agents.kit_command
+    assert agents.kit_command.startswith("Agent kits.") and ".agent_kits/<name>" in agents.kit_command
+    assert "setup.sh skills --workspace <workspace folder>" in agents.kit_command
+    assert settings.applies_at_restart("agents.kit_command")
     assert "discord" not in {key.split(".")[0] for key, _ in conf.items()}
 
 
@@ -45,6 +48,24 @@ def test_agent_settings_of_each_agent(tmp_path: Path) -> None:
     assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
     local.write_text("agents:\n  models: {opencode: ''}\n", encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="agents.models"):
+        settings.load(settings.CONFIG_FILE, local)
+
+
+def test_kit_command_from_the_local_file(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text("agents:\n  kit_command: \"Use {kits} now.\"\n  kits: [https://example.com/a.git, "
+                     "https://example.com/b]\n", encoding="utf-8")
+    conf = settings.load(settings.CONFIG_FILE, local)
+    agents = settings.agent_settings(conf.get_str, conf.get)
+    assert agents.kit_command == "Use - a: https://example.com/a.git\n- b: https://example.com/b now."
+    local.write_text("agents:\n  kit_command: \" \"\n", encoding="utf-8")
+    conf = settings.load(settings.CONFIG_FILE, local)
+    assert settings.agent_settings(conf.get_str, conf.get).kit_command == ""
+    local.write_text("agents:\n  kits: []\n", encoding="utf-8")
+    conf = settings.load(settings.CONFIG_FILE, local)
+    assert settings.agent_settings(conf.get_str, conf.get).kit_command == ""
+    local.write_text("agents:\n  kit_command: [a]\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="agents.kit_command"):
         settings.load(settings.CONFIG_FILE, local)
 
 

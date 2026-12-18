@@ -118,7 +118,7 @@ class DeliveryFailed(AgentClientError):
 
 
 KIT_FAILURES = (NoticeKind.COMMAND_FAILED, NoticeKind.COMMAND_DROPPED)
-KITS_FOLDER = ".agent_kits"      # the folder of the workspace into which the agent clones a kit
+KITS_PLACEHOLDER = "{kits}"      # the place of the list of the agent kits in the kit command
 
 
 def kit_name(url: str) -> str:
@@ -126,22 +126,9 @@ def kit_name(url: str) -> str:
     return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
-def kit_command_text(kits: Sequence[str]) -> str:
-    """The kit command: the steps for the agent kits, as one command of the user."""
-    lines = [
-        "Agent kits. An agent kit is a git repository with rules for agents in its file AGENTS.md.",
-        "Before you answer, do these steps for each kit of the list:",
-        "1. If the workspace holds the kit already, e.g. as a folder or a git submodule, use that copy.",
-        f"2. Else clone the kit into the folder {KITS_FOLDER}/<name> of the workspace. If this folder exists, "
-        "update it with git pull.",
-        "3. Read the file AGENTS.md of the kit. Apply its rules in this chat.",
-        "4. If the kit has a file setup.sh, run <kit folder>/setup.sh skills --workspace <workspace folder>. "
-        "It copies the skills of the kit into the workspace. They are available in the next session.",
-        "Kits:",
-        *(f"- {kit_name(url=url)}: {url}" for url in kits),
-        "Then reply with one short sentence: the result.",
-    ]
-    return "\n".join(lines)
+def kit_command_text(template: str, kits: Sequence[str]) -> str:
+    """The kit command: the template with the list of the agent kits in place of ``{kits}``."""
+    return template.strip().replace(KITS_PLACEHOLDER, "\n".join(f"- {kit_name(url=url)}: {url}" for url in kits))
 
 
 @dataclass
@@ -153,6 +140,7 @@ class AgentSettings:
     models: dict[str, str] = field(default_factory=dict)
     system_prompt: str = ""                                   # the fixed part of the instructions of a session
     kits: tuple[str, ...] = ()                                # the git URLs of the agent kits
+    kit_command_template: str = ""                            # the kit command, with {kits} for the list of kits
 
     @property
     def instructions(self) -> str:
@@ -161,8 +149,10 @@ class AgentSettings:
 
     @property
     def kit_command(self) -> str:
-        """The kit command for each new chat. Empty without agent kits."""
-        return kit_command_text(kits=self.kits) if self.kits else ""
+        """The kit command for each new chat. Empty without agent kits or without a template."""
+        if not self.kits or not self.kit_command_template.strip():
+            return ""
+        return kit_command_text(template=self.kit_command_template, kits=self.kits)
 
     def workspace_of(self, agent: str) -> str:
         return self.workspaces.get(agent, self.workspace)

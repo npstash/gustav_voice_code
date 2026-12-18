@@ -1,5 +1,10 @@
 # Releases
 
+## 0.2.3 — 2026-12-18 — 4439d0befd1d
+
+### Functional changes
+- The text of the kit command is the configuration value `agents.kit_command`. `{kits}` in it becomes the list of the agent kits. An empty text sends no kit command (REQ-194).
+
 ## 0.2.2 — 2026-12-18 — ea5464acb54f
 
 ### Functional changes
