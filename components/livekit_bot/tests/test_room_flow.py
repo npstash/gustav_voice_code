@@ -92,11 +92,11 @@ def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: 
         await asyncio.sleep(0.05)
         assert not session.speech_track
 
-        # An app that sends the field speech_side: the service ignores it and speaks in the room.
+        # A user who is no administrator.
         guest_session = await rig.login(user=GUEST, administrator=False)
         rig.server.app_join(user=GUEST)
-        guest_welcome = await rig.server.call(GUEST, messages.HELLO, {"protocol": 1, "speech_side": "app"})
-        assert guest_welcome["administrator"] is False and "speech_side" not in guest_welcome
+        guest_welcome = await rig.server.call(GUEST, messages.HELLO, {"protocol": 1})
+        assert guest_welcome["administrator"] is False
         await until(lambda: "<listen>" in guest_session.played)
         assert guest_session.speech_track
         guest_catalog = guest_session.items()[0]["commands"]

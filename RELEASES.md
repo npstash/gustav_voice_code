@@ -6,7 +6,6 @@
 - A hold drops the speech. The service does not speak after the hold what came or played during it (REQ-190).
 - The app can replay a history entry. The service makes the speech again (REQ-192, REQ-193).
 - A replay waits in the same queue as other speech. A hold, a new Hello or the end of the connection stops it.
-- Each speech item of a replay has the ID of its history entry. The app can stop only the replay.
 
 ## 0.1.4 — 2026-12-16 — b52aee8ecd71
 
@@ -53,7 +52,6 @@
 - Each conversation can keep a history. The app gets the last entries at each connect (REQ-183, REQ-184, REQ-185).
 - The app can list and switch the agent chats (REQ-188, REQ-189).
 - Only an administrator and the Discord conversation get the global commands (REQ-167).
-- The app can select the speech side: the service or the app.
 - A recording covers one voice connection of a conversation (REQ-155).
 - The service connects to the LiveKit server again after a break (REQ-187).
 

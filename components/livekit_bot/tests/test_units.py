@@ -246,11 +246,8 @@ def test_each_call_of_the_app_is_checked_against_its_schema() -> None:
     assert messages.Hello.of(body={"protocol": 1}) == messages.Hello(protocol=1, app_version=None)
     assert messages.Hello.of(body={"protocol": 2, "app_version": "0.1.0"}) == messages.Hello(protocol=2,
                                                                                            app_version="0.1.0")
-    unknown_fields: list[JsonObject] = [{"unknown_field": True}, {"speech_side": "service"}, {"speech_side": "app"},
-                                        {"speech_side": 5}]
-    for unknown in unknown_fields:
-        body: JsonObject = {"protocol": 1, **unknown}
-        assert messages.Hello.of(body=body) == messages.Hello(protocol=1, app_version=None)    # it is ignored
+    assert messages.Hello.of(body={"protocol": 1, "unknown_field": True}) == messages.Hello(protocol=1,
+                                                                                           app_version=None)  # ignored
     typed = messages.TypedCommand.of(body={"request": "r1", "text": "run the tests"})
     assert (typed.request, typed.text) == ("r1", "run the tests")
     run = messages.CommandRun.of(body={"request": "r2", "command": "agent", "choice": 2, "value": None})

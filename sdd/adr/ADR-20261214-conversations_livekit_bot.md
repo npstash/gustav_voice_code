@@ -28,7 +28,6 @@ Voice code gets conversations, users and the front end livekit_bot.
 - **livekit_bot.** A new component `components/livekit_bot`. It has an HTTP login endpoint behind Caddy that gives a LiveKit token. Each user has one room. livekit_bot joins the room of each user with a connection. A new connection of a user replaces the earlier one. livekit_bot has its own reconnect loop to the LiveKit server.
 - **Content.** All content goes through the room as text streams and RPC. The schemas are independent of LiveKit.
 - **History.** A conversation can keep a history in one SQLite file. The app loads the last entries at each connect.
-- **Speech side.** The app selects at the connect where the speech is made: on the service, as audio through the room; or on the app, from speech items.
 - **Recordings.** A recording is one period with a voice connection of a conversation. The folder `sessions/` becomes `recordings/`.
 - **Process.** One process loads the models once. The start of the process moves out of discord_bot. The configuration turns each front end on or off.
 
