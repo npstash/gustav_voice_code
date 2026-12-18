@@ -9,7 +9,6 @@ livekit:
   token_ttl_s: 60.0              # TOKEN_TTL: the time in which a join with a new token is possible
   room_keep_s: 60.0              # ROOM_KEEP: the time that livekit_bot stays in a room with no connection of the user
   rejoin_s: 5.0                  # LIVEKIT_REJOIN: the interval of the tries to connect again to the LiveKit server
-  playback_report_timeout_s: 300.0   # PLAYBACK_REPORT_TIMEOUT: the longest wait for the end of an output of the app
   # The API key and the API secret of the LiveKit server. local.yaml gives the system. It is required, also
   # when the environment variable gives the value: an empty system stops the start.
   api_key: {system: "", key: api_key, env: GUSTAW_VOICE_CODE_LIVEKIT_API_KEY}

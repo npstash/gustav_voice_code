@@ -498,3 +498,6 @@
 - 20261217-08 Opus-5.5 b52aee8ecd71 The RPC errors 2006 unknown_entry and 2007 speech_off refuse a replay
 - 20261217-09 Opus-5.5 b52aee8ecd71 A hold, a new Hello and the end of the connection end a replay; a replay does not change the current language
 - 20261217-10 Opus-5.5 fd652c64e996 Each speech item of a replay has the ID of the history entry, so that the app stops only the speech of the replay
+- 20261218-01 Nestor e3c899d4dc9c The service has no speech side app: it always speaks itself; Hello and Welcome have no speech side; the topics voice_code.speech and voice_code.playback are removed
+- 20261218-02 Opus-5.5 e3c899d4dc9c A field speech_side in a Hello of an earlier app is ignored like each unknown field, with each value
+- 20261218-03 Opus-5.5 e3c899d4dc9c livekit_bot registers no RPC method voice_code.playback and sends no item sounds

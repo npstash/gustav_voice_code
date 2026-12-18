@@ -2,7 +2,6 @@
 import asyncio
 import importlib
 import itertools
-import json
 import logging
 import math
 import os
@@ -244,29 +243,29 @@ def test_a_token_allows_only_the_room_of_its_user() -> None:
 
 
 def test_each_call_of_the_app_is_checked_against_its_schema() -> None:
-    hello = messages.Hello.of(body={"protocol": 1, "unknown_field": True})
-    assert (hello.protocol, hello.speech_side, hello.app_version) == (1, "service", None)   # an unknown field is ignored
-    assert messages.Hello.of(body={"protocol": 2, "speech_side": "app", "app_version": "0.1.0"}).speech_side == "app"
+    assert messages.Hello.of(body={"protocol": 1}) == messages.Hello(protocol=1, app_version=None)
+    assert messages.Hello.of(body={"protocol": 2, "app_version": "0.1.0"}) == messages.Hello(protocol=2,
+                                                                                           app_version="0.1.0")
+    unknown_fields: list[JsonObject] = [{"unknown_field": True}, {"speech_side": "service"}, {"speech_side": "app"},
+                                        {"speech_side": 5}]
+    for unknown in unknown_fields:
+        body: JsonObject = {"protocol": 1, **unknown}
+        assert messages.Hello.of(body=body) == messages.Hello(protocol=1, app_version=None)    # it is ignored
     typed = messages.TypedCommand.of(body={"request": "r1", "text": "run the tests"})
     assert (typed.request, typed.text) == ("r1", "run the tests")
     run = messages.CommandRun.of(body={"request": "r2", "command": "agent", "choice": 2, "value": None})
     assert (run.command, run.choice, run.value) == ("agent", 2, None)
     assert messages.CommandRun.of(body={"request": "r3", "command": "status"}).choice is None
-    report = messages.PlaybackReport.of(body={"output": "o1", "index": 0, "event": "started"})
-    assert (report.output, report.index, report.event) == ("o1", 0, "started")
     assert messages.LoginRequest.of(body={"user": "owner", "password": "x"}).user == "owner"
     assert messages.TypedCommand.of(body={"request": "r", "text": "half \ud83d"}).text == "half \ufffd"
     assert messages.CommandRun.of(body={"request": "r", "command": "agent", "value": "\ude00"}).value == "\ufffd"
     assert messages.encode(item={"text": "half \ud83d"}) == '{"text":"half \ufffd"}'
     bad: list[tuple[Callable[[JsonObject], object], JsonObject]] = [
         (messages.Hello.of, {}), (messages.Hello.of, {"protocol": "1"}), (messages.Hello.of, {"protocol": True}),
-        (messages.Hello.of, {"protocol": 1, "speech_side": "phone"}),
         (messages.TypedCommand.of, {"request": "r1"}), (messages.TypedCommand.of, {"request": "", "text": "x"}),
         (messages.TypedCommand.of, {"request": "r" * 65, "text": "x"}), (messages.TypedCommand.of, {"request": 1, "text": "x"}),
         (messages.CommandRun.of, {"request": "r1"}), (messages.CommandRun.of, {"request": "r1", "command": "agent", "choice": "2"}),
         (messages.CommandRun.of, {"request": "r1", "command": "agent", "value": 5}),
-        (messages.PlaybackReport.of, {"output": "o1", "index": 0, "event": "paused"}),
-        (messages.PlaybackReport.of, {"output": "o1", "event": "ended"}),
         (messages.LoginRequest.of, {"user": "owner"}), (messages.LoginRequest.of, {"user": "owner", "password": 5})]
     for check, body in bad:
         with pytest.raises(MessageError):
@@ -300,15 +299,8 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     cut = messages.cut(text=long_text)
     assert cut.endswith(" (cut)") and len(cut.encode()) <= messages.ENTRY_TEXT_MAX + 6
     assert messages.cut(text="short") == "short"
-    sounds = messages.sounds_item(sounds=[(1, Pcm(b"\x01\x00" * 100, 48000))])
-    assert sounds["type"] == "sounds" and json.loads(messages.encode(item=sounds)) == sounds
-    import base64
-    import io
-    import wave
-    first = sounds["sounds"]
-    assert isinstance(first, list) and isinstance(first[0], dict)
-    with wave.open(io.BytesIO(base64.b64decode(str(first[0]["wav"]))), "rb") as wav:
-        assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) == (48000, 1, 2, 100)
+    assert messages.welcome(conversation="livekit/owner", user="owner", administrator=False, load=3) == {
+        "protocol": 1, "conversation": "livekit/owner", "user": "owner", "administrator": False, "load": 3}
 
 
 SECRET = "hunter2horse"

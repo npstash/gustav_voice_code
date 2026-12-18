@@ -234,7 +234,7 @@ def test_the_bot_has_one_conversation_of_its_user_for_each_allowed_discord_user(
             assert bot.client.conversations() == [voice]             # one conversation, opened at the start
             assert (voice.key, voice.user, voice.front_end) == ("discord/user-1", "user-1", "discord")
             assert voice.history is None and "history" not in voice.outputs.ids      # no history store
-            assert voice.speech_side is client_module.SpeechSide.SERVICE and voice.administrator
+            assert voice.administrator
             await bot._on_message(message("from the first user", user=7))
             await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
             await wait_listening(bot)

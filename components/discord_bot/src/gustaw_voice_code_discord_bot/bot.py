@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from gustaw_agent_broker_client import LogEvent
@@ -22,7 +22,6 @@ from gustaw_voice_code_voice_client.credentials import CredentialStore, Credenti
 from gustaw_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.segmenter import Utterance
-from gustaw_voice_code_voice_client.speech import SpeechItem
 
 from . import settings as bot_settings
 from .logchannel import ChannelLogHandler, pack
@@ -164,9 +163,6 @@ class VoiceBot:
     def output_channels(self) -> list[OutputChannel]:
         """The text channel. The replies and the notices go there also when the bot is not in the voice channel."""
         return [self.text_output]
-
-    async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        """Not used: the speech side of the Discord conversation is always service."""
 
     def on_state(self, state: str) -> None:
         """The state of the conversation changed. The bot shows no state."""

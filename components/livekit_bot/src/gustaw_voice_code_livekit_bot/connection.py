@@ -1,8 +1,8 @@
 """The connection of one user: the app of the user in its room, and the front end of its conversation.
 
 One object exists for each user of the app. It opens the conversation ``livekit/<user>`` with the history
-store. It gives the audio of the app to the segmenter of the user, plays the speech of the conversation or
-sends its speech items, sends the content items and answers the RPC calls of the app. A new participant
+store. It gives the audio of the app to the segmenter of the user, plays the speech of the conversation,
+sends the content items and answers the RPC calls of the app. A new participant
 with the identity of the user replaces the earlier one.
 """
 from __future__ import annotations
@@ -12,18 +12,16 @@ import contextlib
 import itertools
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
-from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.client import (LISTENING, SPEAKING, Conversation, SpeechOff, SpeechSide,
-                                                   UnknownEntry, VoiceClient)
+from gustaw_voice_code_voice_client.client import (LISTENING, SPEAKING, Conversation, SpeechOff, UnknownEntry,
+                                                   VoiceClient)
 from gustaw_voice_code_voice_client.commands import (CommandError, CommandOutput, NotAllowed, UnknownChoice,
                                                      UnknownCommand)
 from gustaw_voice_code_voice_client.history import HistoryEntry, entry_kind, iso_time
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputChannel, OutputKind
 from gustaw_voice_code_voice_client.pcm import Pcm
-from gustaw_voice_code_voice_client.speech import SpeechItem
 
 from . import messages
 from .messages import RpcRefused
@@ -70,15 +68,6 @@ class ContentChannel:
         return deliver
 
 
-@dataclass
-class _WaitingOutput:
-    """The output whose speech items wait for the playback reports of the app."""
-    output: str
-    last: int
-    ended: asyncio.Future[None]
-    on_start: Callable[[], None]
-
-
 class Connection:
     """The connection of one user, and the ``FrontEnd`` of its conversation.
 
@@ -88,9 +77,8 @@ class Connection:
     the user does not exist any more: the connection ends.
     """
 
-    def __init__(self, user: str, client: VoiceClient, *, history_load: int, report_timeout_s: float,
-                 touch: Callable[[], None], on_restart: Callable[[], None],
-                 find_user: Callable[[], User | None], on_removed: Callable[[], None],
+    def __init__(self, user: str, client: VoiceClient, *, history_load: int, touch: Callable[[], None],
+                 on_restart: Callable[[], None], find_user: Callable[[], User | None], on_removed: Callable[[], None],
                  hello_wait_s: float = HELLO_WAIT_S, load_wait_s: float = LOAD_WAIT_S,
                  user_check_s: float = USER_CHECK_S, send_timeout_s: float = SEND_TIMEOUT_S,
                  play_margin_s: float = PLAY_MARGIN_S):
@@ -103,7 +91,6 @@ class Connection:
         self._play_margin_s = play_margin_s
         self._client = client
         self._history_load = history_load
-        self._report_timeout_s = report_timeout_s
         self._touch = touch
         self._on_restart = on_restart
         self._hello_wait_s = hello_wait_s
@@ -117,7 +104,6 @@ class Connection:
         self._replacing = False                    # the last Hello can be of another app than the known presence
         self._greeted = False                      # the known presence sent a Hello already
         self._seen_until = 0.0                     # the end of the wait of the start items for a join event
-        self._side = SpeechSide.SERVICE
         self.is_muted = False
         self._seq = 0
         self._load = 0                             # the number of the last Hello
@@ -125,10 +111,9 @@ class Connection:
         self._seen = asyncio.Event()               # the room told the join of the app
         self._ready = asyncio.Event()              # the catalog and the first state are sent
         self._loaded = asyncio.Event()             # the history entries are sent
-        self._speech_ready = asyncio.Event()       # the sounds are sent, or the audio track is there
+        self._speech_ready = asyncio.Event()       # the audio track is there
         self._history_last: EntryKey | None = None       # the last entry of the history at the connect
         self._generation = 0                       # changes at each end of a connection
-        self._waiting: _WaitingOutput | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._timer: asyncio.Task[None] | None = None
         self._user_timer: asyncio.Task[None] | None = None
@@ -288,7 +273,7 @@ class Connection:
             log.warning("The app of %s sent no Hello in %.0f s", self.user, self._hello_wait_s)
 
     def _end(self, reason: str, keep_track: bool = False) -> None:
-        """End the connection of the conversation: a waiting output ends, the playback stops.
+        """End the connection of the conversation: the playback stops.
 
         ``keep_track``: the audio track stays, for a new Hello of the same connection.
         """
@@ -297,9 +282,6 @@ class Connection:
             self._hello_timer = None
         self._stop_rejoin_timer()
         self._generation += 1
-        waiting, self._waiting = self._waiting, None
-        if waiting is not None and not waiting.ended.done():
-            waiting.ended.set_result(None)
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -315,7 +297,7 @@ class Connection:
         session = self.session
         if session is not None:
             session.clear_playback()
-            if self._side is SpeechSide.SERVICE and not keep_track:
+            if not keep_track:
                 self._spawn(session.stop_speech())
         if self.conversation is not None:
             self.conversation.end_connection()
@@ -359,17 +341,11 @@ class Connection:
                 self._check(conversation=conversation, run=run)
                 self._spawn(self._run(conversation=conversation, run=run, load=self._load))
                 return messages.encode(messages.accepted(request=run.request))
-            if method == messages.PLAYBACK:
-                self._playback(report=messages.PlaybackReport.of(body=body))
-                return messages.encode(messages.accepted(request=None))
             if method == messages.REPLAY:
                 await self._replay(conversation=conversation, replay=messages.Replay.of(body=body))
                 return messages.encode(messages.accepted(request=None))
             if method == messages.HOLD:
                 hold = messages.Hold.of(body=body)
-                waiting = self._waiting
-                if hold.active and waiting is not None and not waiting.ended.done():
-                    self._waiting = None        # a report of a speech item that the app stopped does not count
                 conversation.hold(active=hold.active)
                 return messages.encode(messages.accepted(request=None))
         except messages.MessageError as exc:
@@ -394,11 +370,9 @@ class Connection:
         conversation = self.conversation
         if conversation is None or self._sid is None:
             raise RpcRefused(messages.BAD_REQUEST, "the app is not in the room")
-        side = SpeechSide(hello.speech_side)
         if self._hello:
             # Each Hello starts the connection again: the first load comes again, with seq from 1.
-            self._end(reason="a new Hello", keep_track=side is SpeechSide.SERVICE)
-        self._side = side
+            self._end(reason="a new Hello", keep_track=True)
         self._seq = 0
         self._load = next(LOADS)
         self._hello = True
@@ -416,19 +390,17 @@ class Connection:
         if self._sid == CALL_SID:
             self._wait_join_event()             # the time for the join event starts again at each Hello
         self._start_conversation(conversation=conversation)
-        conversation.start_connection(speech_side=self._side)
-        log_capture.info("Hello of %s: speech side %s, app version %s", self.user, self._side.value,
-                         hello.app_version or "unknown")
+        conversation.start_connection()
+        log_capture.info("Hello of %s: app version %s", self.user, hello.app_version or "unknown")
         self._timer = asyncio.get_running_loop().create_task(self._segment_timer(conversation=conversation))
         if self._user_timer is None:            # the check of the presence, or a new one after an earlier Hello
             self._user_timer = asyncio.get_running_loop().create_task(self._watch_user(conversation=conversation))
         self._spawn(self._start_items(conversation=conversation, load=self._load))
         return messages.welcome(conversation=conversation.key, user=self.user,
-                                administrator=conversation.administrator, speech_side=self._side.value,
-                                load=self._load)
+                                administrator=conversation.administrator, load=self._load)
 
     async def _start_items(self, conversation: Conversation, load: int) -> None:
-        """The items after each Hello: the catalog, the state, the history, then the sounds or the track."""
+        """The items after each Hello: the catalog, the state, the history, then the track."""
         if self._opening is not None:
             with contextlib.suppress(Exception):
                 await self._opening
@@ -455,15 +427,11 @@ class Connection:
         if load != self._load or not self._hello or session is None:
             return
         self._loaded.set()
-        if self._side is SpeechSide.APP:
-            await self._send(topic=messages.SPEECH_TOPIC, load=load, item=messages.sounds_item(
-                sounds=[(number, self._client.sound(number=number)) for number in (1, 2, 3)]))
-        else:
-            try:
-                await session.start_speech()
-            except RoomError:
-                self._lost(session=session, what="the track speech")
-                return
+        try:
+            await session.start_speech()
+        except RoomError:
+            self._lost(session=session, what="the track speech")
+            return
         if load == self._load and self._hello:
             self._speech_ready.set()
             if conversation.state != SPEAKING:  # else sound 1 comes after the output, when the state changes
@@ -508,21 +476,6 @@ class Connection:
             await self._send_content(item=messages.delivery_item(request=typed.request, result="failed",
                                                                  reason=reasons[-1] if reasons else None), load=load)
 
-    def _playback(self, report: messages.PlaybackReport) -> None:
-        waiting = self._waiting
-        if waiting is None or report.output != waiting.output:
-            log_feedback.debug("Playback report of %s for an output that does not wait: %s", self.user, report.output)
-            return
-        if report.event == "started":
-            if report.index == 0:
-                waiting.on_start()
-            return
-        if report.event == "failed":
-            log_feedback.warning("The app of %s did not play the speech item %d of the output %s", self.user,
-                                 report.index, report.output)
-        if report.index >= waiting.last and not waiting.ended.done():
-            waiting.ended.set_result(None)
-
     # --- audio of the app ----------------------------------------------------------------------------------
 
     def audio(self, identity: str, pcm16k: bytes) -> None:
@@ -559,8 +512,7 @@ class Connection:
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
         session, generation = self.session, self._generation
-        if session is None or not self._hello or self._side is not SpeechSide.SERVICE \
-                or not await self._wait_load(event=self._speech_ready, load=self._load):
+        if session is None or not self._hello or not await self._wait_load(event=self._speech_ready, load=self._load):
             return
         length_s = 0.0
         try:
@@ -602,27 +554,6 @@ class Connection:
         log.warning("The room of %s did not take %s in time: the connection is lost", self.user, what)
         self.disconnected()
         self._spawn(session.leave())
-
-    async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        if self.session is None or not self._hello or not items or self._side is not SpeechSide.APP:
-            return
-        load = self._load
-        if not await self._wait_load(event=self._speech_ready, load=load):
-            return                              # as a replaced connection: the output ended
-        ended: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._waiting = _WaitingOutput(output=items[0].output, last=items[-1].index, ended=ended, on_start=on_start)
-        for item in items:
-            if not await self._send(topic=messages.SPEECH_TOPIC, item=messages.speech_item(item=item), load=load) \
-                    and not ended.done():
-                ended.set_result(None)          # no report comes for an item that was not sent
-        try:
-            await asyncio.wait_for(ended, self._report_timeout_s)
-        except asyncio.TimeoutError:
-            log_feedback.warning("No playback report of %s for the output %s in %.0f s: the output ended", self.user,
-                                 items[0].output, self._report_timeout_s)
-        finally:
-            if self._waiting is not None and self._waiting.ended is ended:
-                self._waiting = None
 
     def output_channels(self) -> Sequence[OutputChannel]:
         return [self._channel]
@@ -674,38 +605,32 @@ class Connection:
         return load == self._load and self._hello
 
     async def _send_content(self, item: JsonObject, load: int, at: str | None = None) -> None:
-        await self._send(topic=messages.CONTENT_TOPIC, item=item, load=load, at=at)
-
-    async def _send(self, topic: str, item: JsonObject, load: int, at: str | None = None) -> bool:
-        """Send one item as one text stream, with the number of its Hello. An item of an earlier Hello is not
-        sent. The content items of one Hello get an increasing ``seq``. Return True for a sent item."""
+        """Send one content item as one text stream, with the number of its Hello and an increasing ``seq``. An
+        item of an earlier Hello is not sent."""
         async with self._send_lock:
             session = self.session
             if session is None or not self._hello or load != self._load:
-                return False
+                return
             body = dict(item)
             body["load"] = load
-            if topic == messages.CONTENT_TOPIC:
-                body["seq"] = self._seq + 1
-                body["time"] = at or iso_time(seconds=time.time())
+            body["seq"] = self._seq + 1
+            body["time"] = at or iso_time(seconds=time.time())
             text = messages.encode(item=body)
             if len(text.encode()) > messages.ITEM_MAX:
                 log.warning("An item %s for %s is larger than 1 MiB: it is not sent", item.get("type"), self.user)
-                return False
+                return
             log.debug("Item %s for %s", item.get("type"), self.user)
             try:
-                sent = await self._bounded(work=session.send_text(topic, text, self.user), limit_s=self._send_timeout_s)
+                sent = await self._bounded(work=session.send_text(messages.CONTENT_TOPIC, text, self.user),
+                                           limit_s=self._send_timeout_s)
             except Exception as exc:  # noqa: BLE001 - the room can end at each time; the history keeps the entries
                 log.warning("An item %s was not sent to %s: %s", item.get("type"), self.user, exc)
-                return False
+                return
             if not sent:
                 self._lost(session=session, what=f"an item {item.get('type')}")
-                return False
-            if load != self._load:
-                return False                    # a new Hello came during the send: its numbers start at 1
-            if topic == messages.CONTENT_TOPIC:
+                return
+            if load == self._load:              # else a new Hello came during the send: its numbers start at 1
                 self._seq += 1                  # only a sent item takes a number: the numbers have no gap
-            return True
 
 
 __all__ = ["Connection", "ContentChannel", "FRONT_END", "HELLO_WAIT_S"]

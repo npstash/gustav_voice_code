@@ -152,7 +152,7 @@ flowchart TD
         FRO["frontend<br/><i>protocols FrontEndStart and RunningFrontEnd</i>"]
         subgraph SH["shared part"]
             API["shared API<br/><i>client, shared, section 6.2.1</i>"]
-            SPE["speech<br/><i>interfaces of the engines, parts of a sentence, speech items</i>"]
+            SPE["speech<br/><i>interfaces of the engines, parts of a sentence</i>"]
             ENG["engines, sounds<br/><i>Piper, Silero</i>"]
             ML["multilingual<br/><i>wordfreq</i>"]
             TRN["transcriber<br/><i>provider, HTTP</i>"]
@@ -185,7 +185,7 @@ flowchart TD
     FE -->|open a conversation, configuration, status| API
     FE -->|utterances, typed commands, commands, connection, history| CAPI
     FE -->|audio of a speaker| SEG
-    OUT -->|speech, speech items, sounds, text outputs| FE
+    OUT -->|speech, sounds, text outputs| FE
     PIPE -->|states, agent and agent chat| FE
     API --> CAPI
     CAPI --> PIPE
@@ -227,7 +227,7 @@ Shared part:
 | Component | Responsibility |
 | --- | --- |
 | shared API (`client`, `shared`) | The class of the shared part (section 6.2.1). Opens and gives the conversations by their keys. Loads the models one time. Gives the log lines of the agents to its listeners, the status and the configuration. `shared` holds what the conversations use together; `client` adds the conversations, the cleanup and the start of a process. |
-| `speech` | The interfaces of the engines (`VoiceSynthesizer`, `VoiceActivity`), the set `Engines` of a process, the parts of the speech of a sentence and the speech items. It loads no audio library: the tests give fake engines. |
+| `speech` | The interfaces of the engines (`VoiceSynthesizer`, `VoiceActivity`), the set `Engines` of a process and the parts of the speech of a sentence. It loads no audio library: the tests give fake engines. |
 | `frontend` | The protocols `FrontEndStart` and `RunningFrontEnd`: what a front end gives to process (section 5.4). |
 | `transcriber` | Sends each utterance to the audio service with HTTP (REQ-020, REQ-022, REQ-023). Behind the interface `Transcriber`; tests give a fake. One for all conversations. |
 | `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface of `speech`. Only this module and `sounds` load the audio libraries. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). The conversations share the loaded models and the one speech worker. |
@@ -259,7 +259,7 @@ Conversation part:
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
-| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech or the speech items to the front end. Drops the speech of the conversation during a hold (REQ-190). |
+| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Drops the speech of the conversation during a hold (REQ-190). |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -276,7 +276,7 @@ Conversations:
 - discord_bot opens one conversation for DISCORD_USER. Each allowed Discord user is a speaker of it (REQ-165).
 - livekit_bot opens one conversation for each user that connects, at the first connect (REQ-163).
 - The open of a conversation makes the conversation and gives it. The start of the conversation reads its entry of the state file and takes the agent session; a front end calls it one time before the first use. An open conversation keeps its `FrontEnd`.
-- A conversation has two options. The history store is on or off for its whole life. The speech side is `service` or `app` for each connection.
+- A conversation has one option: the history store is on or off for its whole life.
 - The conversations share the models, the transcriber, the broker link, the configuration and the log. They share nothing else.
 
 Segmenter:
@@ -301,7 +301,6 @@ Speech output:
 - A text of 26 s of mixed speech was made in 0.6 to 2.6 s with 2 to 4 cores (measurement of 2026-12-08, not on the target machine). Thus the speech worker stays far before the playback.
 - The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
 - The speech and the sounds are mono PCM with the sample rate of their source. The API gives the sample rate with each audio.
-- With the speech side `app`, the channel `voice` makes no speech. It cuts the text into sentences and finds the parts in another language. It gives one speech item for each sentence to the front end (REQ-180).
 - During a hold, the channel `voice` gives no part to the speech worker. At the start of a hold, it stops the work for the output that plays and for each output that waits. The stop of a replay stops the work for it too (REQ-192). The worker can finish the part that it makes at that time; no output waits for that part (REQ-190).
 
 Recording (REQ-155 to REQ-158):
@@ -333,7 +332,6 @@ Parts in another language (REQ-154):
 - SENTENCE_VOICES of the sentence language gives the voice of each language. A change of VOICES or SENTENCE_VOICES applies after a restart.
 - `split`: Piper speaks each part with the voice of its language. `engines` cuts the silence at the ends of each part to SPLIT_PAD (40 ms) and joins the parts at the sample rate of the voice of the sentence.
 - `phonemes`: the voice of the part language makes the phonemes of the part with its espeak rules. The rules are those of the accent of that voice, e.g. `en-us`. This voice makes no sound. The voice of the sentence speaks the sentence, with the part as raw phonemes (`[[ ]]` of Piper). The voices of Piper share one phoneme set.
-- A speech item (speech side `app`) gives the parts and their languages for all three methods. The app speaks them with its own speech engine.
 
 ### 5.2 discord_bot
 
@@ -405,7 +403,6 @@ flowchart TD
             AOUT["audio out"]
             CS["content sender"]
             HR["history reader"]
-            SP["speech item path"]
             RPC["requests<br/><i>RPC handlers</i>"]
         end
     end
@@ -429,36 +426,31 @@ flowchart TD
     CON -->|administrator flag, user exists| UP
     CON -->|open a conversation, connection| VC
     RPC -->|Hello| CON
-    RPC -->|playback reports| SP
     RPC -->|typed commands, command runs| VC
     AIN -->|segmenter, utterances| VC
     VC -->|speech parts| AOUT
-    VC -->|speech items| SP
     VC -->|outputs, states, command output| CS
     CON -->|start items| CS
     CON -->|start items| HR
     HR -->|last entries| VC
     HR --> CS
-    CON -->|sounds| SP
     CON -->|track speech| AOUT
     CS -->|text streams| RS
-    SP -->|text streams| RS
     AOUT -->|track speech| RS
 ```
 
 | Component | Responsibility |
 | --- | --- |
-| login endpoint (`login`, `addresses`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each address and of each user ID; blocks an address and limits a user ID to its known addresses (REQ-170, flow 7.13). `addresses` gives the address of a login: the sender of the connection, or the client that a trusted proxy names. Limits the memory of the counts and the log lines of refused logins. Asks the room link to join the room of the user. Gives the token of the token maker. |
+| login endpoint (`login`, `addresses`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each address and of each user ID; blocks an address and limits a user ID to its known addresses (REQ-170, flow 7.12). `addresses` gives the address of a login: the sender of the connection, or the client that a trusted proxy names. Limits the memory of the counts and the log lines of refused logins. Asks the room link to join the room of the user. Gives the token of the token maker. |
 | token maker (`tokens`) | Makes the token of the app for one room and one identity with TOKEN_TTL (60 s) (REQ-169). Makes the token of livekit_bot for each room that it joins. Uses the API key and the API secret of the LiveKit server (section 8.5). |
 | user store provider (`users`) | The interface of the user store: check a user ID and a password, find a user with its administrator flag. USER_STORE_PROVIDER (`file`) selects the provider. The provider `file` reads USERS_FILE (`users.yaml`) again when the file changed (section 8.8). It compares the passwords in constant time. No text of the file goes to the log. |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187, QAS-017). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
-| connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation with its speech side. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader, speech item path and requests are in this module. |
+| connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader and requests are in this module. |
 | audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
-| audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech` with speech side `service`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
+| audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
 | content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines; the status of a state item can be an ERROR line of the current agent (REQ-167). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
-| speech item path (`connection`) | With speech side `app`: sends the sounds one time at the connect (REQ-182) and each speech item with the topic `voice_code.speech`. Matches each playback report to its item. Reports the start and the end of each output to the conversation (REQ-180, REQ-181). At the start of a hold, it forgets the output that waits for its reports (REQ-191). |
-| requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.playback`, `voice_code.hold` and `voice_code.replay` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
+| requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.hold` and `voice_code.replay` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
 | front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It starts and stops the login endpoint and the room link with the shared API of voice_client. It leaves the room of a deleted user. When it stops, it leaves each room: the apps see the end at once. |
 | `settings` | The configuration keys of livekit_bot and their validators (section 8.4). A change of each key applies after a restart. |
@@ -517,7 +509,7 @@ Use of the Agent Broker:
 - New chat with no open agent session opens the stored agent session first. If it must create an agent session, the new agent session has a new agent chat already. Then it makes no second agent chat.
 - While a command runs, the Agent Broker answers the new agent chat with `409` `busy`. The command output shows a line that tells it. Nothing changes. Another `409` gives the line "no new chat" with the error.
 - The command Chats reads `GET /agents/{agent}/chats?user={user}` with the user of the conversation (REQ-188). It sorts the agent chats by `last_modified`, the newest first, and shows CHAT_LIST_MAX (20) of them.
-- A selected agent chat goes to `POST /agents/{agent}/sessions/{id}/chat` with its ID (REQ-189, flow 7.12). The answer `Session` gives the new current agent chat. `409` `busy`, `409` `chat_in_use` and `404` `not_found` give a line and no change.
+- A selected agent chat goes to `POST /agents/{agent}/sessions/{id}/chat` with its ID (REQ-189, flow 7.11). The answer `Session` gives the new current agent chat. `409` `busy`, `409` `chat_in_use` and `404` `not_found` give a line and no change.
 - A `404` for the agent session gives a new agent session with a new agent chat. If the stream reader made a new agent session already, the conversation uses that agent session.
 - The event `chat` of the session stream gives the new current agent chat, e.g. after `/clear` of the agent. The conversation keeps it and writes its ID and its workspace to the log at INFO. The event gives no output. livekit_bot sends the new state (REQ-176). The `lifecycle` notices stay outputs (section 8.2).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.
@@ -574,7 +566,7 @@ Owner check:
 
 | Operation | Description |
 | --- | --- |
-| `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the user ID (REQ-170, flow 7.13), then the user ID and the password with the user store (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (flow 7.7). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity and a token with TOKEN_TTL (60 s). |
+| `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the user ID (REQ-170, flow 7.12), then the user ID and the password with the user store (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (flow 7.7). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity and a token with TOKEN_TTL (60 s). |
 | Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in LOGIN_BODY_TIMEOUT (5 s), or a user ID that is not valid; it counts no failed login. `401` `invalid_login`: an unknown user ID or a wrong password, one answer for both; it counts one failed login of the address and one of the user ID. `429` `blocked`: the address is blocked, or the user ID is limited and the address is no known address of it; the header `Retry-After` gives the seconds until the end. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, or a user store that is not readable. |
 
 - livekit_bot compares the password in constant time. An unknown user ID takes the same time as a wrong password.
@@ -590,7 +582,7 @@ Owner check:
 - A known address of a user ID is the address of a login of that user ID that succeeded. livekit_bot keeps the last LOGIN_KNOWN_ADDRESSES_MAX (20) of each user ID.
 - A login with `429` is not checked with the user store, counts nothing and does not extend a block or a limit. During a limit, a failed login from a known address counts only for the address.
 - A login that succeeds changes no count. Thus a user cannot clear the count of an address for guesses of the password of another user ID.
-- An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table of flow 7.13 shows each case; the remaining risk is in REQ-170 and in section 11.
+- An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table of flow 7.12 shows each case; the remaining risk is in REQ-170 and in section 11.
 - The counts and the blocks of the addresses hold at most LOGIN_TRACKED_MAX (100000) addresses. The counts and the limits of the user IDs hold at most LOGIN_TRACKED_MAX (100000) user IDs. An ended entry goes at the next login. When one of the two is full, its oldest count goes, then its oldest block or limit. The count and the limit of a user ID of the user store always stay.
 - Limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds (section 11).
 - The log gets each login that succeeds at INFO with its user ID. It gets the start of a block at WARNING with the address, and the start of a limit at WARNING with the user ID. No other line holds the address of a client. It never gets a password or a token.
@@ -606,49 +598,46 @@ Owner check:
 | Participant | Identity | Publishes |
 | --- | --- | --- |
 | The app | The user ID | The audio track `microphone`: Opus, with DTX and redundant audio (RED) as the SDK defaults. RPC calls to livekit_bot. |
-| livekit_bot | LIVEKIT_IDENTITY (`voice_code.bot`) | The audio track `speech`, only with the speech side `service`. Text streams to the app. Answers to the RPC calls. |
+| livekit_bot | LIVEKIT_IDENTITY (`voice_code.bot`) | The audio track `speech`. Text streams to the app. Answers to the RPC calls. |
 
 - The room of a user is `voice_code.<user ID>`. A token of the app allows only its room, with its user ID as identity: join, publish from the source `microphone`, publish data and subscribe.
 - The token of livekit_bot allows the room that it joins: join, publish audio, publish data and subscribe. livekit_bot makes a new token for each join.
-- A join with an identity that is already in the room ends the earlier participant. Thus a new connection of the user replaces the earlier one (REQ-172, flow 7.10).
+- A join with an identity that is already in the room ends the earlier participant. Thus a new connection of the user replaces the earlier one (REQ-172, flow 7.9).
 - A `.` is not a character of a user ID. Thus no user ID is LIVEKIT_IDENTITY.
 
 | Message | Direction | Carrier | Schema | Description |
 | --- | --- | --- | --- | --- |
-| Hello | app → livekit_bot | RPC `voice_code.hello` | `Hello` → `Welcome` | The first call after each join. Gives the protocol version and the speech side (REQ-179). The answer gives the conversation. Then livekit_bot sends the start items (flow 7.7). Before Hello, livekit_bot sends no item and plays no audio. |
+| Hello | app → livekit_bot | RPC `voice_code.hello` | `Hello` → `Welcome` | The first call after each join. Gives the protocol version. The answer gives the conversation. Then livekit_bot sends the start items (flow 7.7). Before Hello, livekit_bot sends no item and plays no audio. |
 | Typed command | app → livekit_bot | RPC `voice_code.typed` | `TypedCommand` → `Accepted` | A typed command of the conversation (REQ-177). The answer comes at once. The content items `entry` and `delivery` follow. |
 | Command run | app → livekit_bot | RPC `voice_code.run` | `CommandRun` → `Accepted` | Runs a command of the list of the conversation, with its choice and its value (REQ-178). The content item `command_output` gives the output. |
-| Playback report | app → livekit_bot | RPC `voice_code.playback` | `PlaybackReport` → `Accepted` | The start or the end of the playback of a speech item (REQ-181). |
-| Hold | app → livekit_bot | RPC `voice_code.hold` | `Hold` → `Accepted` | The start or the end of a hold of the speech, e.g. for a phone call of the user (REQ-191, flow 7.14). |
-| Replay | app → livekit_bot | RPC `voice_code.replay` | `Replay` → `Accepted` | The start or the stop of the replay of a conversation entry (REQ-193, flow 7.15). |
+| Hold | app → livekit_bot | RPC `voice_code.hold` | `Hold` → `Accepted` | The start or the end of a hold of the speech, e.g. for a phone call of the user (REQ-191, flow 7.13). |
+| Replay | app → livekit_bot | RPC `voice_code.replay` | `Replay` → `Accepted` | The start or the stop of the replay of a conversation entry (REQ-193, flow 7.14). |
 | Content item | livekit_bot → app | Text stream, topic `voice_code.content` | `ContentItem` | One item in each text stream: `state`, `entry`, `history_end`, `delivery`, `catalog` or `command_output` (REQ-176, REQ-184). |
-| Speech item | livekit_bot → app | Text stream, topic `voice_code.speech` | `SpeechItem` | One item in each text stream: `speech` or `sounds` (REQ-180, REQ-182). Only with the speech side `app`. |
 
-- LiveKit keeps the order of the text streams of one sender, but an SDK can give two text streams, or two RPC calls, to its handlers at the same time. Thus no side depends on the arrival order of two streams or of two calls. The receiver puts the content items in the order of `seq`, and the speech items of one output in the order of `index`.
+- LiveKit keeps the order of the text streams of one sender, but an SDK can give two text streams, or two RPC calls, to its handlers at the same time. Thus no side depends on the arrival order of two streams or of two calls. The receiver puts the content items in the order of `seq`.
 - `seq` is 1 for the first content item of each load and increases by 1 for each sent item, with no gap and no reuse. An item that is not sent takes no number.
-- livekit_bot answers each RPC call from the state at the arrival of the call. The playback reports of one output can come in each order: the end of the last item ends the output.
+- livekit_bot answers each RPC call from the state at the arrival of the call.
 - Each Hello starts the connection again: the Welcome, then the start items with `seq` from 1. A second Hello on the same connection is allowed, e.g. after a reconnect of the SDK of the app, after the error `no_hello`, when the first item of a load did not come, or when livekit_bot joined the room again. A repeated Hello runs no command again and gives the start items of its own load only. The audio track `speech` stays.
-- Each accepted Hello gets a load number: `load` of the Welcome. One counter of the process gives the numbers; a number is never used again in the life of the process. Each content item and each speech item carries the `load` of the Hello that was the last one when the item was made. livekit_bot sends no item of an earlier load after a new Hello: a sender of an earlier load stops. The app drops an item whose `load` is not the `load` of its last Welcome.
-- A new Hello ends the output that plays or waits for a playback report, as a replaced connection does (REQ-172): the output is not sent again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
-- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for the first Hello after a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot writes a WARNING and sends nothing again: the app can have no items, and a new Hello gives them. A second Hello with a known participant can come from an app that replaces it, and the events of the room can come after the Hello. Thus, when the known participant leaves in JOIN_EVENT_WAIT (10 s) after such a Hello, the connection stays and the start items wait for the join event. Without a join event in this time, the connection ends. A repeated Hello of the same app waits PRESENCE_GRACE (2 s) for its start items. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.10).
+- Each accepted Hello gets a load number: `load` of the Welcome. One counter of the process gives the numbers; a number is never used again in the life of the process. Each content item carries the `load` of the Hello that was the last one when the item was made. livekit_bot sends no item of an earlier load after a new Hello: a sender of an earlier load stops. The app drops an item whose `load` is not the `load` of its last Welcome.
+- A new Hello ends the output that plays, as a replaced connection does (REQ-172): the output is not played again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
+- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for the first Hello after a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot writes a WARNING and sends nothing again: the app can have no items, and a new Hello gives them. A second Hello with a known participant can come from an app that replaces it, and the events of the room can come after the Hello. Thus, when the known participant leaves in JOIN_EVENT_WAIT (10 s) after such a Hello, the connection stays and the start items wait for the join event. Without a join event in this time, the connection ends. A repeated Hello of the same app waits PRESENCE_GRACE (2 s) for its start items. A later join event is a new connection: it ends the earlier one and waits for its Hello (flow 7.9).
 - The SDK can give a call to livekit_bot after the leave event of its app. livekit_bot then knows an app only from a call, and no leave event comes for it. Thus an app that is known only from a call must get its join event in JOIN_EVENT_WAIT (10 s); each Hello starts this time again. Without the join event, the connection ends, no start item is sent and ROOM_KEEP (60 s) starts.
 - While livekit_bot is not in the room, e.g. it leaves a lost room, it refuses each call with `bad_request`: no item can follow a Welcome. The app sends Hello again.
 - A new entry waits for its history write before livekit_bot selects its load. Thus an entry that comes with no connection, and whose write ends after the history read of the next Hello, goes out as a new entry of that Hello. An entry that the read holds is not sent again.
-- An output that comes before the end of the first load waits for it: an entry waits for `history_end`, the speech waits for the sounds or the track `speech`. When the step does not come in LOAD_WAIT (20 s), or the load ends, the output ends and is not sent. A WARNING tells the timeout. An entry stays in the history.
-- The room must take an item in SEND_TIMEOUT (10 s), and an audio part in the length of the part and PLAY_MARGIN (10 s). The playback of an output must end in the length of its audio and PLAY_MARGIN (10 s). The room must take the track `speech` in PUBLISH_TIMEOUT (10 s). Else the connection is lost: livekit_bot writes a WARNING, leaves the room and joins again (flow 7.11). The item is not sent again; an entry stays in the history.
-- A speech item that the room did not take ends its output at once: no playback report can come for it.
+- An output that comes before the end of the first load waits for it: an entry waits for `history_end`, the speech waits for the track `speech`. When the step does not come in LOAD_WAIT (20 s), or the load ends, the output ends and is not sent. A WARNING tells the timeout. An entry stays in the history.
+- The room must take an item in SEND_TIMEOUT (10 s), and an audio part in the length of the part and PLAY_MARGIN (10 s). The playback of an output must end in the length of its audio and PLAY_MARGIN (10 s). The room must take the track `speech` in PUBLISH_TIMEOUT (10 s). Else the connection is lost: livekit_bot writes a WARNING, leaves the room and joins again (flow 7.10). The item is not sent again; an entry stays in the history.
 - Each text of a message of the app and of the Agent Broker that UTF-8 cannot hold, e.g. a half of a surrogate pair, gets the replacement character U+FFFD when it enters.
 - An RPC call that livekit_bot refuses gives an RPC error with a code of section 8.9 and a short message. The app shows the message.
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent: livekit_bot writes a WARNING. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
 - The mute of the track `microphone` is a track event of LiveKit, not a message (REQ-175). The state item shows it.
 - A hold needs a Hello before it. The value that the hold has changes nothing. The answer comes at once; a state item with the new `hold` follows. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends `voice_code.hold` with `active` true again after each Welcome while its phone call is active.
-- At the start of a hold, livekit_bot clears the audio of the track `speech` that waits. With the speech side `app`, the app stops its speech and drops the speech items that it has. livekit_bot forgets the output that waits for its playback reports: a later report for it, also `failed`, changes nothing. The app sends the hold before it stops its speech.
-- During a hold, livekit_bot plays no audio and sends no speech item: no output waits for the room or for a playback report. Thus PLAYBACK_REPORT_TIMEOUT (300 s) and PLAY_MARGIN (10 s) do not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
+- At the start of a hold, livekit_bot clears the audio of the track `speech` that waits.
+- During a hold, livekit_bot plays no audio: no output waits for the room. Thus PLAY_MARGIN (10 s) does not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
 - The first outputs after a Hello wait for the first load. A hold that comes in this time drops them.
 - Sound 1 at the end of the first load comes only when the state is not Speaking.
 - A replay needs a Hello before it. The ID is the `id` of a content item `entry`: the ID of the history store. livekit_bot reads the entry from the history store before it answers. A state item with the new `replay` follows. The value `null` tells that the replay ended or was stopped.
-- The stop of a replay that does not play or wait changes nothing. At the stop of a replay that plays, livekit_bot clears the audio of the track `speech` that waits. With the speech side `app`, the app stops its speech of the replay.
+- The stop of a replay that does not play or wait changes nothing. At the stop of a replay that plays, livekit_bot clears the audio of the track `speech` that waits.
 - A livekit_bot before the version 0.1.3 does not know `voice_code.hold`, and one before 0.2.0 does not know `voice_code.replay`: it refuses the call with `bad_request`. Before 0.2.0, a hold keeps outputs and plays them after its end.
 - Without a Hello in HELLO_WAIT (10 s) after the join, livekit_bot writes a WARNING and waits further. It sends nothing.
 
@@ -664,7 +653,7 @@ Owner check:
 - The SDK gives the audio of the app with `AudioStream` at 16 kHz mono, in frames of 10 ms. Silence (DTX), mute and a broken path all give no frames. livekit_bot finds a mute and a loss from the events and the connection state, not from the frames.
 - The SDK plays the audio of livekit_bot from `AudioSource`. The source takes only frames with the sample rate and the channels of its creation: SPEECH_RATE (48000 Hz), mono. The voices have other rates, and one output can have parts of different rates: livekit_bot converts each part. At the end of an output it also plays the rest of the resampler; a cut output leaves no rest. One producer task writes the frames. `clear_queue()` stops a playback at once. `wait_for_playout` is a local timer: the end of a playback is an estimate.
 - A lone participant keeps a room open. livekit_bot leaves the room of a user ROOM_KEEP (60 s) after its last connection (REQ-171).
-- livekit_bot does not use the reconnect of the SDK. When the SDK reports a broken connection, livekit_bot leaves the room and joins again every LIVEKIT_REJOIN (5 s) (flow 7.11).
+- livekit_bot does not use the reconnect of the SDK. When the SDK reports a broken connection, livekit_bot leaves the room and joins again every LIVEKIT_REJOIN (5 s) (flow 7.10).
 
 **Commands: configuration.** The configuration commands of each front end change the files of section 8.4 (REQ-101 to REQ-105).
 
@@ -721,19 +710,18 @@ Conversation part, one for each conversation:
 | Speech while working | Takes the audio of a speaker while the agent works. Speech gives the latest status at once (REQ-037). |
 | End sound | Plays sound 2: the front end ended an utterance (REQ-030). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
-| Connection | Starts and ends a voice connection of the conversation, with its speech side: `service` or `app` (REQ-179). The start starts a recording (REQ-155). Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
+| Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
 | Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, and gives its text as a `reply` to the channel `voice` only. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
 | History | Gives the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first (REQ-184). Empty without a history store. |
 | Start | Reads the entry of the state file, takes the agent session of the current agent and starts the pipeline. The front end calls it one time after the open. After an error, a second call starts again: livekit_bot writes an ERROR and starts the conversation again at the next Hello or typed command. A command that comes before the first start waits for it. When the start fails, each waiting command and each new one fails with the reason `unreachable`, until the next start. |
-| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; the speech items of each output with the speech side `app`, with a callback for the start of the playback; each change of the state; each change of the agent, of its state, of the agent chat, of the latest status, of the hold or of the replay. A cancel of the playback call, or of the call with the speech items, is the start of a hold or the stop of a replay: the front end stops the playback at once. |
+| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; each change of the state; each change of the agent, of its state, of the agent chat, of the latest status, of the hold or of the replay. A cancel of the playback call is the start of a hold or the stop of a replay: the front end stops the playback at once. |
 | Output channels | The front end gives its own output channels, e.g. the text channel. The voice client adds the channel `voice`, the channel `recording`, and the channel `history` when the history store is on (section 5.1). |
 
 - The front end plays the audio of the output callbacks. It converts the audio to its own format.
 - The API gives one output at a time, as a stream of parts. The front end plays the parts without pauses. When the next part is not there yet, it plays silence until the part comes. It reports the end of the playback when the stream ends and its last part was played.
-- With the speech side `app`, the API gives the speech items of one output to the front end. The front end returns when the app reports the end of the last item, or when the connection ends. It reports the start of the first item (REQ-181).
 - The administrator flag is an option of the conversation. discord_bot gives `true`. livekit_bot gives the flag of the user store, and reads it again at each join, at each call of the app and when a command runs (section 8.8). The conversation asks the reader of the front end for the present flag when an ERROR log line of its current agent comes: livekit_bot reads the user store then. Without a reader, the flag is the last value that the front end gave.
 - The command-line mode is a front end of this API too (`cli`).
 
@@ -741,10 +729,10 @@ Conversation part, one for each conversation:
 
 - Each channel delivers one output at a time, in the order of the outputs. An output takes its turn in each channel when it is sent, before the channel does its work for it, e.g. the speech. Thus an output whose speech is ready first does not go first. The channel makes the speech of the next output while the earlier one plays. The turn of an output ends also when the output fails, is dropped or is cancelled.
 - The sender of an output can drop it while it waits: `send` takes a function `wanted`. Each channel asks it after the wait for its turn and after the gap. An output that is not wanted any more is not delivered and starts no gap. A delivery that started ends normally.
-- `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap; with the speech side `app`, its speech items are not sent. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays, or whose speech items the app has, ends first (REQ-033).
+- `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays ends first (REQ-033).
 - The channel `recording` has no gap: it can hold the line of a cue that the channel `voice` dropped.
 - A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
-- The channel `voice` accepts each kind but `input`. It plays the speech or gives the speech items, as the speech side of the connection says. Without a connection it makes no speech and delivers nothing. When the speech side changes while an output waits for the channel, the channel makes the output again for the new side. During a hold it delivers nothing (function "Hold"). A dropped output is a delivered output for the gap of the channel.
+- The channel `voice` accepts each kind but `input`. It plays the speech and the sounds. Without a connection it makes no speech and delivers nothing. During a hold it delivers nothing (function "Hold"). A dropped output is a delivered output for the gap of the channel.
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice` and an `input` with the mode `voice`; it writes an `input` as a quote block.
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
 - The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
@@ -767,7 +755,7 @@ Conversation part, one for each conversation:
 | `engines` | Voices and voice activity detection; speech of a sentence with parts in other languages | `feedback`, `segmenter` |
 | `multilingual` | Sentence and its language in; parts with their languages out | pipeline, `feedback` |
 | `guard` | Apply the guard phrase to a text | pipeline |
-| `feedback` | Say a text as a stream of parts, as speech items, or as a message key; a sound; status cues | pipeline |
+| `feedback` | Say a text as a stream of parts or as a message key; a sound; status cues | pipeline |
 | `sounds` | PCM of sounds 1, 2 and 3 | shared API, `feedback` |
 | `resample` | Convert the parts of one output to one sample rate | `audio` of discord_bot, `livekit_sdk` |
 | `recording` | Start and end a recording; record an input or an output; delete old recordings | pipeline, conversation API, shared API |
@@ -796,7 +784,6 @@ Conversation part, one for each conversation:
 | audio out | Publish the track `speech`; play a stream of parts | `connection`, through the `FrontEnd` |
 | content sender | Send a content item to the app | `connection`, channel `content` |
 | history reader | Send the last entries at a connect | `connection` |
-| speech item path | Send the sounds and the speech items; match the playback reports | `connection`, through the `FrontEnd` |
 | requests | Handle the RPC methods of section 6.1 | room server |
 | `cli` | Command-line entry point | `run.sh cli` |
 | `install_pycord` | Install the pinned Pycord archive | image build |
@@ -1025,10 +1012,10 @@ sequenceDiagram
     participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client
-    APP->>LK: RPC voice_code.hello (protocol, speech side)
+    APP->>LK: RPC voice_code.hello (protocol)
     LK->>LB: RPC voice_code.hello
-    LB->>VC: start the connection with the speech side
-    LB-->>LK: Welcome (load, conversation, administrator, speech side)
+    LB->>VC: start the connection
+    LB-->>LK: Welcome (load, conversation, administrator)
     LK-->>APP: Welcome
     opt the join event of the app did not come yet
         LB->>LB: wait at most JOIN_EVENT_WAIT, or PRESENCE_GRACE with an older participant
@@ -1038,25 +1025,20 @@ sequenceDiagram
     LB->>VC: last HISTORY_LOAD entries
     VC-->>LB: entries, oldest first
     LB->>LK: one entry item for each entry, then history_end
-    opt speech side app
-        LB->>LK: speech item sounds (sounds 1, 2 and 3)
-    end
-    opt speech side service
-        LB->>LK: publish the track speech
-        LB->>LB: wait at most SUBSCRIBE_WAIT until the app has the track
-    end
+    LB->>LK: publish the track speech
+    LB->>LB: wait at most SUBSCRIBE_WAIT until the app has the track
     VC->>LB: sound 1, state Listening
-    LB->>LK: sound 1 (audio or speech item), state
+    LB->>LK: sound 1 on the track speech, state
     LK->>APP: each text stream and the track speech, in their order
 ```
 
 - The LiveKit server carries each message between the app and livekit_bot. Caddy carries the login and the signalling of the app.
-- The app sends Hello after each join, also after a rejoin. Each Hello sends the start items again. The app replaces its content with them (flow 7.10).
+- The app sends Hello after each join, also after a rejoin. Each Hello sends the start items again. The app replaces its content with them (flow 7.9).
 - The content items of one load have an increasing `seq`, from 1 after each Hello.
 - A Hello can come before the join event of its app (section 6.1). Each output waits for the end of the first load, at most LOAD_WAIT (20 s).
 - A login gives a new token. The SDK of the app resumes a short break with the same connection, without a login (QAS-003 of the app).
 
-### 7.8 Spoken command through the room, speech on the service
+### 7.8 Spoken command through the room
 
 From the utterance to the command:
 
@@ -1117,60 +1099,7 @@ sequenceDiagram
 - The history channel writes the input and the reply also when the connection ends before them (QAS-018).
 - The end of the playback is an estimate of the SDK of livekit_bot (`wait_for_playout`), not a report of the app.
 
-### 7.9 Spoken command through the room, speech on the app
-
-The speech items:
-
-```mermaid
-sequenceDiagram
-    participant APP as App
-    participant LK as LiveKit server
-    participant LB as livekit_bot
-    participant VC as Voice client, conversation
-    participant AB as Agent Broker
-    Note over APP,VC: the utterance and the command as in flow 7.8
-    AB-->>VC: SSE reply
-    VC->>LB: output reply
-    LB->>LK: content item entry (reply)
-    LK->>APP: content item entry (reply)
-    VC->>VC: cut into sentences, parts in another language
-    VC->>LB: speech items of the output
-    LB->>LK: speech item 0, then speech item 1 (last)
-    LK->>APP: speech items 0 and 1, in their order
-```
-
-The playback reports:
-
-```mermaid
-sequenceDiagram
-    participant APP as App
-    participant LK as LiveKit server
-    participant LB as livekit_bot
-    participant VC as Voice client, conversation
-    APP->>APP: speech engine of the app speaks item 0
-    APP->>LK: RPC voice_code.playback (item 0, started)
-    LK->>LB: playback report
-    LB->>VC: start of the playback
-    APP->>LK: RPC voice_code.playback (item 0, ended)
-    LK->>LB: playback report
-    APP->>APP: speech engine of the app speaks item 1
-    APP->>LK: RPC voice_code.playback (item 1, started), then (item 1, ended)
-    LK->>LB: playback reports
-    LB->>VC: end of the playback
-    VC->>VC: wait OUTPUT_GAP
-    VC->>LB: sound 1 as a speech item
-    LB->>LK: speech item sound 1
-    LK->>APP: speech item sound 1
-    APP->>LK: RPC voice_code.playback (started, then ended)
-    LK->>LB: playback reports
-```
-
-- The app reports the start and the end of each speech item. The start of the first item and the end of the last item go to the conversation.
-- The voice client makes no audio for the conversation. livekit_bot publishes no track `speech`.
-- The app plays a sound from the audio that it got at the connect (REQ-182).
-- No report of the end in PLAYBACK_REPORT_TIMEOUT (300 s) ends the output with a WARNING (REQ-180).
-
-### 7.10 Connection replaced by a second device
+### 7.9 Connection replaced by a second device
 
 ```mermaid
 sequenceDiagram
@@ -1205,7 +1134,7 @@ sequenceDiagram
 - The order of the Hello of device 2, the leave of device 1 and the join event of device 2 can differ: section 6.1 gives the behaviour.
 - A join with an identity in the room ends the earlier participant: verified with LiveKit server 1.14.0 and two clients of the Python SDK (integration test of 2026-12-15).
 
-### 7.11 Reconnect of livekit_bot after a restart of the LiveKit server
+### 7.10 Reconnect of livekit_bot after a restart of the LiveKit server
 
 ```mermaid
 sequenceDiagram
@@ -1248,7 +1177,7 @@ sequenceDiagram
 - One join of a room runs at a time: two joins with one identity end each other. A login waits for an open join of its room.
 - A login during the outage gives `503` `unavailable` (REQ-187).
 
-### 7.12 Switch of the agent chat
+### 7.11 Switch of the agent chat
 
 ```mermaid
 sequenceDiagram
@@ -1276,7 +1205,7 @@ sequenceDiagram
 
 - The agent session and its ID stay. The next command of the conversation goes to the selected agent chat (REQ-189).
 
-### 7.13 Failed login and block
+### 7.12 Failed login and block
 
 The block of an address:
 
@@ -1359,9 +1288,9 @@ What a person gets:
 - The counts, the blocks, the limits and the known addresses live in the memory of the process. A restart of the process clears them.
 - A connection that exists continues during a block and during a limit.
 
-### 7.14 Hold of the speech during a phone call
+### 7.13 Hold of the speech during a phone call
 
-The start of the hold and an output during it, with the speech side `service`:
+The start of the hold and an output during it:
 
 ```mermaid
 sequenceDiagram
@@ -1404,13 +1333,12 @@ sequenceDiagram
 ```
 
 - The hold is the operation "Hold" of the conversation API (section 6.2.1). The channel `voice` of the conversation does the work (REQ-190).
-- With the speech side `app`, the conversation cancels the wait for the playback reports in place of the audio. The app stops its speech itself (REQ-191).
 - The content items of the entries go to the app during the hold, as in flow 7.8. Only the speech is dropped.
 - A Hello or the end of the connection ends the hold. The app sends the hold again after each Welcome while the call is active. The speech waits for the first load (section 6.1): thus nothing is played before this hold.
 
-### 7.15 Replay of an entry
+### 7.14 Replay of an entry
 
-With the speech side `service`, while no other output plays:
+While no other output plays:
 
 ```mermaid
 sequenceDiagram
@@ -1467,10 +1395,10 @@ State of each conversation:
 | Item | Where | Content |
 | --- | --- | --- |
 | Key and user | memory | `<front end ID>/<user ID>` and the user ID |
-| Options | memory | The history store on or off; the administrator flag; the speech side of the connection |
+| Options | memory | The history store on or off; the administrator flag |
 | Hold | memory | The hold of the speech of the connection, on or off |
 | Replay | memory | The ID of the history entry that is replayed or waits for it, or none |
-| Connection | memory | No connection, or a voice connection with its speech side |
+| Connection | memory | No connection, or a voice connection |
 | Conversation state | memory | Listening, Working or Speaking |
 | Current language | memory | The language of the last reply, at start DEFAULT_LANGUAGE (`en`) |
 | Latest status | memory | The last `status` event of the agent session |
@@ -1479,7 +1407,6 @@ State of each conversation:
 | Current agent chat | memory | The current agent chat of the agent session of the current agent: its ID, title, workspace and model |
 | Session clients | memory | The session client of the current agent; for a short time after a change of agent, also the old one |
 | Current recording | memory | The folder of the recording of the voice connection, or none |
-| Waiting output | memory | With the speech side `app`: the speech items of the output that waits for its playback reports |
 
 **State file.** The JSON file `state/agents.json` in the state folder (section 8.6):
 
@@ -1568,7 +1495,7 @@ At start, the process merges the default files of all components. The local valu
 | `server` | voice_client | BROKER_URL (`https://localhost:38443`), the certificate of the Agent Broker, the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT and AGENT_KITS; CHAT_LIST_MAX (20) |
 | `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
-| `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s), PLAYBACK_REPORT_TIMEOUT (300 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
+| `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
 | `login` | livekit_bot | LOGIN_LISTEN (`127.0.0.1`), a list, LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min), LOGIN_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start. |
 | `users` | livekit_bot | USER_STORE_PROVIDER (`file`), USERS_FILE (`users.yaml`) |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
@@ -1700,27 +1627,22 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | Schema | Field | Type | Content |
 | --- | --- | --- | --- |
 | `Hello` | `protocol` | integer | The version of the room protocol: `1` |
-| | `speech_side` | string? | `service` or `app`; missing gives `service` (REQ-179) |
 | | `app_version` | string? | The version of the app, for the log |
 | `Welcome` | `protocol` | integer | `1` |
 | | `load` | integer | The load number of this Hello (section 6.1) |
 | | `conversation` | string | The key of the conversation, `livekit/<user ID>` |
 | | `user` | string | The user ID |
 | | `administrator` | boolean | The user gets the global commands (REQ-167) |
-| | `speech_side` | string | The speech side of the connection |
 | `TypedCommand` | `request` | string | An ID that the app makes, 1 to 64 characters |
 | | `text` | string | The text of the command |
 | `CommandRun` | `request` | string | An ID that the app makes, 1 to 64 characters |
 | | `command` | string | The ID of a command of the catalog |
 | | `choice` | integer? | The number of a choice of the last output of this command |
 | | `value` | string? | The value of the choice, e.g. a log level or a configuration value |
-| `PlaybackReport` | `output` | string | The output ID of the speech item |
-| | `index` | integer | The index of the speech item |
-| | `event` | string | `started`, `ended` or `failed`; `failed` counts as `ended` and gives a WARNING. A report for an output that a hold stopped changes nothing |
 | `Hold` | `active` | boolean | `true` starts the hold of the speech, `false` ends it |
 | `Replay` | `entry` | integer | The `id` of a content item `entry`, at least 1 |
 | | `active` | boolean | `true` starts the replay, `false` stops it |
-| `Accepted` | `request` | string? | The ID of the call; `null` for a playback report, a hold and a replay |
+| `Accepted` | `request` | string? | The ID of the call; `null` for a hold and a replay |
 
 RPC errors of livekit_bot:
 
@@ -1783,29 +1705,6 @@ RPC errors of livekit_bot:
 | | `current` | string? | The current value, e.g. of a configuration key |
 | | `note` | string? | A short note about the choice: `now` or `restart` tells when a change of a configuration key applies |
 | | `input` | string | `none`: the choice alone runs the step; `text`: the step needs a `value` |
-
-**Speech items** (topic `voice_code.speech`, only with the speech side `app`):
-
-| Schema | Field | Type | Content |
-| --- | --- | --- | --- |
-| `speech` | `type` | string | `speech` |
-| | `load` | integer | The load number of the Hello of the item |
-| | `output` | string | The ID of the output, unique in the conversation |
-| | `index` | integer | 0 for the first item of the output, then +1 |
-| | `last` | boolean | The last item of the output |
-| | `kind` | string | `reply`, `notice`, `message`, `cue` or `sound` |
-| | `text` | string | The sentence; empty for a sound |
-| | `language` | string | The language of the sentence |
-| | `parts` | list of `SpeechPart` | The parts of the sentence in their order; one part with the language of the sentence when no part is in another language |
-| | `sound` | integer? | `sound` only: 1, 2 or 3 |
-| | `replay` | integer? | The ID of the conversation entry that the output speaks again; `null` for each other output (REQ-193) |
-| `sounds` | `type` | string | `sounds` |
-| | `load` | integer | The load number of the Hello of the item |
-| | `sounds` | list of `Sound` | Sounds 1, 2 and 3 |
-| `SpeechPart` | `text` | string | The text of the part |
-| | `language` | string | The language of the part |
-| `Sound` | `number` | integer | 1, 2 or 3 |
-| | `wav` | string | The sound as a WAV file, mono 16-bit PCM, in base64 |
 
 ## 9. Deployment
 
@@ -1969,7 +1868,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
 - **MISSING:** the selection of the segmenter with SEGMENTER_PROVIDER (REQ-145, [#61](https://github.com/npstash/gustaw_voice_code/issues/61)).
 - **MISSING:** the health line of each conversation and of livekit_bot (REQ-093, [#62](https://github.com/npstash/gustaw_voice_code/issues/62)). discord_bot writes the only health line, for its own conversation.
 - The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustaw_voice_code/issues/44)).
-- The remaining risk of the login limit (REQ-170, flow 7.13, [#56](https://github.com/npstash/gustaw_voice_code/issues/56)):
+- The remaining risk of the login limit (REQ-170, flow 7.12, [#56](https://github.com/npstash/gustaw_voice_code/issues/56)):
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
   - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
   - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.

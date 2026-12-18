@@ -52,8 +52,7 @@ class EntryKey:
 class Output:
     """One item for the user.
 
-    ``sound``: the number of the sound of a SOUND. ``mode``: the mode of an INPUT. ``original``: for a spoken
-    input, the transcription before the guard. ``not_sent``: a spoken input that did not go to the agent.
+    ``mode``: the mode of an INPUT. ``original``: for a spoken input, the transcription before the guard. ``not_sent``: a spoken input that did not go to the agent.
     ``notice_kind``: the kind of a NOTICE of an agent. ``entry`` gives the key of the history entry of the
     output, or None when the history store failed; it is None for an output without a history entry.
     ``replay``: the ID of the history entry that this output speaks again.
@@ -62,7 +61,6 @@ class Output:
     text: str = ""
     language: str = "en"
     pcm: Pcm | None = None   # only for SOUND
-    sound: int = 0
     mode: str = ""
     original: str | None = None
     not_sent: bool = False

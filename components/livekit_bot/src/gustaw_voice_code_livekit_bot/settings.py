@@ -65,7 +65,6 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "livekit.token_ttl_s": cfg.number_range(10, 3600),
     "livekit.room_keep_s": cfg.number_range(1),
     "livekit.rejoin_s": cfg.number_range(0.1),
-    "livekit.playback_report_timeout_s": cfg.number_range(1),
     API_KEY_KEY: cfg.secret_ref,
     API_SECRET_KEY: cfg.secret_ref,
     "login.listen": _addresses,
