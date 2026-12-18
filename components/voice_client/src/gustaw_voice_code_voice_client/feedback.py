@@ -13,7 +13,6 @@ import asyncio
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
 
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
@@ -266,7 +265,7 @@ class Feedback:
 
     async def sound(self, pcm: Pcm) -> None:
         """Play a sound."""
-        await self.outputs.send(Output(OutputKind.SOUND, pcm=pcm))
+        await self.outputs.send(Output(kind=OutputKind.SOUND, pcm=pcm))
 
     async def say_key(self, key: str) -> None:
         await self.say(message(key, self.language))

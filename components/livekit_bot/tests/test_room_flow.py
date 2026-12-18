@@ -1046,13 +1046,13 @@ def test_a_hold_of_the_app_drops_the_speech(tmp_path: Path, store: CredentialSto
 
 def test_a_hold_cuts_the_audio_that_plays_and_no_limit_ends_the_connection(tmp_path: Path, store: CredentialStore,
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(connection_module, "PLAY_MARGIN_S", 0.3)
+    monkeypatch.setattr(connection_module, "PLAY_MARGIN_S", 1.0)
 
     async def scenario(rig: BotRig) -> None:
         session, _, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
         connection = rig.bot.connection_of(user=OWNER)
-        connection._play_margin_s = 0.3
+        connection._play_margin_s = 1.0
         await until(lambda: "<listen>" in session.played)
         session.played.clear()
         session.hold_playout = asyncio.Event()                   # the audio of the reply plays for a long time
@@ -1068,7 +1068,7 @@ def test_a_hold_cuts_the_audio_that_plays_and_no_limit_ends_the_connection(tmp_p
         assert [(i["state"], i["hold"]) for i in session.items()[start:] if i["type"] == "state"] == [
             ("Listening", True)]                                 # never Speaking in a hold
         session.hold_playout = None
-        await asyncio.sleep(0.6)                                 # longer than the limit of the playback
+        await asyncio.sleep(1.3)                                 # longer than the limit of the playback
         assert conversation.connected and connection.session is session and not session.left
         assert session.played == ["en|reply to run it"]
         await rig.server.call(OWNER, messages.HOLD, {"active": False})

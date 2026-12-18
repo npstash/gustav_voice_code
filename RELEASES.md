@@ -3,22 +3,22 @@
 ## 0.2.1 — 2026-12-18 — a6f45a759425
 
 ### Functional changes
-- Hello has only the protocol and the version of the app. Welcome has only the protocol, the conversation, the user, the administrator flag and the load.
+- The service sends all content to the app on one topic, `voice_code.content`.
 
-## 0.2.0 — 2026-12-17 — e3c899d4dc9c
+## 0.2.0 — 2026-12-17 — b52aee8ecd71
 
 ### Functional changes
 - A hold drops the speech. The service does not speak after the hold what came or played during it (REQ-190).
 - The app can replay a history entry. The service makes the speech again (REQ-192, REQ-193).
 - A replay waits in the same queue as other speech. A hold, a new Hello or the end of the connection stops it.
 
-## 0.1.4 — 2026-12-16 — b52aee8ecd71
+## 0.1.4 — 2026-12-16 — 9a774faf1f3c
 
 ### UI changes
 - The command menu shows that a change of `server.reconnect_s` and `history.load` applies only after a restart (UI-02).
 - The command menu shows that a change of `history.retention_days` applies at once (UI-02).
 
-## 0.1.3 — 2026-12-15 — 7b0e868fc86b
+## 0.1.3 — 2026-12-15 — 50519efca3b4
 
 ### Functional changes
 - The app can hold the speech of its conversation during a phone call. Commands still go to the agent (REQ-190, REQ-191).
@@ -28,7 +28,7 @@
 - A channel keeps the order of its outputs after a hold.
 - Outputs that were not spoken to their end before the connection ends are kept for the next connection.
 
-## 0.1.2 — 2026-12-15 — 50519efca3b4
+## 0.1.2 — 2026-12-15 — ddb7c0d9354b
 
 ### Functional changes
 - The login limit counts failed logins for each network address and for each user ID (REQ-170).
@@ -40,13 +40,13 @@
 - An app that the service knows only from a call must send its join event in time. Else its connection ends.
 - A new history entry goes to the app only after its history write.
 
-## 0.1.1 — 2026-12-15 — 6aa39c2fabfd
+## 0.1.1 — 2026-12-15 — 1a3bd12c5a7b
 
 ### Bug fixes
 - The app gets speech of each sample rate. The service converts each output to the rate of the speech track (REQ-174).
 - A new device of the same user keeps its connection when the leave event of the earlier device comes late (REQ-172).
 
-## 0.1.0 — 2026-12-15 — 374c784583e8
+## 0.1.0 — 2026-12-15 — 50701097d413
 
 ### Functional changes
 - The service serves several conversations at the same time. Each conversation has one front end and one user (REQ-162, REQ-163).
@@ -68,7 +68,7 @@
 - After a restart of the LiveKit server, the conversations and agent sessions stay (QAS-017).
 - A reply while the app is away is in the history at the next connect (QAS-018).
 
-## 0.0.4 — 2026-12-14 — c718619be270
+## 0.0.4 — 2026-12-14 — c49634a32708
 
 ### Functional changes
 - The service names its user in each call to the Agent Broker.
@@ -80,7 +80,7 @@
 - An older read of a session does not overwrite a newer chat.
 - The service reads the current chat at each connect of the session stream.
 
-## 0.0.3 — 2026-12-14 — c49634a32708
+## 0.0.3 — 2026-12-14 — 00c9e50c3949
 
 ### Functional changes
 - Each language has a list of voices. Each sentence language names its voice for each language (REQ-154).
@@ -98,12 +98,12 @@
 ### Quality attributes
 - The end of an utterance comes sooner: VAD_THRESHOLD is 0.3 and END_TOLERANCE is 500 ms (QAS-014).
 
-## 0.0.2 — 2026-12-11 — 0965585df165
+## 0.0.2 — 2026-12-11 — 7aef0ffd17bc
 
 ### Functional changes
 - The service reads its secrets through the credential daemon of maya-auth 0.0.5 (REQ-104).
 
-## 0.0.1 — 2026-12-11 — 293362eb1ae9
+## 0.0.1 — 2026-12-11 — 7d12a696a66a
 
 ### Functional changes
 - A Discord bot joins the voice channel and sends spoken commands to an agent of the Agent Broker (REQ-011, REQ-025).

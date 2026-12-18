@@ -1097,7 +1097,7 @@ sequenceDiagram
 
 - The status cues and the messages go the same way as the speech of the reply. They are no content entries. The latest status is a field of the state item.
 - The history channel writes the input and the reply also when the connection ends before them (QAS-018).
-- The end of the playback is an estimate of the SDK of livekit_bot (`wait_for_playout`), not a report of the app.
+- The end of the playback is an estimate of the SDK of livekit_bot (`wait_for_playout`).
 
 ### 7.9 Connection replaced by a second device
 

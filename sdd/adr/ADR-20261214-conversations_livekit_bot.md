@@ -20,7 +20,7 @@ The owner wants a second front end: an own Android app. The app connects over We
 Voice code gets conversations, users and the front end livekit_bot.
 
 - **Conversations.** A front end opens a conversation for itself and one user. A conversation has its own state, command queue, outputs, current agent, history and recordings. It stays when its connection ends. A command and its outputs stay in its conversation. Nothing is mirrored between conversations.
-- **One API for each front end.** No part of the API of voice_client exists for one front end only. A front-end need is a generic option of a conversation: the history store and the speech side.
+- **One API for each front end.** No part of the API of voice_client exists for one front end only. A front-end need is a generic option of a conversation, e.g. the history store.
 - **Discord.** discord_bot opens one conversation with a fixed key. It gives it the commands of each allowed Discord user.
 - **Agents.** The current agent is a setting of each conversation. AGENT is one default for all conversations. Each conversation has one agent session for each agent that it used. Two conversations never share an agent session. A stored agent session of another user is deleted and replaced.
 - **Agent chats.** The list, the switch and the new agent chat are commands of the API for each front end.

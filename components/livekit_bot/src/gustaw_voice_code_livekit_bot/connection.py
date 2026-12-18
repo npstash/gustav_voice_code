@@ -621,8 +621,8 @@ class Connection:
                 return
             log.debug("Item %s for %s", item.get("type"), self.user)
             try:
-                sent = await self._bounded(work=session.send_text(messages.CONTENT_TOPIC, text, self.user),
-                                           limit_s=self._send_timeout_s)
+                work = session.send_text(topic=messages.CONTENT_TOPIC, text=text, identity=self.user)
+                sent = await self._bounded(work=work, limit_s=self._send_timeout_s)
             except Exception as exc:  # noqa: BLE001 - the room can end at each time; the history keeps the entries
                 log.warning("An item %s was not sent to %s: %s", item.get("type"), self.user, exc)
                 return

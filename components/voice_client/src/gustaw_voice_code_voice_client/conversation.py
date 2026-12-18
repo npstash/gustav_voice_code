@@ -125,7 +125,7 @@ class Conversation:
             settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
         self.outputs = Outputs(shared.gap_s)
-        self._voice = SpeechChannel(self._play, shared.speech, connected=lambda: self.connected)
+        self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected)
         self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
         self.history = shared.history if history else None
@@ -279,8 +279,8 @@ class Conversation:
             return                              # a stop, a hold or another replay came during the read
         self._drop_replay()
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
-        output = Output(OutputKind.REPLY, entry.text, entry.language or self.language, agent=entry.agent,
-                        replay=entry_id)
+        output = Output(kind=OutputKind.REPLY, text=entry.text, language=entry.language or self.language,
+                        agent=entry.agent)
         self._speaking += 1
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
@@ -353,11 +353,11 @@ class Conversation:
 
     async def listen_sound(self) -> None:
         """Play sound 1: the voice client listens."""
-        await self.feedback.sound(self.shared.sound(number=LISTEN_SOUND))
+        await self.feedback.sound(pcm=self.shared.sound(number=LISTEN_SOUND))
 
     async def end_sound(self) -> None:
         """Play sound 2: the front end ended an utterance."""
-        await self.feedback.sound(self.shared.sound(number=WORK_SOUND))
+        await self.feedback.sound(pcm=self.shared.sound(number=WORK_SOUND))
 
     # --- the agent and the agent chat ----------------------------------------------------------
 
@@ -563,7 +563,7 @@ class Conversation:
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))
         if await self._send(text, VOICE_MODE):
-            await self.feedback.sound(self.shared.sound(number=SENT_SOUND))
+            await self.feedback.sound(pcm=self.shared.sound(number=SENT_SOUND))
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
                       raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
