@@ -480,7 +480,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-159 — Instructions of an agent session
 
 - **Trigger:** The voice client creates an agent session, or opens a stored agent session.
-- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules. If the kit has a `setup.sh`, the steps tell the agent to run it with `skills --workspace` and the workspace folder, so that the skills of the kit are in the workspace at the next session.
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
 
