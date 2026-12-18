@@ -1,5 +1,10 @@
 # Releases
 
+## 0.2.1 — 2026-12-18 — a6f45a759425
+
+### Functional changes
+- Hello has only the protocol and the version of the app. Welcome has only the protocol, the conversation, the user, the administrator flag and the load.
+
 ## 0.2.0 — 2026-12-17 — e3c899d4dc9c
 
 ### Functional changes

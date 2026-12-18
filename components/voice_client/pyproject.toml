@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustaw-voice-code-voice-client"
-version = "0.2.0"
+version = "0.2.1"
 description = "The voice client of gustaw_voice_code, with no Discord dependency."
 requires-python = ">=3.12"
 dependencies = [

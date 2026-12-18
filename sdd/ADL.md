@@ -501,3 +501,4 @@
 - 20261218-01 Nestor e3c899d4dc9c The service has no speech side app: it always speaks itself; Hello and Welcome have no speech side; the topics voice_code.speech and voice_code.playback are removed
 - 20261218-02 Opus-5.5 e3c899d4dc9c A field speech_side in a Hello of an earlier app is ignored like each unknown field, with each value
 - 20261218-03 Opus-5.5 e3c899d4dc9c livekit_bot registers no RPC method voice_code.playback and sends no item sounds
+- 20261218-04 Nestor a6f45a759425 Version 0.2.1
