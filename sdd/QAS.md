@@ -25,7 +25,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Quality attribute:** Performance
 - **Source of stimulus:** The current agent, through the Agent Broker
 - **Stimulus:** Sends a reply of SAMPLE_REPLY_WORDS (200) words. Its first sentence has up to SAMPLE_SENTENCE_WORDS (30) words. A second reply has a first sentence with parts in the other language (REQ-154).
-- **Environment:** Normal operation on the target machine. All models are loaded. No other conversation makes speech at the same time. The scenario applies also to the audio through livekit_bot with the speech side `service`, with the same limits.
+- **Environment:** Normal operation on the target machine. All models are loaded. No other conversation makes speech at the same time. The scenario applies also to the audio through livekit_bot, with the same limits.
 - **Artifact:** voice_client: agent selection, feedback and engines
 - **Response:** The voice client makes the parts of the speech until they give PREBUFFER (1000 ms), and starts to transmit the stream. It makes the speech of the next parts while it transmits (REQ-034).
 - **Response measure:** Time from the receipt of the reply to the start of the speech transmission ≤ REPLY_TO_SPEECH_MAX (0.25 s)

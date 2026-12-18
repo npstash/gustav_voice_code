@@ -1,0 +1,127 @@
+# Releases
+
+## 0.2.1 — 2026-12-18 — a6f45a759425
+
+### Functional changes
+- The service sends all content to the app on one topic, `voice_code.content`.
+
+## 0.2.0 — 2026-12-17 — b52aee8ecd71
+
+### Functional changes
+- A hold drops the speech. The service does not speak after the hold what came or played during it (REQ-190).
+- The app can replay a history entry. The service makes the speech again (REQ-192, REQ-193).
+- A replay waits in the same queue as other speech. A hold, a new Hello or the end of the connection stops it.
+
+## 0.1.4 — 2026-12-16 — 9a774faf1f3c
+
+### UI changes
+- The command menu shows that a change of `server.reconnect_s` and `history.load` applies only after a restart (UI-02).
+- The command menu shows that a change of `history.retention_days` applies at once (UI-02).
+
+## 0.1.3 — 2026-12-15 — 50519efca3b4
+
+### Functional changes
+- The app can hold the speech of its conversation during a phone call. Commands still go to the agent (REQ-190, REQ-191).
+- An ERROR log line of an agent is a status in each open conversation of an administrator with that agent.
+
+### Bug fixes
+- A channel keeps the order of its outputs after a hold.
+- Outputs that were not spoken to their end before the connection ends are kept for the next connection.
+
+## 0.1.2 — 2026-12-15 — ddb7c0d9354b
+
+### Functional changes
+- The login limit counts failed logins for each network address and for each user ID (REQ-170).
+- A user ID with too many failed logins is still accepted from its known addresses (REQ-170).
+- `X-Forwarded-For` counts only from a trusted proxy. Without a known client address, only the limit of the user ID applies (REQ-170).
+- A reply drops each status cue that did not start to play (REQ-037).
+
+### Bug fixes
+- An app that the service knows only from a call must send its join event in time. Else its connection ends.
+- A new history entry goes to the app only after its history write.
+
+## 0.1.1 — 2026-12-15 — 1a3bd12c5a7b
+
+### Bug fixes
+- The app gets speech of each sample rate. The service converts each output to the rate of the speech track (REQ-174).
+- A new device of the same user keeps its connection when the leave event of the earlier device comes late (REQ-172).
+
+## 0.1.0 — 2026-12-15 — 50701097d413
+
+### Functional changes
+- The service serves several conversations at the same time. Each conversation has one front end and one user (REQ-162, REQ-163).
+- A second front end `livekit_bot` connects the Android app through a LiveKit server. Discord and the app run at the same time (REQ-166).
+- Users come from a user store. The app logs in with a user ID and a password (REQ-168, REQ-169).
+- Failed logins are limited for each user ID (REQ-170).
+- Each user has one room. A new connection of the same user replaces the earlier one (REQ-171, REQ-172).
+- Each conversation can keep a history. The app gets the last entries at each connect (REQ-183, REQ-184, REQ-185).
+- The app can list and switch the agent chats (REQ-188, REQ-189).
+- Only an administrator and the Discord conversation get the global commands (REQ-167).
+- A recording covers one voice connection of a conversation (REQ-155).
+- The service connects to the LiveKit server again after a break (REQ-187).
+
+### UI changes
+- The commands of a conversation are one structured catalog. Discord shows numbered text, the app shows buttons (UI-02, REQ-178).
+
+### Quality attributes
+- The outputs of two conversations never go to the wrong conversation (QAS-015).
+- After a restart of the LiveKit server, the conversations and agent sessions stay (QAS-017).
+- A reply while the app is away is in the history at the next connect (QAS-018).
+
+## 0.0.4 — 2026-12-14 — c49634a32708
+
+### Functional changes
+- The service names its user in each call to the Agent Broker.
+- Each agent session has a current chat with a workspace and a model.
+- The command New session becomes New chat. It keeps the session and starts a new chat (REQ-160).
+- A gone session gives a new session with a new chat.
+
+### Bug fixes
+- An older read of a session does not overwrite a newer chat.
+- The service reads the current chat at each connect of the session stream.
+
+## 0.0.3 — 2026-12-14 — 00c9e50c3949
+
+### Functional changes
+- Each language has a list of voices. Each sentence language names its voice for each language (REQ-154).
+- The service gives the agent instructions for each session, with the agent kits of the configuration (REQ-159).
+- The command channel has the command New session.
+- An utterance shorter than AGREE_BELOW goes to the agent only if all models give the same words (REQ-161).
+- An utterance needs at least 250 ms of speech (REQ-015).
+- The session recording keeps the audio of each utterance that is dropped as noise (REQ-155).
+
+### UI changes
+- The first status cue comes after 3 s, then each 15 s (REQ-037).
+- The text channel shows the spoken commands as quote blocks (REQ-052).
+- Each log record is one line (REQ-082).
+
+### Quality attributes
+- The end of an utterance comes sooner: VAD_THRESHOLD is 0.3 and END_TOLERANCE is 500 ms (QAS-014).
+
+## 0.0.2 — 2026-12-11 — 7aef0ffd17bc
+
+### Functional changes
+- The service reads its secrets through the credential daemon of maya-auth 0.0.5 (REQ-104).
+
+## 0.0.1 — 2026-12-11 — 7d12a696a66a
+
+### Functional changes
+- A Discord bot joins the voice channel and sends spoken commands to an agent of the Agent Broker (REQ-011, REQ-025).
+- The audio service transcribes the speech (REQ-020).
+- The service speaks replies and notices. Parts in another language use the voice of that language (REQ-033, REQ-154).
+- The speech of a long output starts before all of it is made (REQ-034).
+- Sounds mark the start of listening, the end of an utterance and an accepted command (REQ-029, REQ-030, REQ-031).
+- Typed commands, replies and notices go to a text channel (REQ-045, REQ-050, REQ-052).
+- The command channel controls the agent, the log levels and the configuration (REQ-055, REQ-064, REQ-065, REQ-153).
+- The service records each voice session for debugging (REQ-155, REQ-156, REQ-157, REQ-158).
+- A command-line mode sends commands without Discord (REQ-095, REQ-096).
+- The service runs as a Docker container from the image of the registry.
+- The service gets its secrets from maya-auth (REQ-104).
+
+### UI changes
+- Status cues tell what the agent does while it works (REQ-037).
+- The command channel has numbered menus (UI-02).
+
+### Quality attributes
+- The time from speech to command is at most 1 s, and 2 s for a long utterance (QAS-001).
+- The time from reply to speech is at most 0.25 s (QAS-002).

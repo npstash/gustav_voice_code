@@ -4,7 +4,6 @@
 ``parts(sentence, language)`` makes the PCM parts of one sentence.
 The output channel ``voice`` makes the parts of a text in order and starts the playback after PREBUFFER
 of speech: the next parts are made while the stream plays.
-With the speech side ``app``, the channel makes no speech: it gives the speech items of each output.
 Without a voice connection, the channel delivers nothing.
 During a hold, the channel plays nothing: it drops each output.
 """
@@ -13,14 +12,12 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from gustaw_voice_code_voice_client import logs
 from gustaw_voice_code_voice_client.jsontypes import JsonObject
 from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
 from gustaw_voice_code_voice_client.pcm import Pcm
-from gustaw_voice_code_voice_client.speech import SpeechItem
 
 log = logs.get("feedback")
 
@@ -101,17 +98,12 @@ class SpeechChannel:
 
     def __init__(self, play: Callable[[AsyncIterator[Pcm]], Awaitable[None]],
                  parts: Callable[[str, str], AsyncIterator[Pcm]], prebuffer_s: float = PREBUFFER_S, *,
-                 connected: Callable[[], bool] = lambda: True,
-                 items: Callable[[Output], Sequence[SpeechItem]] | None = None,
-                 speak_items: Callable[[Sequence[SpeechItem]], Awaitable[None]] | None = None):
-        """``connected()``: the conversation has a voice connection. ``items(output)`` gives the speech items
-        of an output when the front end makes the speech, else no items; ``speak_items`` gives them to it."""
+                 connected: Callable[[], bool] = lambda: True):
+        """``connected()``: the conversation has a voice connection."""
         self._play = play
         self._parts = parts
         self._prebuffer_s = prebuffer_s
         self._connected = connected
-        self._items = items
-        self._speak_items = speak_items
         self._hold = False
         self._holds = 0                    # the number of the holds: an output from before a hold is dropped
         self._active: asyncio.Future[None] | None = None    # the playback of the output that plays now
@@ -189,23 +181,11 @@ class SpeechChannel:
 
     async def _prepare(self, output: Output) -> tuple[Delivery, asyncio.Future[None] | None]:
         """The delivery of an output, and the producer of its speech."""
-        if self._items is not None and self._speak_items is not None:
-            items, speak_items = self._items(output), self._speak_items
-            if items:
-                async def give_items() -> None:
-                    if self._gives_items(output=output):
-                        await self._uncut(playback=lambda: speak_items(items))
-                    else:
-                        await self._again(output=output)
-                return give_items, None
         if output.pcm is not None:
             pcm = output.pcm
 
             async def play_sound() -> None:
-                if self._gives_items(output=output):
-                    await self._again(output=output)
-                else:
-                    await self._uncut(playback=lambda: self._play(single(pcm)))
+                await self._uncut(playback=lambda: self._play(single(pcm)))
             return play_sound, None
         language = output.language
         texts = sentences(output.text) or [output.text]
@@ -246,21 +226,10 @@ class SpeechChannel:
                 yield pcm
 
         async def speak() -> None:
-            if self._gives_items(output=output):
-                producer.cancel()
-                await self._again(output=output)
-                return
             log.debug("Spoken (%s, %s): %s", output.kind, language, output.text)
             if await self._uncut(playback=lambda: self._play(stream())):
                 await producer                   # an error of the speech
         return speak, producer
-
-    def _gives_items(self, output: Output) -> bool:
-        return self._items is not None and bool(self._items(output))
-
-    async def _again(self, output: Output) -> None:
-        """The speech side changed while the output waited for the channel: make it for the present one."""
-        await (await self.prepare(output))()
 
 
 class Feedback:
@@ -294,9 +263,9 @@ class Feedback:
         """Give an output to each channel that accepts it. Return when each channel delivered it."""
         await self.outputs.send(output)
 
-    async def sound(self, pcm: Pcm, number: int = 0) -> None:
-        """Play a sound. ``number``: 1, 2 or 3 for a sound of the voice client."""
-        await self.outputs.send(Output(OutputKind.SOUND, pcm=pcm, sound=number))
+    async def sound(self, pcm: Pcm) -> None:
+        """Play a sound."""
+        await self.outputs.send(Output(kind=OutputKind.SOUND, pcm=pcm))
 
     async def say_key(self, key: str) -> None:
         await self.say(message(key, self.language))

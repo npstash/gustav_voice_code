@@ -74,8 +74,8 @@ class FakeSession:
         if self.server.sessions.get(self.room) is self:         # not the session of a later join
             del self.server.sessions[self.room]
 
-    def items(self, topic: str = messages.CONTENT_TOPIC) -> list[JsonObject]:
-        return [item for sent_topic, _, item in self.sent if sent_topic == topic]
+    def items(self) -> list[JsonObject]:
+        return [item for _, _, item in self.sent]
 
     def types(self) -> list[str]:
         return [str(item["type"]) for item in self.items()]
@@ -171,15 +171,11 @@ class BotRig:
         await self.bot.rooms.join(user=User(id=user, administrator=administrator))
         return self.server.sessions[f"voice_code.{user}"]
 
-    async def connect(self, user: str, speech_side: str | None = "service",
-                      administrator: bool = True) -> tuple[FakeSession, str, JsonObject]:
+    async def connect(self, user: str, administrator: bool = True) -> tuple[FakeSession, str, JsonObject]:
         """A login, the join of the app and Hello. Return the session, the presence ID and the Welcome."""
         session = await self.login(user=user, administrator=administrator)
         sid = self.server.app_join(user=user)
-        hello: JsonObject = {"protocol": 1}
-        if speech_side is not None:
-            hello["speech_side"] = speech_side
-        return session, sid, await self.server.call(user=user, method=messages.HELLO, body=hello)
+        return session, sid, await self.server.call(user=user, method=messages.HELLO, body={"protocol": 1})
 
     async def close(self) -> None:
         await self.bot.rooms.close()

@@ -5,10 +5,7 @@ A message with a missing required field or a wrong type is refused with MessageE
 """
 from __future__ import annotations
 
-import base64
-import io
 import json
-import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -16,17 +13,12 @@ from gustaw_agent_broker_client import Chat
 from gustaw_voice_code_voice_client.commands import Choice, Command, CommandOutput
 from gustaw_voice_code_voice_client.history import HistoryEntry
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
-from gustaw_voice_code_voice_client.pcm import Pcm
-from gustaw_voice_code_voice_client.speech import SpeechItem
 
 PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
-SPEECH_TOPIC = "voice_code.speech"
-HELLO, TYPED, RUN, PLAYBACK = "voice_code.hello", "voice_code.typed", "voice_code.run", "voice_code.playback"
+HELLO, TYPED, RUN = "voice_code.hello", "voice_code.typed", "voice_code.run"
 HOLD, REPLAY = "voice_code.hold", "voice_code.replay"
-METHODS = (HELLO, TYPED, RUN, PLAYBACK, HOLD, REPLAY)
-SPEECH_SIDES = ("service", "app")
-PLAYBACK_EVENTS = ("started", "ended", "failed")
+METHODS = (HELLO, TYPED, RUN, HOLD, REPLAY)
 REQUEST_MAX = 64                       # the most characters of a request ID
 ENTRY_ID_MAX = 2 ** 63 - 1             # the largest ID that the history store can hold
 ITEM_MAX = 1024 * 1024                 # the most bytes of one text stream
@@ -114,15 +106,11 @@ class LoginRequest:
 @dataclass(frozen=True)
 class Hello:
     protocol: int
-    speech_side: str
     app_version: str | None
 
     @classmethod
     def of(cls, body: JsonObject) -> Hello:
-        side = _optional_text(body=body, key="speech_side") or SPEECH_SIDES[0]
-        if side not in SPEECH_SIDES:
-            raise MessageError("the field speech_side must be service or app")
-        return cls(protocol=_integer(body=body, key="protocol"), speech_side=side,
+        return cls(protocol=_integer(body=body, key="protocol"),
                    app_version=_optional_text(body=body, key="app_version"))
 
 
@@ -147,20 +135,6 @@ class CommandRun:
     def of(cls, body: JsonObject) -> CommandRun:
         return cls(request=_request(body=body), command=_text(body=body, key="command"),
                    choice=_optional_integer(body=body, key="choice"), value=_optional_text(body=body, key="value"))
-
-
-@dataclass(frozen=True)
-class PlaybackReport:
-    output: str
-    index: int
-    event: str
-
-    @classmethod
-    def of(cls, body: JsonObject) -> PlaybackReport:
-        event = _text(body=body, key="event")
-        if event not in PLAYBACK_EVENTS:
-            raise MessageError("the field event must be started, ended or failed")
-        return cls(output=_text(body=body, key="output"), index=_integer(body=body, key="index"), event=event)
 
 
 @dataclass(frozen=True)
@@ -199,10 +173,10 @@ def login_error(error: str, message: str, retry_after_s: int | None = None) -> J
     return body
 
 
-def welcome(conversation: str, user: str, administrator: bool, speech_side: str, load: int) -> JsonObject:
+def welcome(conversation: str, user: str, administrator: bool, load: int) -> JsonObject:
     """``load``: the number of this Hello. Each item of the connection that it starts carries it."""
     return {"protocol": PROTOCOL, "conversation": conversation, "user": user, "administrator": administrator,
-            "speech_side": speech_side, "load": load}
+            "load": load}
 
 
 def accepted(request: str | None) -> JsonObject:
@@ -257,28 +231,6 @@ def choice_item(choice: Choice) -> JsonObject:
 def command_output_item(request: str, output: CommandOutput) -> JsonObject:
     return {"type": "command_output", "request": request, "command": output.command, "lines": list(output.lines),
             "choices": [choice_item(choice=choice) for choice in output.choices]}
-
-
-def speech_item(item: SpeechItem) -> JsonObject:
-    return {"type": "speech", "output": item.output, "index": item.index, "last": item.last, "kind": item.kind,
-            "text": item.text, "language": item.language,
-            "parts": [{"text": part.text, "language": part.language} for part in item.parts], "sound": item.sound,
-            "replay": item.replay}
-
-
-def wav_base64(pcm: Pcm) -> str:
-    """A sound as a WAV file, mono 16-bit PCM, in base64."""
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as out:
-        out.setnchannels(1)
-        out.setsampwidth(2)
-        out.setframerate(pcm.rate)
-        out.writeframes(pcm.data)
-    return base64.b64encode(buffer.getvalue()).decode("ascii")
-
-
-def sounds_item(sounds: Sequence[tuple[int, Pcm]]) -> JsonObject:
-    return {"type": "sounds", "sounds": [{"number": number, "wav": wav_base64(pcm=pcm)} for number, pcm in sounds]}
 
 
 def encode(item: JsonObject) -> str:

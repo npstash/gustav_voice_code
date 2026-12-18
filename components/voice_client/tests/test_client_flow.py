@@ -26,7 +26,6 @@ from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # no
 from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustaw_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
                                                     OutputKind, shown_text)
-from gustaw_voice_code_voice_client.speech import SpeechItem  # noqa: E402
 from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
@@ -155,9 +154,6 @@ class FakeFront:
     def on_state(self, state: str) -> None:
         self.states.append(state)
         self.timeline.append(state)
-
-    async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        raise AssertionError("the speech side of the test is service")
 
     def on_agent(self) -> None:
         pass

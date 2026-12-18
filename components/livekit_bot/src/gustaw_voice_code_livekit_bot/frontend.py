@@ -68,7 +68,6 @@ class LivekitBot:
             values = self.client.values
             self._connections[user] = Connection(
                 user=user, client=self.client, history_load=values.get_int("history.load"),
-                report_timeout_s=values.get_float("livekit.playback_report_timeout_s"),
                 touch=lambda: self.rooms.touch(user=user), on_restart=self._restart,
                 find_user=lambda: self.users.find(user=user), on_removed=lambda: self._remove(user=user))
         return self._connections[user]

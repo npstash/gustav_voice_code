@@ -2,8 +2,7 @@
 
 ``VoiceSynthesizer`` makes speech; ``VoiceActivity`` finds speech in audio. ``Engines`` holds the engines and
 the sounds of a process: the service gives Piper and Silero, a test gives fakes.
-``sentence_parts`` gives the parts of the speech of one sentence. ``speech_item`` gives the same sentence as
-text parts for a front end that makes the speech itself.
+``sentence_parts`` gives the parts of the speech of one sentence.
 """
 from __future__ import annotations
 
@@ -118,41 +117,5 @@ class Engines:
     sounds: Mapping[int, Pcm]
 
 
-@dataclass(frozen=True)
-class SpeechPart:
-    """A part of a sentence and its language."""
-    text: str
-    language: str
-
-
-@dataclass(frozen=True)
-class SpeechItem:
-    """One sentence, or one sound, of a spoken output for a front end that makes the speech itself.
-
-    ``output`` is the ID of the output. ``index`` counts the items of the output from 0. ``kind`` is the kind
-    of the output. ``sound`` is the number of the sound of an item with the kind sound, else None.
-    ``replay`` is the ID of the history entry that the output speaks again, else None.
-    """
-    output: str
-    index: int
-    last: bool
-    kind: str
-    text: str
-    language: str
-    parts: tuple[SpeechPart, ...]
-    sound: int | None = None
-    replay: int | None = None
-
-
-def speech_parts(voices: VoiceSynthesizer, words: WordFrequency, text: str, language: str,
-                 method: str) -> tuple[SpeechPart, ...]:
-    """The parts of one sentence with their languages. A sentence in one language gives one part."""
-    if method != "none":
-        found = spans(text, language, voices.part_languages(language), words)
-        if any(span.language != language for span in found):
-            return tuple(SpeechPart(text=span.text, language=span.language) for span in found)
-    return (SpeechPart(text=text, language=language),)
-
-
-__all__ = ["Engines", "LISTEN_SOUND", "Part", "SENT_SOUND", "SpeechDetector", "SpeechItem", "SpeechPart",
-           "VoiceActivity", "VoiceSynthesizer", "WORK_SOUND", "sentence_parts", "speech_parts"]
+__all__ = ["Engines", "LISTEN_SOUND", "Part", "SENT_SOUND", "SpeechDetector", "VoiceActivity", "VoiceSynthesizer",
+           "WORK_SOUND", "sentence_parts"]

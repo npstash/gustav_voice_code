@@ -39,7 +39,7 @@ from voice_rig import FakeVoices, make_rig, reply_script, until  # noqa: E402
 from gustaw_voice_code_livekit_bot import messages  # noqa: E402
 from gustaw_voice_code_livekit_bot.frontend import LivekitBot  # noqa: E402
 from gustaw_voice_code_voice_client import logs  # noqa: E402
-from gustaw_voice_code_voice_client.conversation import Conversation, SpeechSide  # noqa: E402
+from gustaw_voice_code_voice_client.conversation import Conversation  # noqa: E402
 from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustaw_voice_code_voice_client.speech import VoiceSynthesizer  # noqa: E402
 
@@ -111,27 +111,25 @@ class App:
     def __init__(self) -> None:
         self.room = rtc.Room()
         self.content: list[dict[str, object]] = []
-        self.speech: list[dict[str, object]] = []
         self.loud_frames = 0
         self.frames = 0
         self.tracks: list[str] = []
         self.disconnected: list[object] = []
         self._readers: list[asyncio.Task[None]] = []
-        self._started: list[tuple[list[dict[str, object]], dict[str, object]]] = []
+        self._started: list[dict[str, object]] = []
         self.room.on("track_subscribed", self._subscribed)
         self.room.on("disconnected", self.disconnected.append)
 
-    def _text(self, into: list[dict[str, object]]):
+    def _text(self):
         """A handler that keeps the items in the order in which their text streams started."""
         def handle(reader, identity: str) -> None:
             slot: dict[str, object] = {}
-            self._started.append((into, slot))
+            self._started.append(slot)
 
             async def read() -> None:
                 slot.update(json.loads(await reader.read_all()))
-                while self._started and self._started[0][1]:          # each earlier stream is read
-                    target, item = self._started.pop(0)
-                    target.append(item)
+                while self._started and self._started[0]:             # each earlier stream is read
+                    self.content.append(self._started.pop(0))
             self._readers.append(asyncio.ensure_future(read()))
         return handle
 
@@ -156,8 +154,7 @@ class App:
         status, result = await self.login()
         assert status == 200 and result["room"] == f"voice_code.{OWNER}"
         await self.room.connect(str(result["url"]), str(result["token"]))
-        self.room.register_text_stream_handler(messages.CONTENT_TOPIC, self._text(self.content))
-        self.room.register_text_stream_handler(messages.SPEECH_TOPIC, self._text(self.speech))
+        self.room.register_text_stream_handler(messages.CONTENT_TOPIC, self._text())
 
     async def call(self, method: str, body: dict[str, object]) -> dict[str, object]:
         answer = await self.room.local_participant.perform_rpc(
@@ -199,10 +196,10 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             assert bot.rooms.joined(user=OWNER)
             await asyncio.sleep(1.0)
             assert first.content == [] and first.loud_frames == 0               # nothing before Hello
-            welcome = await first.call(messages.HELLO, {"protocol": 1, "speech_side": "service"})
+            welcome = await first.call(messages.HELLO, {"protocol": 1})
             load = welcome.pop("load")
             assert welcome == {"protocol": 1, "conversation": f"livekit/{OWNER}", "user": OWNER,
-                               "administrator": True, "speech_side": "service"}
+                               "administrator": True}
             await until(lambda: "history_end" in first.types(), timeout=10)
             assert first.types()[:3] == ["catalog", "state", "history_end"]
             await until(lambda: first.tracks == ["speech"], timeout=10)
@@ -386,7 +383,7 @@ def test_speech_of_each_sample_rate_arrives_in_its_length(tmp_path: Path, store:
         async with running_bot(tmp_path=tmp_path, store=store, voices=voices) as bot:
             app = App()
             await app.join()
-            await app.call(messages.HELLO, {"protocol": 1, "speech_side": "service"})
+            await app.call(messages.HELLO, {"protocol": 1})
             conversation = bot.connection_of(user=OWNER).conversation
             assert conversation is not None
             await until(lambda: app.loud_frames > 10, timeout=10)               # sound 1
@@ -413,32 +410,26 @@ def test_an_app_that_replaces_another_one_and_sends_hello_at_once(tmp_path: Path
                                url=f"ws://127.0.0.1:{PROXY_PORT}") as bot:
             apps = [App()]
             await apps[0].join()
-            await apps[0].call(messages.HELLO, {"protocol": 1, "speech_side": "service"})
+            await apps[0].call(messages.HELLO, {"protocol": 1})
             await until(lambda: apps[0].loud_frames > 10, timeout=10)
             connection = bot.connection_of(user=OWNER)
             conversation = connection.conversation
             assert conversation is not None
-            for number, side in enumerate(("app", "service", "service", "app"), 1):
-                speech: asyncio.Future[None] | None = None
-                if connection._side is SpeechSide.SERVICE:
-                    speech = asyncio.ensure_future(conversation.feedback.say("22050 80.", "en"))
-                    await asyncio.sleep(1.5)                                    # it plays
+            for number in range(1, 5):
+                speech = asyncio.ensure_future(conversation.feedback.say("22050 80.", "en"))
+                await asyncio.sleep(1.5)                                        # it plays
                 app = App()
                 apps.append(app)
                 await app.join()
-                load = (await app.call(messages.HELLO, {"protocol": 1, "speech_side": side}))["load"]
-                if speech is not None:
-                    await asyncio.wait_for(speech, 2)                           # the output of the earlier app ended
+                load = (await app.call(messages.HELLO, {"protocol": 1}))["load"]
+                await asyncio.wait_for(speech, 2)                               # the output of the earlier app ended
                 await app.call(messages.TYPED, {"request": "r1", "text": f"command {number}"})
                 await until(lambda: any(i.get("text") == f"reply to command {number}" for i in app.content), timeout=15)
                 assert app.types().count("catalog") == app.types().count("history_end") == 1
                 content = sorted(app.content, key=lambda item: int(str(item["seq"])))
                 assert [item["seq"] for item in content] == list(range(1, len(content) + 1))
                 assert {item["load"] for item in app.content} == {load}
-                if side == "service":
-                    await until(lambda: app.loud_frames > 40, timeout=15)       # the reply is heard
-                else:
-                    await until(lambda: any(i["type"] == "speech" for i in app.speech), timeout=15)
+                await until(lambda: app.loud_frames > 40, timeout=15)           # the reply is heard
                 assert conversation.connected and connection.present
             await asyncio.sleep(11.0)                                           # longer than JOIN_EVENT_WAIT
             assert conversation.connected
@@ -464,7 +455,7 @@ def test_a_real_voice_is_heard_in_the_room(tmp_path: Path, store: CredentialStor
         async with running_bot(tmp_path=tmp_path, store=store, voices=voices) as bot:
             app = App()
             await app.join()
-            await app.call(messages.HELLO, {"protocol": 1, "speech_side": "service"})
+            await app.call(messages.HELLO, {"protocol": 1})
             conversation = bot.connection_of(user=OWNER).conversation
             assert conversation is not None
             await until(lambda: app.loud_frames > 10, timeout=10)

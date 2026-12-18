@@ -172,7 +172,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - Another spoken output ended a short time before → the voice client starts the next spoken output no earlier than OUTPUT_GAP (1 s) after the end of the earlier one. This applies to each spoken output: replies, notices, messages, status cues and sounds.
   - The conversation has no voice connection → the voice client speaks nothing and keeps no speech for later. The history keeps the text (REQ-183).
   - A hold of the speech is active → the voice client does not speak the reply or the notice, also not after the hold (REQ-190). The user can replay a history entry (REQ-192).
-  - The speech side of the conversation is `app` → the voice client makes no speech. It sends speech items (REQ-180).
 
 #### REQ-034 — Speech of a long text
 
@@ -525,11 +524,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-164 — Options of a conversation
 
-- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection the speech side `service` or `app` (REQ-179) and a hold of the speech (REQ-190). A front end can replay an entry of the history store (REQ-192).
+- **Basic Flow:** The voice client shall give each front end the same operations. A front end shall give the options of a conversation: the history store on or off (REQ-183), and for each connection a hold of the speech (REQ-190). A front end can replay an entry of the history store (REQ-192).
 
 #### REQ-165 — The Discord conversation
 
-- **Basic Flow:** discord_bot shall open one conversation for DISCORD_USER at its start. It shall give this conversation the speech and the commands of each user in ALLOWED_USERS (the owner). The conversation has no history store. Its speech side is always `service`.
+- **Basic Flow:** discord_bot shall open one conversation for DISCORD_USER at its start. It shall give this conversation the speech and the commands of each user in ALLOWED_USERS (the owner). The conversation has no history store.
 
 #### REQ-166 — Front ends of the process
 
@@ -548,7 +547,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-190 — Hold of the speech
 
 - **Trigger:** A front end starts a hold of the speech of a connection, e.g. for the time of a phone call.
-- **Basic Flow:** While the hold is active, the voice client shall play nothing and send no speech item in this conversation. It shall stop the spoken output that plays at the start of the hold. It shall drop each output that waits for the speech or comes during the hold. It shall not speak a dropped output after the hold. It shall give each output to the other output channels at once: the text of an entry does not wait for the hold. The state of the conversation shall be Listening or Working, never Speaking.
+- **Basic Flow:** While the hold is active, the voice client shall play nothing in this conversation. It shall stop the spoken output that plays at the start of the hold. It shall drop each output that waits for the speech or comes during the hold. It shall not speak a dropped output after the hold. It shall give each output to the other output channels at once: the text of an entry does not wait for the hold. The state of the conversation shall be Listening or Working, never Speaking.
 - **Alternative Flow:**
   - A replay plays or waits (REQ-192) → the start of the hold ends it.
   - The connection ends during the hold → the hold ends.
@@ -629,7 +628,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The app of a user joins the room. An earlier connection of the same user is in the room.
 - **Basic Flow:** The earlier connection shall end. The LiveKit server ends it because the identity is the same. The new connection gets the conversation of the user. A command that runs shall continue. Each output after the change goes to the new connection.
-- **Alternative Flow:** An output of the earlier connection waits for a playback report (REQ-181) → the voice client ends the output and does not send it again.
 
 #### REQ-173 — Audio from the app
 
@@ -638,7 +636,6 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-174 — Audio to the app
 
-- **Pre-condition:** The speech side of the connection is `service`.
 - **Basic Flow:** livekit_bot shall play the speech and the sounds of the conversation as one audio track in the room. It shall report the end of the playback of each output to the conversation, as discord_bot does.
 
 #### REQ-175 — Mute
@@ -664,45 +661,18 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it. In the app, the output starts empty at each connect.
 
-#### REQ-179 — Speech side
-
-- **Trigger:** The app connects.
-- **Basic Flow:** The app shall select the speech side of the connection: `service` or `app`. With `service`, the voice client makes the speech and livekit_bot plays it in the room (REQ-174). With `app`, the voice client makes no audio for the conversation and sends speech items (REQ-180).
-- **Alternative Flow:** The app gives no speech side → the speech side is `service`.
-
-#### REQ-180 — Speech items
-
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Basic Flow:** The voice client shall send one speech item for each sentence of a spoken output: the text, its language, and each part in another language with its language (REQ-154). For a sound, it shall send a speech item with the number of the sound. It shall send the items of one output in order. It shall start the next output only after the report of the end of the earlier output, and after OUTPUT_GAP (1 s).
-- **Exception Flow:**
-  - No report of the end of an output comes in PLAYBACK_REPORT_TIMEOUT (300 s) → the voice client treats the output as ended and logs a WARNING.
-  - The connection ends → the voice client treats the output as ended.
-
-#### REQ-181 — Playback reports
-
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Basic Flow:** The voice client shall accept the reports of the app for the playback of each speech item: its start and its end. The start of the first item of an output is the start of the playback. The end of the last item is the end of the playback. Then the states change as with the speech side `service` (REQ-029, REQ-033).
-
 #### REQ-191 — Hold from the app
 
 - **Trigger:** The app tells livekit_bot the start or the end of a hold of the speech, e.g. at the start and at the end of a phone call.
 - **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends the hold again after each Hello while its phone call is active.
-- **Alternative Flow:** The speech side is `app` → the app stops its own speech at the start of the hold. A playback report for a speech item that the hold stopped changes nothing (REQ-181).
 - **Exception Flow:** The app sends the hold before Hello → livekit_bot refuses the call.
-- During a hold, no output waits for a playback report or for the room. Thus PLAYBACK_REPORT_TIMEOUT (300 s) and the time limits of the audio end no output and no connection because of the hold.
+- During a hold, no output waits for the room. Thus the time limits of the audio end no output and no connection because of the hold.
 
 #### REQ-193 — Replay from the app
 
 - **Trigger:** The app tells livekit_bot to start or to stop the replay of a conversation entry, with the ID of the entry.
 - **Basic Flow:** livekit_bot shall start or stop the replay in the conversation of the user (REQ-192). The state of the conversation (REQ-176) shall show the ID of the entry while its replay plays or waits. Each Hello and each end of the connection ends the replay.
-- **Alternative Flow:** The speech side is `app` → the voice client sends the speech items of the replay (REQ-180), with the ID of the entry. When the state shows the replay no more, the app stops its speech of the replay.
 - **Exception Flow:** The app sends the call before Hello, or the voice client refuses the replay → livekit_bot refuses the call.
-
-#### REQ-182 — Sounds at the connect
-
-- **Pre-condition:** The speech side of the connection is `app`.
-- **Trigger:** The app connects.
-- **Basic Flow:** livekit_bot shall send the audio of sounds 1, 2 and 3 at the connect, one time. Later, a speech item names the sound to play (REQ-180).
 
 ### 6.4 History
 
@@ -757,8 +727,8 @@ Principles:
   - In the app: hold the speech during a phone call; the app does this itself (REQ-191).
   - In the app: replay a conversation entry, and stop the replay (REQ-193).
   - Speak while the agent works → the latest status (REQ-037).
-- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031, REQ-182), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
-- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174) or the speech of the app (REQ-180).
+- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
+- **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174).
 
 ### UI-02 — Commands
 
@@ -860,7 +830,6 @@ Principles:
 | LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one user ID |
 | LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
-| PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
 | HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |

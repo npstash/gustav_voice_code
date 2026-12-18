@@ -19,8 +19,7 @@ from gustaw_voice_code_voice_client.credentials import CredentialStore, Credenti
 from gustaw_voice_code_voice_client.history import HistoryStore
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.plan import LANGUAGES, ModelPlan
-from gustaw_voice_code_voice_client.speech import (Engines, SpeechPart, VoiceActivity, VoiceSynthesizer, sentence_parts,
-                                                   speech_parts)
+from gustaw_voice_code_voice_client.speech import Engines, VoiceActivity, VoiceSynthesizer, sentence_parts
 from gustaw_voice_code_voice_client.multilingual import WordFrequency
 from gustaw_voice_code_voice_client.state import StateFile
 from gustaw_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcriber
@@ -117,11 +116,6 @@ class SharedPart:
                                             language, self._method(language=language))
         for make in makers:
             yield await loop.run_in_executor(self._speech_worker, make)
-
-    def text_parts(self, text: str, language: str) -> tuple[SpeechPart, ...]:
-        """The parts of one sentence with their languages, for a front end that makes the speech itself."""
-        return speech_parts(voices=self.voices, words=self.words, text=text, language=language,
-                            method=self._method(language=language))
 
     # --- log lines of the agents ---------------------------------------------------------------
 

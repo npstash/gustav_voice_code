@@ -21,7 +21,7 @@ from gustaw_voice_code_voice_client.multilingual import Span
 from gustaw_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
 from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.segmenter import Utterance
-from gustaw_voice_code_voice_client.speech import Engines, SpeechItem
+from gustaw_voice_code_voice_client.speech import Engines
 from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
@@ -158,21 +158,13 @@ class FakeFront:
         self.spoken: list[str] = []
         self.text = FakeText()
         self.states: list[str] = []
-        self.items: list[SpeechItem] = []
         self.agent_changes = 0
         self.play_s = 0.005             # the playback time of each part
-        self.release_items = asyncio.Event()    # speak_items returns when it is set
-        self.release_items.set()
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
         async for pcm in parts:
             self.spoken.append(pcm.data.decode())
             await asyncio.sleep(self.play_s)
-
-    async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        self.items.extend(items)
-        on_start()
-        await self.release_items.wait()
 
     def output_channels(self) -> list[OutputChannel]:
         return [self.text]

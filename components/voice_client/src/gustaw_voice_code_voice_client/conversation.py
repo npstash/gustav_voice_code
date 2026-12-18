@@ -3,15 +3,13 @@
 A conversation has three states: Listening, Working and Speaking. It has its own command queue, outputs,
 current language, agent selection, history and recordings. The front end gives it the audio of each speaker
 through the segmenter helper, the finished utterances, the typed commands and the commands of the command
-list. The conversation gives the front end the audio to play or the speech items, and its states. The front
-end gives its own output channels, e.g. a text channel. A conversation stays when its connection ends.
+list. The conversation gives the front end the audio to play and its states. The front end gives its own
+output channels, e.g. a text channel. A conversation stays when its connection ends.
 """
 from __future__ import annotations
 
 import asyncio
-import enum
 import json
-import uuid
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -22,7 +20,7 @@ from gustaw_agent_broker_client import (Chat, ChatEvent, LogEvent, NoticeEvent, 
 from gustaw_voice_code_voice_client import guard, logs, settings
 from gustaw_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustaw_voice_code_voice_client.commands import Commands
-from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel, message, sentences
+from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel, message
 from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputChannel, OutputKind, Outputs
@@ -30,8 +28,7 @@ from gustaw_voice_code_voice_client.pcm import Pcm
 from gustaw_voice_code_voice_client.recording import Recorder, RecordingChannel
 from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 from gustaw_voice_code_voice_client.shared import SharedPart
-from gustaw_voice_code_voice_client.speech import (LISTEN_SOUND, SENT_SOUND, WORK_SOUND, SpeechDetector, SpeechItem,
-                                                   SpeechPart)
+from gustaw_voice_code_voice_client.speech import LISTEN_SOUND, SENT_SOUND, WORK_SOUND, SpeechDetector
 from gustaw_voice_code_voice_client.state import conversation_key
 from gustaw_voice_code_voice_client.transcriber import TranscriptionError
 
@@ -43,12 +40,6 @@ log_server = logs.get("server_client")
 
 LISTENING, WORKING, SPEAKING = "Listening", "Working", "Speaking"
 END_NOTICES = ("command_failed", "command_dropped", "lifecycle")
-
-
-class SpeechSide(enum.StrEnum):
-    """Where the speech of a connection is made."""
-    SERVICE = "service"      # the voice client makes the audio, the front end plays it
-    APP = "app"              # the voice client gives speech items, the front end makes the speech
 
 
 class ReplayRefused(Exception):
@@ -80,14 +71,6 @@ class FrontEnd(Protocol):
         The next part can come later than the end of the part before: then the stream plays silence until
         it comes. Return when the playback of the last part ends. A cancel of the call is the start of a hold
         or the stop of a replay: a front end that uses them stops the playback at once.
-        """
-
-    async def speak_items(self, items: Sequence[SpeechItem], on_start: Callable[[], None]) -> None:
-        """Speak the items of one output, with the speech side app.
-
-        Call ``on_start`` when the playback of the first item starts. Return when the playback of the last
-        item ends, or when the connection ends. A cancel of the call is the start of a hold or the
-        stop of a replay: the items do not count any more. A call whose last item ended already returns as usual.
         """
 
     def output_channels(self) -> Sequence[OutputChannel]:
@@ -132,7 +115,6 @@ class Conversation:
         self._read_administrator = read_administrator
         self.values = shared.values
         self.language = self.values.get_str("language.default")
-        self.speech_side = SpeechSide.SERVICE
         self.connected = False
         self.agents = AgentClient(
             shared.link, shared.state_file.conversation(key=self.key), self.values.get_str("agents.default"),
@@ -143,8 +125,7 @@ class Conversation:
             settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
         self.outputs = Outputs(shared.gap_s)
-        self._voice = SpeechChannel(self._play, shared.speech, connected=lambda: self.connected,
-                                    items=self._speech_items, speak_items=self._speak_items)
+        self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected)
         self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
         self.history = shared.history if history else None
@@ -222,13 +203,12 @@ class Conversation:
 
     # --- connection ------------------------------------------------------------------------
 
-    def start_connection(self, speech_side: SpeechSide = SpeechSide.SERVICE) -> None:
+    def start_connection(self) -> None:
         """A voice connection of the conversation starts, e.g. the front end joined the voice channel or the
         room. A new recording starts (REQ-155)."""
-        self.speech_side = speech_side
         self.connected = True
         self.recorder.start()
-        log_capture.info("Connection of %s starts, speech side %s", self.key, speech_side.value)
+        log_capture.info("Connection of %s starts", self.key)
 
     def end_connection(self) -> None:
         """The voice connection ends. The recording, a hold and a replay end. The conversation stays."""
@@ -299,8 +279,8 @@ class Conversation:
             return                              # a stop, a hold or another replay came during the read
         self._drop_replay()
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
-        output = Output(OutputKind.REPLY, entry.text, entry.language or self.language, agent=entry.agent,
-                        replay=entry_id)
+        output = Output(kind=OutputKind.REPLY, text=entry.text, language=entry.language or self.language,
+                        agent=entry.agent)
         self._speaking += 1
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
@@ -373,11 +353,11 @@ class Conversation:
 
     async def listen_sound(self) -> None:
         """Play sound 1: the voice client listens."""
-        await self.feedback.sound(self.shared.sound(number=LISTEN_SOUND), number=LISTEN_SOUND)
+        await self.feedback.sound(pcm=self.shared.sound(number=LISTEN_SOUND))
 
     async def end_sound(self) -> None:
         """Play sound 2: the front end ended an utterance."""
-        await self.feedback.sound(self.shared.sound(number=WORK_SOUND), number=WORK_SOUND)
+        await self.feedback.sound(pcm=self.shared.sound(number=WORK_SOUND))
 
     # --- the agent and the agent chat ----------------------------------------------------------
 
@@ -418,31 +398,6 @@ class Conversation:
                 if pcm.data:
                     yield pcm
         await self.front.play(audible())
-
-    def _speech_items(self, output: Output) -> Sequence[SpeechItem]:
-        """The speech items of an output with the speech side app; no items with the speech side service."""
-        if self.speech_side is not SpeechSide.APP:
-            return ()
-        output_id = uuid.uuid4().hex
-        if output.kind is OutputKind.SOUND:
-            return (SpeechItem(output=output_id, index=0, last=True, kind=output.kind.value, text="",
-                               language=self.language, parts=(), sound=output.sound),)
-        language = self.shared.speech_language(language=output.language)
-        texts = sentences(output.text) or [output.text]
-        return tuple(
-            SpeechItem(output=output_id, index=index, last=index == len(texts) - 1, kind=output.kind.value,
-                       text=text, language=language, parts=self._text_parts(text=text, language=language),
-                       replay=output.replay)
-            for index, text in enumerate(texts))
-
-    def _text_parts(self, text: str, language: str) -> tuple[SpeechPart, ...]:
-        return self.shared.text_parts(text=text, language=language)
-
-    async def _speak_items(self, items: Sequence[SpeechItem]) -> None:
-        def started() -> None:
-            log_feedback.debug("Playback of the output %s of %s started", items[0].output, self.key)
-        log_feedback.debug("Speech items (%s, %s): %d", items[0].kind, items[0].language, len(items))
-        await self.front.speak_items(items, started)
 
     def _set_language(self, language: str) -> None:
         """The current language: the language of the last reply."""
@@ -608,7 +563,7 @@ class Conversation:
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))
         if await self._send(text, VOICE_MODE):
-            await self.feedback.sound(self.shared.sound(number=SENT_SOUND), number=SENT_SOUND)
+            await self.feedback.sound(pcm=self.shared.sound(number=SENT_SOUND))
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
                       raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
@@ -748,5 +703,5 @@ class Conversation:
         return lines
 
 
-__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "ReplayRefused", "SPEAKING", "SpeechOff",
-           "SpeechSide", "UnknownEntry", "WORKING"]
+__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "ReplayRefused", "SPEAKING", "SpeechOff", "UnknownEntry",
+           "WORKING"]
