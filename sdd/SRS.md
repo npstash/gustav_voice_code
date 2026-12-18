@@ -326,6 +326,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The file has the size that the server gives, and the correct SHA-256 when the repository or the configuration gives one → the voice client does not download it again.
 - **Exception Flow:**
   - A download stops → the voice client continues the partial file and tries a maximum of DOWNLOAD_ATTEMPTS (3) times.
+  - Hugging Face cannot give the file list of a model → the voice client uses the file list that it saved at the last successful listing of the same repository and revision. A file with the size of that list, and with its SHA-256 when the list gives one, is used also without a marker.
   - The server cannot give the size of a file → the voice client uses the local file only if its marker has the size of the file, and the SHA-256 is correct when the configuration gives one. Otherwise the voice client does not start.
 
 ### 4.2 Logs
@@ -478,7 +479,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-159 — Instructions of an agent session
 
 - **Trigger:** The voice client creates an agent session, or opens a stored agent session.
-- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules.
+- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT, then the steps for each agent kit of AGENT_KITS. An agent kit is a git repository with an `AGENTS.md`. The steps tell the agent to use a copy of the kit that the workspace holds, else to clone the kit into `.agent_kits/<name>` of the workspace, and then to read its `AGENTS.md` and to apply its rules. If the kit has a `setup.sh`, the steps tell the agent to run it with `skills --workspace` and the workspace folder, so that the skills of the kit are in the workspace at the next session.
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
 
@@ -829,7 +830,7 @@ Principles:
 | LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one user ID |
 | LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
-| HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
+| HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |

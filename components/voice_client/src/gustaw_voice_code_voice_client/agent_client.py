@@ -135,6 +135,8 @@ def instructions_text(system_prompt: str, kits: Sequence[str]) -> str:
             f"2. Else clone the kit into the folder {KITS_FOLDER}/<name> of the workspace. If this folder exists, "
             "update it with git pull.",
             "3. Read the file AGENTS.md of the kit. Apply its rules in this session.",
+            "4. If the kit has a file setup.sh, run <kit folder>/setup.sh skills --workspace <workspace folder>. "
+            "It copies the skills of the kit into the workspace. They are available in the next session.",
             "Kits:",
             *(f"- {kit_name(url)}: {url}" for url in kits),
         ]

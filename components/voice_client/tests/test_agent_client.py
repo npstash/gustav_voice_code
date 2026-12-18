@@ -141,6 +141,7 @@ def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_pa
     async def scenario(setup: Setup) -> None:
         text = prompt.instructions
         assert text.startswith("Speak short.\n\nAgent kits.") and ".agent_kits/<name>" in text
+        assert "setup.sh skills --workspace <workspace folder>" in text
         assert text.endswith("- example-kit: https://example.com/org/example-kit.git")
         client = await started(setup)
         assert setup.creates()[0]["instructions"] == text

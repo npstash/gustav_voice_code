@@ -19,7 +19,7 @@ Change the stable core of this document only through a pull request. User storie
 | Metric | Current state | Target |
 | :-: | :-: | :-: |
 | An app created hands-free by voice, from the design to the implementation | **MISSING** ([#34](https://github.com/npstash/gustaw_voice_code/issues/34)) | 1 app, a complete success |
-| Time from speech to command | 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, tests on the target machine, 2026-10-28); small margin ([#5](https://github.com/npstash/gustaw_voice_code/issues/5)) | QAS-001 |
+| Time from speech to command | **MISSING:** a measurement with the audio service ([#5](https://github.com/npstash/gustaw_voice_code/issues/5)). Before the audio service, with Whisper in the voice client: 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, tests on the target machine, 2026-10-28) | QAS-001 |
 | Time from reply to speech | 0.18–0.28 s to the first sentence (median, tests on the target machine, 2026-10-28) | QAS-002 |
 
 ## 4. Scope
