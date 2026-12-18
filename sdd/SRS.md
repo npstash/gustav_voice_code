@@ -327,6 +327,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Alternative Flow:** The file has the size that the server gives, and the correct SHA-256 when the repository or the configuration gives one → the voice client does not download it again.
 - **Exception Flow:**
   - A download stops → the voice client continues the partial file and tries a maximum of DOWNLOAD_ATTEMPTS (3) times.
+  - Hugging Face cannot give the file list of a model → the voice client uses the file list that it saved at the last successful listing of the same repository and revision. A file with the size of that list, and with its SHA-256 when the list gives one, is used also without a marker.
   - The server cannot give the size of a file → the voice client uses the local file only if its marker has the size of the file, and the SHA-256 is correct when the configuration gives one. Otherwise the voice client does not start.
 
 ### 4.2 Logs
@@ -860,7 +861,7 @@ Principles:
 | LOGIN_TRUSTED_PROXIES | empty | — | livekit_bot `login.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
 | PLAYBACK_REPORT_TIMEOUT | 300 | s | livekit_bot `livekit.playback_report_timeout_s` | Maximum wait for the report of the end of an output with the speech side `app` |
-| HISTORY_LOAD | 50 | entries | livekit_bot `history.load` | History entries that the app gets at each connect |
+| HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
