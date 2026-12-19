@@ -70,6 +70,11 @@ class LanguageSettings:
         return " ".join(text.strip() for text in (self.vocabulary_prompt[lang] for lang in self.languages)
                         if text.strip())
 
+    def prompt_terms(self) -> list[str]:
+        """The terms of the prompts of all languages. A comma separates the terms of the prompt of a language."""
+        return [term.strip() for language in self.languages for term in self.vocabulary_prompt[language].split(",")
+                if term.strip()]
+
 
 def _read(path: Path) -> JsonObject:
     try:
@@ -110,19 +115,22 @@ def _text(where: str, key: str, value: JsonValue) -> str:
 
 
 def _number(where: str, key: str, value: JsonValue) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise cfg.ConfigError(f"{where}: {key}: give a number")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise cfg.ConfigError(f"{where}: {key}: give a number of 0 or more")
     return float(value)
 
 
-def _by_language(where: str, data: JsonObject, kind: str, languages: tuple[str, ...]) -> dict[str, JsonValue]:
-    entries = _mapping(where=where, key=kind, value=data.get(kind))
+def _by_language(where: str, data: JsonObject, kind: str, languages: tuple[str, ...],
+                 name: str | None = None) -> dict[str, JsonValue]:
+    """The entries of a kind for each language. ``name``: the name of the kind in an error, if not ``kind``."""
+    label = name or kind
+    entries = _mapping(where=where, key=label, value=data.get(kind))
     missing = [language for language in languages if language not in entries]
     if missing:
-        raise cfg.ConfigError(f"{where}: {kind}: no entry for {', '.join(missing)}")
+        raise cfg.ConfigError(f"{where}: {label}: no entry for {', '.join(missing)}")
     unknown = sorted(set(entries) - set(languages))
     if unknown:
-        raise cfg.ConfigError(f"{where}: {kind}: {', '.join(unknown)} is not in languages")
+        raise cfg.ConfigError(f"{where}: {label}: {', '.join(unknown)} is not in languages")
     return entries
 
 
@@ -153,7 +161,7 @@ def _messages(where: str, data: JsonObject, languages: tuple[str, ...]) -> Messa
         if key not in KEYS:
             log.warning("Languages: the message key %s in %s is not a message key: it is ignored", key, where)
             continue
-        by_language = _by_language(where=where, data=entries, kind=key, languages=languages)
+        by_language = _by_language(where=where, data=entries, kind=key, languages=languages, name=f"messages.{key}")
         texts[key] = {language: _text(where=where, key=f"messages.{key}.{language}", value=text)
                       for language, text in by_language.items()}
     missing = [key for key in KEYS if key not in texts]
@@ -163,7 +171,7 @@ def _messages(where: str, data: JsonObject, languages: tuple[str, ...]) -> Messa
         for language, text in sorted(texts[key].items()):
             if not text.strip():
                 log.warning("Languages: the message %s in %s is empty: it is not spoken", key, language)
-    return Messages(texts)
+    return Messages(texts=texts)
 
 
 def load(*, default_path: Path, host_path: Path) -> LanguageSettings:
@@ -183,6 +191,8 @@ def load(*, default_path: Path, host_path: Path) -> LanguageSettings:
     languages = tuple(_str_list(where=where, key="languages", value=data.get("languages")))
     if not languages:
         raise cfg.ConfigError(f"{where}: languages: give at least one language")
+    if len(set(languages)) != len(languages):
+        raise cfg.ConfigError(f"{where}: languages: give each language one time")
     default = _text(where=where, key="default", value=data.get("default"))
     identifier = _text(where=where, key="identifier_language", value=data.get("identifier_language"))
     for key, value in (("default", default), ("identifier_language", identifier)):

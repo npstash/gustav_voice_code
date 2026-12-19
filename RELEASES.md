@@ -10,9 +10,17 @@
 - An utterance ends after SILENCE_TIMEOUT (1500 ms) of silence, not 2000 ms (REQ-015).
 - Each language setting is in the file `languages.yaml`: voices, methods, vocabulary prompts, filter words and spoken messages. A file `languages.yaml` in the configuration folder of the host changes single values. The file `messages.yaml` is not read any more. Each value of the filters is a configuration value.
 - The vocabulary prompt has a part for each language; the audio service gets all parts (REQ-022).
+- A failed transcription ends the listening and speaks "error" with no sound 2 (REQ-020).
+- An utterance that waits while the conversation stops to listen, or while the voice connection ends, is discarded with no sound.
+- The command does not wait for the end of sound 2.
+- The Polish number words include the tens from 60, the hundreds, `tysiące`, `tysięcy` and `milion`.
 
 ### Bug fixes
 - A word that is common in the language of the sentence keeps that language in the speech, e.g. "ten" in an English sentence (REQ-154).
+- A typed command that waits behind a dropped utterance keeps the conversation in Working: no sound 1 comes before its reply.
+- The echo check of the vocabulary prompt does not join the last term of one language and the first term of the next.
+- The counts of the filters must be integers. FOREIGN_MARGIN and OWN_COMMON_MIN must be 0 or more, and a language must not be two times in the language list.
+- The language settings are read one time at the start: their warnings come one time.
 
 ### Quality attributes
 - The longest pause inside a test utterance of the silence detection is 1.0 s (QAS-014).

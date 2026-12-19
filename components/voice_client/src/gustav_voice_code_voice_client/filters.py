@@ -29,7 +29,7 @@ class FilterValues:
     fillers: Mapping[str, Sequence[str]]            # FILLER_WORDS of each language
     numbers: Mapping[str, Sequence[str]]            # NUMBER_WORDS of each language
     languages: Sequence[str]                        # SUPPORTED_LANGUAGES
-    vocabulary_prompt: str                          # VOCABULARY_PROMPT of all languages
+    prompt_terms: Sequence[str]                     # the terms of VOCABULARY_PROMPT of all languages
     fallback_language: str                          # the language of the lists when the transcript has none
 
 
@@ -61,13 +61,13 @@ def repeated(text: str, count: int, group_max: int) -> bool:
     return False
 
 
-def prompt_echo(text: str, prompt: str, terms_min: int) -> bool:
-    """True if the text holds ``terms_min`` terms of the prompt in a row, in the order of the prompt."""
-    terms = [words(text=term) for term in prompt.split(",")]
-    terms = [term for term in terms if term]
+def prompt_echo(text: str, terms: Sequence[str], terms_min: int) -> bool:
+    """True if the text holds ``terms_min`` of the prompt terms in a row, in their order."""
+    term_words = [words(text=term) for term in terms]
+    term_words = [term for term in term_words if term]
     found = words(text=text)
-    for start in range(len(terms) - terms_min + 1):
-        run = [word for term in terms[start:start + terms_min] for word in term]
+    for start in range(len(term_words) - terms_min + 1):
+        run = [word for term in term_words[start:start + terms_min] for word in term]
         if any(found[i:i + len(run)] == run for i in range(len(found) - len(run) + 1)):
             return True
     return False
@@ -89,7 +89,7 @@ def reject_reason(transcript: Transcript, speech_ms: int, speech_score: float, v
         return f"the language {transcript.language} is not supported"
     if repeated(text=transcript.text, count=values.repeat_max, group_max=values.repeat_group_max):
         return "repeated words"
-    if prompt_echo(text=transcript.text, prompt=values.vocabulary_prompt, terms_min=values.prompt_echo_terms):
+    if prompt_echo(text=transcript.text, terms=values.prompt_terms, terms_min=values.prompt_echo_terms):
         return "terms of the vocabulary prompt"
     if len(texts) < 2:
         return None

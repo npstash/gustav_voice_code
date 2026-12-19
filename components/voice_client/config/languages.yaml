@@ -43,7 +43,9 @@ numbers:                       # NUMBER_WORDS: number words of the detected lang
        thousand]
   pl: [zero, jeden, jedna, jedno, dwa, dwie, trzy, cztery, pięć, sześć, siedem, osiem, dziewięć, dziesięć, jedenaście,
        dwanaście, trzynaście, czternaście, piętnaście, szesnaście, siedemnaście, osiemnaście, dziewiętnaście,
-       dwadzieścia, trzydzieści, czterdzieści, pięćdziesiąt, sto, tysiąc]
+       dwadzieścia, trzydzieści, czterdzieści, pięćdziesiąt, sześćdziesiąt, siedemdziesiąt, osiemdziesiąt,
+       dziewięćdziesiąt, sto, dwieście, trzysta, czterysta, pięćset, sześćset, siedemset, osiemset, dziewięćset,
+       tysiąc, tysiące, tysięcy, milion]
 
 messages:                      # the messages that the voice client speaks: a text in each language for each key. An empty text is not spoken.
   incomplete:

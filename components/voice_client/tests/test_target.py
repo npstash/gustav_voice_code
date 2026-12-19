@@ -121,7 +121,7 @@ class Engines:
 def engines() -> Engines:
     """Load all models as the bot does."""
     conf = settings.load()
-    plan = ModelPlan(conf.get, settings.MODELS_DIR, LANGUAGE_SETTINGS)
+    plan = ModelPlan(conf_get=conf.get, models_dir=settings.MODELS_DIR, languages=LANGUAGE_SETTINGS)
     missing = [name for name in plan.names() if not plan.folder(name).is_dir()]
     if missing:
         pytest.skip(f"the model files are not downloaded: {', '.join(missing)}; start the bot one time")

@@ -7,7 +7,7 @@ from gustav_voice_code_voice_client.transcriber import ModelText, Transcript
 VALUES = FilterValues(agree_below_ms=1300, agree_min_ratio=0.5, short_speech_min=0.78, repeat_max=4, repeat_group_max=4,
                       prompt_echo_terms=3, hallucinations={"en": ["thank you"], "pl": ["dziękuję"]},
                       fillers={"en": ["uh"], "pl": ["yyy"]}, numbers={"en": ["one", "twenty"], "pl": ["dwa"]},
-                      languages=("en", "pl"), vocabulary_prompt="Claude, GitHub, issue, YAML, JSON, API, SDK.",
+                      languages=("en", "pl"), prompt_terms=("Claude", "GitHub", "issue", "YAML", "JSON", "API", "SDK."),
                       fallback_language="en")
 
 
@@ -38,8 +38,8 @@ def test_repeated_words_and_an_echo_of_the_prompt_are_dropped() -> None:
     assert repeated(text="Cine che ha tre? Cine che ha tre? Cine che ha tre? Cine che ha tre?", count=4, group_max=4)
     assert repeated(text="PARTICIP, PARTICIP, PARTICIP, PARTICIP", count=4, group_max=4)
     assert not repeated(text="no no no, I mean the other branch", count=4, group_max=4)
-    assert prompt_echo(text="YAML, JSON, API, PARTICIP", prompt=VALUES.vocabulary_prompt, terms_min=3)
-    assert not prompt_echo(text="Open the issue in GitHub", prompt=VALUES.vocabulary_prompt, terms_min=3)
+    assert prompt_echo(text="YAML, JSON, API, PARTICIP", terms=VALUES.prompt_terms, terms_min=3)
+    assert not prompt_echo(text="Open the issue in GitHub", terms=VALUES.prompt_terms, terms_min=3)
     reason = reject_reason(transcript=two(first="YAML, JSON, API, SDK", second="YAML JSON API SDK"), speech_ms=3000, speech_score=1.0,
                            values=VALUES)
     assert reason == "terms of the vocabulary prompt"

@@ -30,7 +30,7 @@ from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
-UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
+UTTERANCE = Utterance(audio=b"\x00" * 32000, speech_ms=1000, reason="pause")
 RIG_STORE: list[CredentialStore] = []
 USER = "user-1"          # the user of the conversation at the Agent Broker
 
@@ -84,11 +84,14 @@ class FakeTranscriber:
         self.raw_text = "git push the branch"
         self.fail = False
         self.guard_text: str | None = None      # the text of the second model, if it differs
+        self.gate: asyncio.Event | None = None  # if set: each transcription waits for it
 
     def load(self) -> None:
         pass
 
     async def transcribe(self, pcm16k: bytes) -> Transcript:
+        if self.gate is not None:
+            await self.gate.wait()
         if self.fail:
             raise TranscriptionError("the audio service answered 500")
         models = (ModelText("primary", self.raw_text), ModelText("guard", self.guard_text or self.raw_text))
@@ -299,8 +302,8 @@ def test_the_methods_come_from_the_language_settings_of_the_machine(tmp_path: Pa
 
 
 def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) -> None:
-    short = Utterance(b"\x00" * 32000, 736, "pause")
-    long = Utterance(b"\x00" * 64000, 2000, "pause")
+    short = Utterance(audio=b"\x00" * 32000, speech_ms=736, reason="pause")
+    long = Utterance(audio=b"\x00" * 64000, speech_ms=2000, reason="pause")
 
     async def scenario(rig: Rig) -> None:
         rig.voice.start_connection()
@@ -593,3 +596,55 @@ def test_the_voice_client_listens_only_after_sound_1(tmp_path: Path) -> None:
         assert client_module.LISTENING not in after[:after.index("<listen>")]
 
     run(tmp_path, scenario, outputs__voice__gap_s=0.2)
+
+
+def test_a_typed_command_during_a_dropped_utterance_keeps_working(tmp_path: Path) -> None:
+    """The typed command waits behind an utterance that the filters drop: no sound 1 and no Listening before
+    its reply."""
+    async def scenario(rig: Rig) -> None:
+        rig.transcriber.gate = asyncio.Event()
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
+        short = Utterance(audio=b"\x00" * 32000, speech_ms=736, reason="pause")
+        assert rig.voice.utterance("7", short)
+        await asyncio.sleep(0.05)                       # the utterance is in the transcription
+        typed = rig.voice.typed(speaker="7", text="run the tests", mode="text")
+        rig.transcriber.gate.set()
+        assert await asyncio.wait_for(typed, 5) is True
+        await wait_listening(rig.voice)
+        timeline = rig.front.timeline
+        reply = timeline.index("en|reply to run the tests")
+        assert "<listen>" not in timeline[:reply] and client_module.LISTENING not in timeline[:reply]
+        assert "<work>" not in timeline
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+
+    run(tmp_path, scenario)
+
+
+def test_an_utterance_after_the_end_of_the_listening_is_discarded(tmp_path: Path) -> None:
+    """An utterance that waits while the conversation stops to listen goes on with no sound and no command."""
+    async def scenario(rig: Rig) -> None:
+        rig.transcriber.gate = asyncio.Event()
+        assert rig.voice.utterance("7", UTTERANCE)
+        await asyncio.sleep(0.05)                       # the utterance is in the transcription
+        typed = rig.voice.typed(speaker="7", text="run the tests", mode="text")
+        rig.transcriber.gate.set()
+        assert await asyncio.wait_for(typed, 5) is True
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+        assert "<work>" not in rig.front.timeline
+        folder = next((tmp_path / "recordings").iterdir())
+        first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert (first["kind"], first["raw_text"]) == ("discarded", "git push the branch")
+
+        rig.transcriber.gate = asyncio.Event()
+        assert rig.voice.utterance("7", UTTERANCE)      # in the transcription
+        assert rig.voice.utterance("7", UTTERANCE)      # waits in the queue
+        await asyncio.sleep(0.05)
+        rig.voice.end_connection()
+        assert rig.voice._jobs.empty()                  # the waiting utterance is discarded
+        rig.transcriber.gate.set()
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+        assert rig.front.timeline.count("<work>") == 0
+
+    run(tmp_path, scenario)

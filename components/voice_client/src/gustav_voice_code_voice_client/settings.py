@@ -1,6 +1,7 @@
 """The configuration of the voice client."""
 from __future__ import annotations
 
+import functools
 import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -162,12 +163,12 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "guard.phrase": lambda v: None,
     "transcription.service_url": _url,
     "transcription.model": _name,
-    "transcription.agree_below_ms": cfg.number_range(0),
+    "transcription.agree_below_ms": cfg.integer_range(low=0),
     "transcription.agree_min_ratio": cfg.number_range(0, 1),
     "transcription.short_speech_min": cfg.number_range(0, 1),
-    "transcription.repeat_max": cfg.number_range(2),
-    "transcription.repeat_group_max": cfg.number_range(1),
-    "transcription.prompt_echo_terms": cfg.number_range(2),
+    "transcription.repeat_max": cfg.integer_range(low=2),
+    "transcription.repeat_group_max": cfg.integer_range(low=1),
+    "transcription.prompt_echo_terms": cfg.integer_range(low=2),
     "vad.model": _model_name,
     "feedback.speech_threads": cfg.number_range(1, 64),
     "feedback.narration_first_s": cfg.number_range(0),
@@ -204,8 +205,16 @@ def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG, extra
 
 
 def load_languages() -> languages.LanguageSettings:
-    """The language settings: the default file and the file of this machine."""
-    return languages.load(default_path=DEFAULT_LANGUAGES_FILE, host_path=LANGUAGES_FILE)
+    """The language settings: the default file and the file of this machine.
+
+    The process reads the files one time. A later call gives the same settings; a failed read is not kept.
+    """
+    return _read_languages(default_path=DEFAULT_LANGUAGES_FILE, host_path=LANGUAGES_FILE)
+
+
+@functools.cache
+def _read_languages(default_path: Path, host_path: Path) -> languages.LanguageSettings:
+    return languages.load(default_path=default_path, host_path=host_path)
 
 
 def check_models(conf: cfg.ConfigFile) -> None:

@@ -151,6 +151,7 @@ class Conversation:
         self._jobs: asyncio.Queue[Job] = asyncio.Queue()
         self._job: Job | None = None          # the job that the pipeline runs now
         self._pipeline_busy = False
+        self._typed_waiting = 0               # typed commands in the queue
         self._speaking = 0
         self._agent_working = False
         self.state = LISTENING
@@ -162,6 +163,7 @@ class Conversation:
         self._replay_calls = 0                   # a later call replaces a replay that waits for the history store
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
+        self._sounds: set[asyncio.Task[None]] = set()     # sounds that play while the pipeline goes on
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
 
@@ -193,13 +195,15 @@ class Conversation:
                 job.on_failed("unreachable")
             if job.done is not None and not job.done.done():
                 job.done.set_result(False)
+        self._typed_waiting = 0
         self._pipeline_busy = False
         self._update_state()
 
     async def close(self) -> None:
-        for task in self._tasks:
+        for task in [*self._tasks, *self._sounds]:
             task.cancel()
         self._tasks.clear()
+        self._sounds.clear()
         await self.agents.close()
 
     # --- connection ------------------------------------------------------------------------
@@ -212,13 +216,19 @@ class Conversation:
         log_capture.info("Connection of %s starts", self.key)
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording, a hold and a replay end. The conversation stays."""
+        """The voice connection ends. The recording, a hold and a replay end. The utterances that wait are
+        discarded. The conversation stays."""
         if not self.connected:
             return
         self._drop_replay()
         self._voice.hold(active=False)
         self.connected = False
         self.reset_segmenters()
+        for job in self._drain_jobs():
+            if job.utterance is None:
+                self._jobs.put_nowait(job)
+            else:
+                self._record_input(kind="discarded", text="", language=None, audio=job.utterance.audio)
         self.recorder.end()
         log_capture.info("Connection of %s ends", self.key)
 
@@ -404,7 +414,7 @@ class Conversation:
     def _message(self, key: str, language: str | None = None) -> str:
         """The text of a spoken message in a language of the messages, else in the current language."""
         messages = self.shared.messages
-        return messages.text(key, language if language in messages.languages() else self.language)
+        return messages.text(key=key, language=language if language in messages.languages() else self.language)
 
     def _entry_output(self, kind: OutputKind, text: str, language: str | None, *, mode: str = "",
                       original: str | None = None, notice_kind: str | None = None,
@@ -474,8 +484,12 @@ class Conversation:
         """
         if self.state != LISTENING or self._start_failed:
             return False
-        self._jobs.put_nowait(Job(speaker, utterance=utterance))
+        self._jobs.put_nowait(Job(speaker=speaker, utterance=utterance))
         return True
+
+    def _listens(self) -> bool:
+        """The conversation listens to its voice connection now: an utterance can go on."""
+        return self.connected and self.state == LISTENING
 
     def _accept_utterance(self) -> None:
         """An utterance goes on: the state is Working, and the speech after the utterance is discarded."""
@@ -513,8 +527,10 @@ class Conversation:
             done.set_result(False)
             return done
         self._pipeline_busy = True
+        self._typed_waiting += 1
         self._update_state()
-        self._jobs.put_nowait(Job(speaker, text=text, mode=mode, on_queued=on_queued, on_failed=on_failed, done=done))
+        self._jobs.put_nowait(Job(speaker=speaker, text=text, mode=mode, on_queued=on_queued, on_failed=on_failed,
+                                  done=done))
         return done
 
     # --- pipeline ----------------------------------------------------------------------------
@@ -522,6 +538,8 @@ class Conversation:
     async def _pipeline(self) -> None:
         while True:
             job = await self._jobs.get()
+            if job.utterance is None:
+                self._typed_waiting -= 1
             self._job = job
             accepted = False
             try:
@@ -538,16 +556,22 @@ class Conversation:
                 if job.done is not None and not job.done.done():
                     job.done.set_result(accepted)
                 self._job = None
-                self._pipeline_busy = False
+                self._pipeline_busy = self._typed_waiting > 0     # a typed command that waits keeps Working
                 self._update_state()
 
     async def _voice_job(self, job: Job) -> None:
         if job.utterance is None:
             return
         audio = job.utterance.audio
+        if not self._listens():
+            self._discard_late(audio=audio)
+            return
         try:
             transcript = await self.shared.transcriber.transcribe(audio)
         except TranscriptionError as exc:
+            if not self._listens():
+                self._discard_late(audio=audio)
+                return
             # The utterance is dropped. The speaker says it again.
             log_transcription.error("No transcription: %s", exc)
             self._accept_utterance()
@@ -564,8 +588,11 @@ class Conversation:
             log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
             self._record_input("discarded", "", transcript.language, audio, raw, models)
             return
+        if not self._listens():
+            self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models)
+            return
         self._accept_utterance()
-        await self.feedback.sound(pcm=self.shared.sound(number=WORK_SOUND))
+        await self._start_sound(number=WORK_SOUND)
         text = raw
         if self.values.get_bool("guard.enabled"):
             guarded = guard.apply(raw, self.values.get_str("guard.phrase"))
@@ -582,7 +609,21 @@ class Conversation:
         # Each channel that shows the conversation gets the spoken command as text, e.g. a text channel.
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))
-        await self._send(text, VOICE_MODE)
+        await self._send(text=text, mode=VOICE_MODE)
+
+    def _discard_late(self, *, audio: bytes, language: str | None = None, raw: str | None = None,
+                      models: Mapping[str, str] | None = None) -> None:
+        """The conversation stopped to listen while the utterance waited: it goes on with no sound."""
+        log_transcription.info("Discarded, the conversation does not listen: %s", raw or "")
+        self._record_input(kind="discarded", text="", language=language, audio=audio, raw_text=raw, models=models)
+
+    async def _start_sound(self, *, number: int) -> None:
+        """Start a sound and do not wait for its end. The sound keeps its place before the later outputs."""
+        task = asyncio.get_running_loop().create_task(self.feedback.sound(pcm=self.shared.sound(number=number)))
+        self._sounds.add(task)
+        task.add_done_callback(self._sounds.discard)
+        # One step of the loop: the sound takes its turn in each output channel before a later output.
+        await asyncio.sleep(0)
 
     def _filter_values(self) -> filters.FilterValues:
         return filters.FilterValues(
@@ -596,7 +637,7 @@ class Conversation:
             fillers=self.shared.languages.fillers,
             numbers=self.shared.languages.numbers,
             languages=self.shared.languages.languages,
-            vocabulary_prompt=self.shared.languages.prompt(),
+            prompt_terms=self.shared.languages.prompt_terms(),
             fallback_language=self.language)
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,

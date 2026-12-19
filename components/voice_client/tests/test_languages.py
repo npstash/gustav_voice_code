@@ -29,8 +29,8 @@ def test_the_default_file_has_each_kind_for_english_and_polish(tmp_path: Path) -
     found = load(host=tmp_path / "none.yaml")
     assert (found.languages, found.default, found.split.identifier_language) == (("en", "pl"), "en", "en")
     assert (found.split.foreign_margin, found.split.own_common_min) == (1.0, 4.5)
-    assert found.messages.text("unreachable", "pl") == "Serwer jest niedostępny."
-    assert all(found.messages.text(key, lang).strip() for key in languages.KEYS for lang in ("en", "pl"))
+    assert found.messages.text(key="unreachable", language="pl") == "Serwer jest niedostępny."
+    assert all(found.messages.text(key=key, language=lang).strip() for key in languages.KEYS for lang in ("en", "pl"))
     assert (found.sentences["en"].method, found.sentences["pl"].method) == ("split", "phonemes")
     assert "thank you" in found.hallucinations["en"] and "dziękuję" in found.hallucinations["pl"]
     assert "uh" in found.fillers["en"] and "ten" in found.numbers["en"] and "sto" in found.numbers["pl"]
@@ -43,10 +43,12 @@ def test_the_file_of_the_machine_merges_by_key(tmp_path: Path) -> None:
     host.write_text("messages:\n  error:\n    en: Failure.\nsentences:\n  pl:\n    method: split\n"
                     "vocabulary_prompt:\n  pl: \"Jira, Confluence.\"\nfillers:\n  en: [er]\n", encoding="utf-8")
     found = load(host=host)
-    assert (found.messages.text("error", "en"), found.messages.text("error", "pl")) == ("Failure.", "Błąd.")
+    assert (found.messages.text(key="error", language="en"),
+            found.messages.text(key="error", language="pl")) == ("Failure.", "Błąd.")
     assert found.sentences["pl"].method == "split"
     assert found.sentences["pl"].voices["pl"] == "piper_pl_gosia_medium"          # the rest of the default stays
     assert found.prompt().endswith("SDK. Jira, Confluence.")
+    assert found.prompt_terms()[-3:] == ["SDK.", "Jira", "Confluence."]           # no term of two languages
     assert found.fillers["en"] == ["er"]                                          # a list replaces the default
 
 
@@ -54,6 +56,21 @@ def test_a_new_language_needs_an_entry_of_each_kind(tmp_path: Path) -> None:
     host = tmp_path / "languages.yaml"
     host.write_text("languages: [en, pl, de]\n", encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="voices: no entry for de"):
+        load(host=host)
+
+
+def test_a_message_without_a_text_of_a_new_language_names_its_key(tmp_path: Path) -> None:
+    host = tmp_path / "languages.yaml"
+    host.write_text("languages: [en, pl, de]\n"
+                    "voices:\n  de: [piper_de_thorsten_medium]\n"
+                    "sentences:\n"
+                    "  en:\n    voices:\n      de: piper_de_thorsten_medium\n"
+                    "  pl:\n    voices:\n      de: piper_de_thorsten_medium\n"
+                    "  de:\n    method: split\n    voices:\n      en: piper_en_us_amy_medium\n"
+                    "      pl: piper_pl_gosia_medium\n      de: piper_de_thorsten_medium\n"
+                    "vocabulary_prompt:\n  de: \"\"\nhallucinations:\n  de: []\nfillers:\n  de: []\nnumbers:\n  de: []\n",
+                    encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match=r"messages\.incomplete: no entry for de"):
         load(host=host)
 
 
@@ -65,6 +82,9 @@ def test_a_wrong_value_stops_the_start(tmp_path: Path) -> None:
                         ("sentences:\n  pl:\n    voices:\n      pl: piper_en_us_amy_medium\n",
                          "is not in voices.pl"),
                         ("own_common_min: high\n", "own_common_min: give a number"),
+                        ("foreign_margin: -1\n", "foreign_margin: give a number of 0 or more"),
+                        ("own_common_min: -0.5\n", "own_common_min: give a number of 0 or more"),
+                        ("languages: [en, pl, en]\n", "languages: give each language one time"),
                         ("old_kind: 1\n", "unknown keys: old_kind"),
                         ("- error\n", "give a mapping of setting kinds"),
                         ("default: {en: \"a\"\n", str(host))):
@@ -79,8 +99,9 @@ def test_an_unknown_message_key_and_an_empty_text_give_a_warning(tmp_path: Path)
     host = tmp_path / "languages.yaml"
     host.write_text("messages:\n  old_key:\n    en: Old.\n    pl: Stary.\n  busy:\n    pl: \"\"\n", encoding="utf-8")
     found = load(host=host)
-    assert found.messages.text("busy", "pl") == "" and found.messages.text("busy", "en") == "The agent is busy."
+    assert found.messages.text(key="busy", language="pl") == ""
+    assert found.messages.text(key="busy", language="en") == "The agent is busy."
     assert any("old_key" in line and "ignored" in line for line in handler.lines)
     assert any("busy in pl is empty" in line for line in handler.lines)
     with pytest.raises(KeyError):
-        found.messages.text("old_key", "en")
+        found.messages.text(key="old_key", language="en")

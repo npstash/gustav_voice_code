@@ -89,6 +89,21 @@ def test_configuration_checks(tmp_path: Path) -> None:
         settings.load(path, None)
 
 
+def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
+    keys = ("agree_below_ms", "repeat_max", "repeat_group_max", "prompt_echo_terms")
+    for key in keys:
+        with pytest.raises(cfg.ConfigError, match="integer"):
+            settings.VALIDATORS[f"transcription.{key}"](2.5)
+        settings.VALIDATORS[f"transcription.{key}"](3)
+    with pytest.raises(cfg.ConfigError, match="2 or more"):
+        settings.VALIDATORS["transcription.repeat_max"](1)
+    path = tmp_path / "config.yaml"
+    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
+        "repeat_max: 4", "repeat_max: 2.5"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="transcription.repeat_max"):
+        settings.load(path, None)
+
+
 def test_keys_that_apply_at_once_and_after_a_restart() -> None:
     assert settings.applies_at_restart("server.reconnect_s")
     assert settings.applies_at_restart("history.load")

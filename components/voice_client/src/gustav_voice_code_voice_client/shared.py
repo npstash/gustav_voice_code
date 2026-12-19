@@ -47,7 +47,7 @@ class SharedPart:
         # The keys that apply only after a restart keep their start values.
         self.values = cfg.StartValues(conf, at_restart)
         self.languages = settings.load_languages()
-        self.plan = ModelPlan(self.values.get, settings.MODELS_DIR, self.languages)
+        self.plan = ModelPlan(conf_get=self.values.get, models_dir=settings.MODELS_DIR, languages=self.languages)
         self.messages = self.languages.messages
         self.transcriber: Transcriber = AudioServiceTranscriber(
             self.values.get_str("transcription.service_url"), self.values.get_str("transcription.model"),
@@ -55,7 +55,8 @@ class SharedPart:
         if engines is None:
             from gustav_voice_code_voice_client.engines import default_engines
 
-            engines = default_engines(threads=self.values.get_int("feedback.speech_threads"), languages=self.languages.languages,
+            engines = default_engines(threads=self.values.get_int("feedback.speech_threads"),
+                                      languages=self.languages.languages,
                                       vad_model=self.plan.file(self.plan.vad_name(), ".onnx"),
                                       vad_threshold=self.values.get_float("segmenter.vad_threshold"))
         self.voices: VoiceSynthesizer = engines.voices

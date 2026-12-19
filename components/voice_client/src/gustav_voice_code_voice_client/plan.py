@@ -41,7 +41,8 @@ class ModelPlan:
 
     def names(self) -> list[str]:
         """All models that the configuration uses."""
-        names = [*(name for lang in self.languages.languages for name in self.voice_names(lang)), self.vad_name()]
+        voices = (name for lang in self.languages.languages for name in self.voice_names(language=lang))
+        names = [*voices, self.vad_name()]
         return list(dict.fromkeys(names))
 
     def folder(self, name: str) -> Path:
