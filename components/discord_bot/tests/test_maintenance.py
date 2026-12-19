@@ -425,8 +425,8 @@ def test_model_plan(tmp_path: Path) -> None:
     plan = ModelPlan(conf_get=conf.get, models_dir=tmp_path / "models", languages=settings.load_languages())
     assert plan.names() == ["piper_en_us_hfc_male_medium", "piper_en_us_amy_medium", "piper_pl_gosia_medium",
                             "piper_pl_mc_speech_medium", "silero_vad"]
-    assert plan.used_voices() == ["piper_en_us_hfc_male_medium", "piper_pl_mc_speech_medium", "piper_pl_gosia_medium"]
-    assert plan.voice_roles()["pl"] == {"en": "piper_en_us_hfc_male_medium", "pl": "piper_pl_gosia_medium"}
+    assert plan.used_voices() == ["piper_en_us_hfc_male_medium", "piper_pl_mc_speech_medium"]
+    assert plan.voice_roles()["pl"] == {"en": "piper_en_us_hfc_male_medium", "pl": "piper_pl_mc_speech_medium"}
     assert plan.file("piper_pl_gosia_medium", ".onnx") == (
         tmp_path / "models" / "piper_pl_gosia_medium" / "pl" / "pl_PL" / "gosia" / "medium" / "pl_PL-gosia-medium.onnx")
     assert plan.file("silero_vad", ".onnx") == tmp_path / "models" / "silero_vad" / "silero_vad.onnx"

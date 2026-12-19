@@ -128,7 +128,8 @@ def engines() -> Engines:
     transcriber = AudioServiceTranscriber(conf.get_str("transcription.service_url"),
                                           conf.get_str("transcription.model"),
                                           LANGUAGE_SETTINGS.prompt())
-    voices = PiperVoices(conf.get_int("feedback.speech_threads"))
+    voices = PiperVoices(threads=conf.get_int("feedback.speech_threads"),
+                         noise_w=conf.get_float("feedback.speech_noise_w"))
     vad = SileroVad(plan.file(plan.vad_name(), ".onnx"), conf.get_float("segmenter.vad_threshold"))
     transcriber.load()
     voices.load({name: plan.file(name, ".onnx") for name in plan.used_voices()}, plan.voice_roles())

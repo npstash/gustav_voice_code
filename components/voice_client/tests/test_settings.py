@@ -104,6 +104,21 @@ def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
         settings.load(path, None)
 
 
+def test_the_speech_noise_is_a_number_from_0_to_1_and_applies_after_a_restart(tmp_path: Path) -> None:
+    assert settings.load(settings.CONFIG_FILE, None).get("feedback.speech_noise_w") == 0.333
+    assert settings.applies_at_restart("feedback.speech_noise_w")
+    for value in (0, 0.5, 1):
+        settings.VALIDATORS["feedback.speech_noise_w"](value)
+    for wrong in (-0.1, 1.5, "low"):
+        with pytest.raises(cfg.ConfigError):
+            settings.VALIDATORS["feedback.speech_noise_w"](wrong)
+    path = tmp_path / "config.yaml"
+    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
+        "speech_noise_w: 0.333", "speech_noise_w: 2"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="feedback.speech_noise_w"):
+        settings.load(path, None)
+
+
 def test_keys_that_apply_at_once_and_after_a_restart() -> None:
     assert settings.applies_at_restart("server.reconnect_s")
     assert settings.applies_at_restart("history.load")
