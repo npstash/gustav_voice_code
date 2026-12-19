@@ -222,7 +222,7 @@ class Rig:
 def point_settings_at(tmp_path: Path) -> None:
     """The state file, the history and the recordings of a test are not those of the machine."""
     settings.STATE_FILE = tmp_path / "state" / "agents.json"
-    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
+    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     settings.RECORDINGS_DIR = tmp_path / "recordings"
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"

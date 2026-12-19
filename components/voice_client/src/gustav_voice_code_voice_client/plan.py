@@ -4,17 +4,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from gustav_voice_code_voice_client.config import ConfigError, as_str, as_str_list
+from gustav_voice_code_voice_client.config import ConfigError, as_str
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-
-LANGUAGES = ("en", "pl")
+from gustav_voice_code_voice_client.languages import LanguageSettings
 
 
 class ModelPlan:
     """The models of each stage and language."""
 
-    def __init__(self, conf_get: Callable[[str], JsonValue], models_dir: Path):
+    def __init__(self, conf_get: Callable[[str], JsonValue], models_dir: Path, languages: LanguageSettings):
         self.get = conf_get
+        self.languages = languages
         models = conf_get("models")
         if not isinstance(models, dict):
             raise ConfigError("the section models is no mapping")
@@ -26,13 +26,11 @@ class ModelPlan:
 
     def voice_names(self, language: str) -> list[str]:
         """The voices that exist for a language. Each of them is downloaded."""
-        key = f"feedback.voices.{language}"
-        return as_str_list(key, self.get(key))
+        return list(self.languages.voices[language])
 
     def voice_roles(self) -> dict[str, dict[str, str]]:
         """For each sentence language: the voice of each part language."""
-        return {sentence: {part: self._str(f"feedback.multilingual.{sentence}.voices.{part}") for part in LANGUAGES}
-                for sentence in LANGUAGES}
+        return {sentence: dict(voices.voices) for sentence, voices in self.languages.sentences.items()}
 
     def used_voices(self) -> list[str]:
         """The voices that a sentence language uses. Only these load into memory."""
@@ -43,7 +41,7 @@ class ModelPlan:
 
     def names(self) -> list[str]:
         """All models that the configuration uses."""
-        names = [*(name for lang in LANGUAGES for name in self.voice_names(lang)), self.vad_name()]
+        names = [*(name for lang in self.languages.languages for name in self.voice_names(lang)), self.vad_name()]
         return list(dict.fromkeys(names))
 
     def folder(self, name: str) -> Path:

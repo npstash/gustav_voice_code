@@ -186,7 +186,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await broker.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
+    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
     settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
@@ -280,8 +280,15 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
         await wait_listening(rig.voice)
         spoken = [s for s in rig.front.spoken if s.startswith("pl|")]
         assert spoken == ["pl|phonemes|reply to zrób <en:push> po polsku"]
-        rig.client.conf.set("feedback.multilingual.pl.method", "split")     # applies at once
-        rig.client.conf.set("feedback.multilingual.en.method", "none")
+
+    run(tmp_path, scenario)
+
+
+def test_the_methods_come_from_the_language_settings_of_the_machine(tmp_path: Path) -> None:
+    (tmp_path / "languages.yaml").write_text("sentences:\n  pl:\n    method: split\n  en:\n    method: none\n",
+                                            encoding="utf-8")
+
+    async def scenario(rig: Rig) -> None:
         await rig.voice.feedback.say("Testy w GitHub Actions.", "pl")
         await rig.voice.feedback.say("Push to GitHub.", "en")
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
@@ -454,11 +461,11 @@ def test_unreachable_agent_is_spoken_once(tmp_path: Path) -> None:
 
 
 def test_a_message_of_the_machine_file_is_spoken_and_an_empty_one_is_not(tmp_path: Path) -> None:
-    """The file messages.yaml of the machine changes one text; an empty text is not spoken."""
+    """The file languages.yaml of the machine changes one text; an empty text is not spoken."""
     for folder, text, expected in (("changed", "No server here.", ["en|No server here."]), ("empty", "", [])):
         path = tmp_path / folder
         path.mkdir()
-        (path / "messages.yaml").write_text(f"unreachable:\n  en: \"{text}\"\n", encoding="utf-8")
+        (path / "languages.yaml").write_text(f"messages:\n  unreachable:\n    en: \"{text}\"\n", encoding="utf-8")
 
         async def scenario(rig: Rig) -> None:
             await rig.voice._agent_connection(False)

@@ -7,24 +7,12 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from gustav_voice_code_voice_client.transcriber import Transcript
 
 _WORD = re.compile(r"\w+")
-# Words that one model writes and the other does not: they do not count in the comparison.
-_FILLERS = frozenset({"uh", "um", "mm", "hmm", "eh", "ah"})
-# Numbers: one model writes digits, the other words. They do not count in the comparison.
-_NUMBER_WORDS = frozenset({
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
-    "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand",
-    "jeden", "jedna", "jedno", "dwa", "dwie", "trzy", "cztery", "pięć", "sześć", "siedem", "osiem", "dziewięć",
-    "dziesięć", "jedenaście", "dwanaście", "trzynaście", "czternaście", "piętnaście", "szesnaście",
-    "siedemnaście", "osiemnaście", "dziewiętnaście", "dwadzieścia", "trzydzieści", "czterdzieści",
-    "pięćdziesiąt", "sto", "tysiąc",
-})
 
 
 @dataclass(frozen=True)
@@ -37,9 +25,12 @@ class FilterValues:
     repeat_max: int                         # REPEAT_MAX
     repeat_group_max: int                   # REPEAT_GROUP_MAX
     prompt_echo_terms: int                  # PROMPT_ECHO_TERMS
-    hallucinations: Sequence[str]           # HALLUCINATION_PHRASES
-    languages: Sequence[str]                # SUPPORTED_LANGUAGES
-    vocabulary_prompt: str                  # VOCABULARY_PROMPT
+    hallucinations: Mapping[str, Sequence[str]]     # HALLUCINATION_PHRASES of each language
+    fillers: Mapping[str, Sequence[str]]            # FILLER_WORDS of each language
+    numbers: Mapping[str, Sequence[str]]            # NUMBER_WORDS of each language
+    languages: Sequence[str]                        # SUPPORTED_LANGUAGES
+    vocabulary_prompt: str                          # VOCABULARY_PROMPT of all languages
+    fallback_language: str                          # the language of the lists when the transcript has none
 
 
 def words(text: str) -> list[str]:
@@ -47,14 +38,13 @@ def words(text: str) -> list[str]:
     return _WORD.findall(text.lower())
 
 
-def _compared(text: str) -> list[str]:
-    return [word for word in words(text=text) if word not in _FILLERS and word not in _NUMBER_WORDS
-            and not word.isdigit()]
+def _compared(text: str, ignored: frozenset[str]) -> list[str]:
+    return [word for word in words(text=text) if word not in ignored and not word.isdigit()]
 
 
-def word_ratio(first: str, second: str) -> float:
-    """The share of the words that two texts have in common, from 0 to 1. Fillers and numbers do not count."""
-    a, b = _compared(text=first), _compared(text=second)
+def word_ratio(first: str, second: str, ignored: frozenset[str]) -> float:
+    """The share of the words that two texts have in common, from 0 to 1. Digits and ``ignored`` do not count."""
+    a, b = _compared(text=first, ignored=ignored), _compared(text=second, ignored=ignored)
     if not a and not b:
         return 1.0
     return difflib.SequenceMatcher(isjunk=None, a=a, b=b, autojunk=False).ratio()
@@ -105,11 +95,16 @@ def reject_reason(transcript: Transcript, speech_ms: int, speech_score: float, v
         return None
     if speech_ms < values.agree_below_ms and not transcript.models_agree():
         return f"{speech_ms} ms of speech and the models do not agree"
+    # The lists of the language that the audio service detected apply to the text of each model.
+    language = values.fallback_language
+    if transcript.language is not None and transcript.language in values.languages:
+        language = transcript.language
     if not transcript.models_agree():
-        phrases = {tuple(words(text=phrase)) for phrase in values.hallucinations}
-        if tuple(words(text=transcript.text)) in phrases:
+        phrases = {tuple(words(text=phrase)) for phrase in values.hallucinations[language]}
+        if any(tuple(words(text=text)) in phrases for text in texts):
             return "a known made-up phrase and the models do not agree"
-    ratio = min(word_ratio(first=texts[0], second=other) for other in texts[1:])
+    ignored = frozenset(word.lower() for word in [*values.fillers[language], *values.numbers[language]])
+    ratio = min(word_ratio(first=texts[0], second=other, ignored=ignored) for other in texts[1:])
     if ratio < values.agree_min_ratio:
         return f"the models agree in {ratio:.2f} of the words"
     return None

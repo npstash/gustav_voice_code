@@ -1,9 +1,10 @@
 """Find the parts of a sentence that are in another supported language (REQ-154).
 
 Each word gets a language. A word is in another language when its Zipf frequency in that
-language is at least FOREIGN_MARGIN higher than in the language of the sentence. An identifier
-is English. A word that no language knows, a number and a word of one letter keep the language
-of the sentence. Neighbouring words of one other language make one span.
+language is at least FOREIGN_MARGIN higher than in the language of the sentence, and its frequency in
+the language of the sentence is below OWN_COMMON_MIN. An identifier has IDENTIFIER_LANGUAGE. A word
+that no language knows, a number and a word of one letter keep the language of the sentence.
+Neighbouring words of one other language make one span.
 
 The word frequencies come from ``wordfreq`` behind the interface ``WordFrequency``; tests give a fake.
 """
@@ -14,9 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-FOREIGN_MARGIN = 1.0                       # Zipf difference that makes a word foreign
 METHODS = ("split", "phonemes", "none")    # the values of MULTILINGUAL_METHOD
-IDENTIFIER_LANGUAGE = "en"
 
 _WORD = re.compile(r"\w(?:[\w./'’-]*\w)?")
 _CAMEL = re.compile(r"[a-z][A-Z]")
@@ -50,6 +49,15 @@ class WordfreqFrequency:
 
 
 @dataclass(frozen=True)
+class SplitRules:
+    """The values of the language of a word, from the language settings."""
+
+    identifier_language: str        # IDENTIFIER_LANGUAGE
+    foreign_margin: float           # FOREIGN_MARGIN
+    own_common_min: float           # OWN_COMMON_MIN
+
+
+@dataclass(frozen=True)
 class Span:
     """A part of a sentence and its language."""
     language: str
@@ -63,15 +71,17 @@ def is_identifier(word: str) -> bool:
     return any(c.isdigit() for c in word) and any(c.isalpha() for c in word)
 
 
-def word_language(word: str, language: str, languages: set[str], words: WordFrequency) -> str:
+def word_language(word: str, language: str, languages: set[str], words: WordFrequency, rules: SplitRules) -> str:
     """The language of one word in a sentence of the language ``language``."""
     others = sorted(languages - {language})
     if not others or len(word) < 2 or not any(c.isalpha() for c in word):
         return language
     if is_identifier(word):
-        return IDENTIFIER_LANGUAGE if IDENTIFIER_LANGUAGE in languages else language
+        return rules.identifier_language if rules.identifier_language in languages else language
     own = words.zipf(word, language)
-    best, best_zipf = language, own + FOREIGN_MARGIN
+    if own >= rules.own_common_min:
+        return language
+    best, best_zipf = language, own + rules.foreign_margin
     for other in others:
         value = words.zipf(word, other)
         if value >= best_zipf:
@@ -79,7 +89,7 @@ def word_language(word: str, language: str, languages: set[str], words: WordFreq
     return best
 
 
-def spans(text: str, language: str, languages: set[str], words: WordFrequency) -> list[Span]:
+def spans(text: str, language: str, languages: set[str], words: WordFrequency, rules: SplitRules) -> list[Span]:
     """Cut a sentence into spans. The texts of the spans together give the sentence.
 
     A span of another language holds only words and the spaces between them. The text between
@@ -87,7 +97,8 @@ def spans(text: str, language: str, languages: set[str], words: WordFrequency) -
     """
     foreign: list[tuple[int, int, str]] = []      # start, end, language
     for match in _WORD.finditer(text):
-        found = word_language(match.group(), language, languages, words)
+        found = word_language(word=match.group(), language=language, languages=languages, words=words,
+                              rules=rules)
         if found == language:
             continue
         if foreign and foreign[-1][2] == found and not text[foreign[-1][1]:match.start()].strip():

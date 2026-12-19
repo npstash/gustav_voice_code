@@ -540,3 +540,9 @@
 - 20261219-22 Nestor 1bb33033b1a6 Sound 3 is removed completely; the voice client has two sounds: sound 1 at the start of listening and sound 2 at the end of an utterance
 - 20261219-23 Nestor 1bb33033b1a6 The conversation stays in Listening while an utterance is transcribed; a dropped utterance plays no sound and changes no state; an accepted utterance plays sound 2, sets Working and discards the speech recorded after it
 - 20261219-24 Nestor 1bb33033b1a6 The voice client plays sound 2; the front ends do not play it
+- 20261219-25 Nestor 1bb33033b1a6 Each language setting is in one file languages.yaml of voice_client, grouped by kind, with an entry for each language: languages, default language, identifier language, voices, sentence voices and methods, word split values, vocabulary prompts, made-up phrases, filler words, number words and spoken messages
+- 20261219-26 Nestor 1bb33033b1a6 An optional languages.yaml in the configuration folder of the host merges over the default file by key; the file messages.yaml is removed completely
+- 20261219-27 Nestor 1bb33033b1a6 The menus do not change the language settings; a change applies after a restart
+- 20261219-28 Nestor 1bb33033b1a6 The filter lists of the language that the audio service detects apply to the text of each model
+- 20261219-29 Nestor 1bb33033b1a6 Each language has its own vocabulary prompt; the audio service gets the prompts of all languages together
+- 20261219-30 Nestor 1bb33033b1a6 A word keeps the language of the sentence when its frequency there is at least OWN_COMMON_MIN (4.5); FOREIGN_MARGIN, OWN_COMMON_MIN and IDENTIFIER_LANGUAGE are language settings

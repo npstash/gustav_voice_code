@@ -17,7 +17,6 @@ from typing import Protocol
 from gustav_agent_broker_client import (Chat, ChatEvent, LogEvent, NoticeEvent, NoticeKind, ReplyEvent, SessionState,
                                         StateEvent, StatusEvent)
 
-from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import filters, guard, logs, settings
 from gustav_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustav_voice_code_voice_client.commands import Commands
@@ -115,7 +114,7 @@ class Conversation:
         self.administrator = administrator
         self._read_administrator = read_administrator
         self.values = shared.values
-        self.language = self.values.get_str("language.default")
+        self.language = shared.languages.default
         self.connected = False
         self.agents = AgentClient(
             shared.link, shared.state_file.conversation(key=self.key), self.values.get_str("agents.default"),
@@ -593,10 +592,12 @@ class Conversation:
             repeat_max=self.values.get_int("transcription.repeat_max"),
             repeat_group_max=self.values.get_int("transcription.repeat_group_max"),
             prompt_echo_terms=self.values.get_int("transcription.prompt_echo_terms"),
-            hallucinations=cfg.as_str_list("transcription.hallucinations",
-                                           self.values.get_list("transcription.hallucinations")),
-            languages=settings.LANGUAGES,
-            vocabulary_prompt=self.values.get_str("transcription.vocabulary_prompt"))
+            hallucinations=self.shared.languages.hallucinations,
+            fillers=self.shared.languages.fillers,
+            numbers=self.shared.languages.numbers,
+            languages=self.shared.languages.languages,
+            vocabulary_prompt=self.shared.languages.prompt(),
+            fallback_language=self.language)
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
                       raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:

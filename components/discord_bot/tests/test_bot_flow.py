@@ -105,7 +105,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     server = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await server.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
+    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
     settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"

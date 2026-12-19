@@ -8,9 +8,9 @@ from pathlib import Path
 from gustav_agent_broker_client import messages
 
 from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client import languages
 from gustav_voice_code_voice_client.agent_client import AgentSettings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
-from gustav_voice_code_voice_client.multilingual import METHODS
 
 PROJECT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = PROJECT / "config" / "config.yaml"
@@ -26,8 +26,8 @@ CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml and the certi
 STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the state file
 CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")          # the model files
 LOCAL_CONFIG = CONFIG_DIR / "local.yaml"
-DEFAULT_MESSAGES_FILE = PROJECT / "config" / "messages.yaml"     # the spoken messages
-MESSAGES_FILE = CONFIG_DIR / "messages.yaml"   # the spoken messages of this machine: texts that override the default
+DEFAULT_LANGUAGES_FILE = PROJECT / "config" / "languages.yaml"   # the language settings
+LANGUAGES_FILE = CONFIG_DIR / "languages.yaml"   # the language settings of this machine: values that override the default
 LOG_FILE = STATE_DIR / "logs" / "gustav_voice_code.log"
 MODELS_DIR = CACHE_DIR / "models"
 STATE_FILE = STATE_DIR / "state" / "agents.json"
@@ -36,7 +36,6 @@ RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings (REQ-155)
 LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
 COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
               "server_client", "feedback", "downloader")
-LANGUAGES = ("en", "pl")
 
 # A change of these keys from the configuration menu applies at once.
 # The bot reads all other keys from StartValues: a change applies only after Restart bot.
@@ -48,13 +47,10 @@ LIVE_PREFIXES = (
     "transcription.repeat_max",
     "transcription.repeat_group_max",
     "transcription.prompt_echo_terms",
-    "transcription.hallucinations",
     "feedback.narration_first_s",
     "feedback.narration_interval_s",
     "outputs.",
     "feedback.status_cooldown_s",
-    "feedback.multilingual.en.method",
-    "feedback.multilingual.pl.method",
     "logging.levels.",
     "debug.recording.",
     "history.retention_days",
@@ -71,11 +67,6 @@ def _model_name(value: JsonValue) -> None:
         raise cfg.ConfigError("give the name of a model in the section models")
 
 
-def _model_names(value: JsonValue) -> None:
-    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
-        raise cfg.ConfigError("give a list of names of models in the section models")
-
-
 def _existing_file(value: JsonValue) -> None:
     if not isinstance(value, str) or not resolve(value).is_file():
         raise cfg.ConfigError(f"no such file: {value}")
@@ -89,11 +80,6 @@ def _empty_or_existing_file(value: JsonValue) -> None:
 def _text(value: JsonValue) -> None:
     if not isinstance(value, str):
         raise cfg.ConfigError("give a text")
-
-
-def _phrases(value: JsonValue) -> None:
-    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
-        raise cfg.ConfigError("give a list of phrases, e.g. [thank you, okay]")
 
 
 def _socket(value: JsonValue) -> None:
@@ -174,22 +160,16 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "segmenter.max_utterance_ms": cfg.number_range(1000),
     "guard.enabled": lambda v: None,
     "guard.phrase": lambda v: None,
-    "language.default": cfg.one_of(*LANGUAGES),
     "transcription.service_url": _url,
     "transcription.model": _name,
-    "transcription.vocabulary_prompt": _text,
     "transcription.agree_below_ms": cfg.number_range(0),
     "transcription.agree_min_ratio": cfg.number_range(0, 1),
     "transcription.short_speech_min": cfg.number_range(0, 1),
     "transcription.repeat_max": cfg.number_range(2),
     "transcription.repeat_group_max": cfg.number_range(1),
     "transcription.prompt_echo_terms": cfg.number_range(2),
-    "transcription.hallucinations": _phrases,
     "vad.model": _model_name,
-    **{f"feedback.voices.{lang}": _model_names for lang in LANGUAGES},
     "feedback.speech_threads": cfg.number_range(1, 64),
-    **{f"feedback.multilingual.{lang}.method": cfg.one_of(*METHODS) for lang in LANGUAGES},
-    **{f"feedback.multilingual.{lang}.voices.{part}": _model_name for lang in LANGUAGES for part in LANGUAGES},
     "feedback.narration_first_s": cfg.number_range(0),
     "feedback.narration_interval_s": cfg.number_range(1),
     "feedback.status_cooldown_s": cfg.number_range(0),
@@ -223,20 +203,16 @@ def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG, extra
     return conf
 
 
-def check_models(conf: cfg.ConfigFile) -> None:
-    """Each model that a key names exists in the section models and has a source.
+def load_languages() -> languages.LanguageSettings:
+    """The language settings: the default file and the file of this machine."""
+    return languages.load(default_path=DEFAULT_LANGUAGES_FILE, host_path=LANGUAGES_FILE)
 
-    Each voice of a sentence language is in the list of the voices of its part language.
-    """
+
+def check_models(conf: cfg.ConfigFile) -> None:
+    """Each model that the configuration or the language settings name exists in the section models and has a
+    source."""
     models = conf.section("models")
-    voices = {lang: cfg.as_str_list(f"feedback.voices.{lang}", conf.get(f"feedback.voices.{lang}"))
-              for lang in LANGUAGES}
-    for sentence in LANGUAGES:
-        for part in LANGUAGES:
-            key = f"feedback.multilingual.{sentence}.voices.{part}"
-            if conf.get_str(key) not in voices[part]:
-                raise cfg.ConfigError(f"{conf.path}: {key}: the voice '{conf.get_str(key)}' is not in "
-                                      f"feedback.voices.{part}")
+    voices = load_languages().voices
     for name in (conf.get_str("vad.model"), *(name for names in voices.values() for name in names)):
         entry = models.get(name)
         if not entry or not isinstance(entry, dict):

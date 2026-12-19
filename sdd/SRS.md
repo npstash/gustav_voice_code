@@ -87,7 +87,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-022 — Vocabulary
 
-- **Basic Flow:** The voice client shall give VOCABULARY_PROMPT to the audio service as the prompt of each utterance, so that it writes development terms and product names correctly.
+- **Basic Flow:** The voice client shall give the VOCABULARY_PROMPT of all languages together to the audio service as the prompt of each utterance, so that it writes development terms and product names correctly.
 
 #### REQ-023 — Model of an utterance
 
@@ -104,8 +104,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt.
   6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
   7. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78).
-  8. The text is a phrase of HALLUCINATION_PHRASES, and the models give different words.
-  9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Fillers and numbers do not count.
+  8. The text of a model is a phrase of HALLUCINATION_PHRASES, and the models give different words.
+  9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Digits, FILLER_WORDS and NUMBER_WORDS do not count.
+- The lists of the cases 8 and 9 are the lists of the language that the audio service detects. They apply to the text of each model. Without a detected language, the lists of the current language of the conversation apply.
 - The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
 - **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4, 5 and 7 apply.
 
@@ -191,10 +192,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - `split`: each part with the voice of its language.
   - `phonemes`: the voice of the language of the sentence, each part with the pronunciation rules of its language.
   - `none`: the voice of the language of the sentence, with its own pronunciation rules.
-- The configuration gives a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
+- The language settings give a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
 - Each voice of SENTENCE_VOICES shall be in VOICES of its language. The voice client shall download each voice of VOICES and load only the voices of SENTENCE_VOICES.
 - The language of the sentence is the language of the output (REQ-033, REQ-037, REQ-044). This applies to each spoken output: replies, notices, status cues and messages.
-- A change of MULTILINGUAL_METHOD applies at once.
+- A word is in another language only when it is FOREIGN_MARGIN (1.0) more frequent there, and less frequent than OWN_COMMON_MIN (4.5) in the language of the sentence. A code identifier has IDENTIFIER_LANGUAGE (`en`).
+- A change of the language settings applies after a restart.
 
 #### REQ-037 — Status cues
 
@@ -791,8 +793,8 @@ Principles:
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| SUPPORTED_LANGUAGES | `en`, `pl` | — | — | Languages of the system |
-| DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
+| SUPPORTED_LANGUAGES | `en`, `pl` | — | languages `languages` | Languages of the system |
+| DEFAULT_LANGUAGE | `en` | — | languages `default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
 | OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
 | SILENCE_TIMEOUT | 1500 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
@@ -803,12 +805,14 @@ Principles:
 | TRANSCRIPTION_MODEL | `whisper-turbo-parakeet-combo` | — | client `transcription.model` | Configuration ID or alias of the audio service for each utterance |
 | AGREE_BELOW | 1300 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
 | AGREE_MIN_RATIO | 0.5 | — | client `transcription.agree_min_ratio` | Minimum share of common words in the texts of the models |
-| HALLUCINATION_PHRASES | `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`, `dziękuję`, `dzięki`, `gracias` | — | client `transcription.hallucinations` | Texts that the models make up from noise |
+| HALLUCINATION_PHRASES | en: `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`; pl: `dziękuję`, `dzięki` | — | languages `hallucinations` | Texts that the models make up from noise, for each language |
+| FILLER_WORDS | en: `uh`, `um`, `mm`, `hmm`, `eh`, `ah`; pl: `yyy`, `eee`, `mhm`, `hmm`, `uh`, `um` | — | languages `fillers` | Words that one model writes and the other does not, for each language |
+| NUMBER_WORDS | en: `zero` to `thousand`; pl: `zero` to `tysiąc` | — | languages `numbers` | Number words, for each language; one model writes digits, the other words |
 | SHORT_SPEECH_MIN | 0.78 | — | client `transcription.short_speech_min` | Minimum mean speech probability of the speech frames of an utterance with less speech than AGREE_BELOW |
 | REPEAT_MAX | 4 | — | client `transcription.repeat_max` | Count of a word group in a row that makes a text made up |
 | REPEAT_GROUP_MAX | 4 | words | client `transcription.repeat_group_max` | Longest word group of the check of REPEAT_MAX |
 | PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
-| VOCABULARY_PROMPT | `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.` | — | client `transcription.vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance |
+| VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
@@ -819,12 +823,15 @@ Principles:
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
-| MULTILINGUAL_METHOD (en) | `split` | — | client `feedback.multilingual.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
-| MULTILINGUAL_METHOD (pl) | `phonemes` | — | client `feedback.multilingual.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
-| VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | client `feedback.voices.en` | English voices that exist: names of models |
-| VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | client `feedback.voices.pl` | Polish voices that exist: names of models |
-| SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | client `feedback.multilingual.en.voices` | Voice of each language in an English sentence |
-| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | client `feedback.multilingual.pl.voices` | Voice of each language in a Polish sentence |
+| MULTILINGUAL_METHOD (en) | `split` | — | languages `sentences.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
+| MULTILINGUAL_METHOD (pl) | `phonemes` | — | languages `sentences.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
+| VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | languages `voices.en` | English voices that exist: names of models |
+| VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | languages `voices.pl` | Polish voices that exist: names of models |
+| SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | languages `sentences.en.voices` | Voice of each language in an English sentence |
+| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | languages `sentences.pl.voices` | Voice of each language in a Polish sentence |
+| FOREIGN_MARGIN | 1.0 | Zipf | languages `foreign_margin` | Minimum difference of the word frequency that puts a word into another language |
+| OWN_COMMON_MIN | 4.5 | Zipf | languages `own_common_min` | A word with this frequency in the language of the sentence keeps that language |
+| IDENTIFIER_LANGUAGE | `en` | — | languages `identifier_language` | Language of a code identifier in a sentence |
 | TYPED_MODE | `text` | — | client `discord.typed_mode` | Mode of a typed command |
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |

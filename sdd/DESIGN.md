@@ -324,8 +324,8 @@ History (REQ-183 to REQ-185):
 Parts in another language (REQ-154):
 
 - The pipeline gives each sentence and the language of its output to `multilingual`, unless the MULTILINGUAL_METHOD of the language is `none`.
-- `multilingual` gives each word a language. A word is in another language when its Zipf frequency there is at least FOREIGN_MARGIN (1.0) higher than in the language of the sentence. The frequencies come from `wordfreq`.
-- An identifier is English: a word with `_`, `/` or `.` inside, a CamelCase word, or a word with letters and digits. A word that no language knows, a number and a word of one letter keep the language of the sentence.
+- `multilingual` gives each word a language, as REQ-154 says, with FOREIGN_MARGIN (1.0) and OWN_COMMON_MIN (4.5). The frequencies come from `wordfreq`.
+- An identifier has IDENTIFIER_LANGUAGE (`en`): a word with `_`, `/` or `.` inside, a CamelCase word, or a word with letters and digits. A word that no language knows, a number and a word of one letter keep the language of the sentence.
 - Neighbouring words of one other language make one part. The punctuation stays in the language of the sentence.
 - A sentence with no part in another language is spoken as before.
 - SENTENCE_VOICES of the sentence language gives the voice of each language. A change of VOICES or SENTENCE_VOICES applies after a restart.
@@ -671,7 +671,7 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `feedback.multilingual.<language>.method`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
 
@@ -1448,15 +1448,17 @@ Each notice has the `language` that the Agent Broker gives. A notice of the agen
 
 The event `chat` of the session stream gives the new current agent chat of the agent session (section 6.1). It goes to no output channel. livekit_bot sends a new state item (REQ-176).
 
-### 8.3 Spoken messages
+### 8.3 Language settings and spoken messages
 
-The voice client speaks a message of the table below in the current language of the conversation (REQ-101, REQ-102).
+The file `languages.yaml` of voice_client holds each setting that depends on a language (REQ-101, REQ-102): SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE, IDENTIFIER_LANGUAGE, VOICES, MULTILINGUAL_METHOD and SENTENCE_VOICES, FOREIGN_MARGIN, OWN_COMMON_MIN, VOCABULARY_PROMPT, HALLUCINATION_PHRASES, FILLER_WORDS, NUMBER_WORDS and the spoken messages.
 
-- The default file `messages.yaml` of voice_client holds a text in each language for each key. It is grouped by key, with the languages below each key. A new language needs only new texts in the file.
-- An optional file `messages.yaml` in the configuration folder of the host (section 8.6) changes single texts or adds a language. The voice client merges it over the default file by key and language.
-- The voice client reads both files only at the start. A change applies after a restart.
-- The start fails when a file is not valid YAML, when a text is not a text, when a language of the merged files has no text for a key, or when a language of the voices has no texts.
-- A key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` of the configuration file.
+- An optional file `languages.yaml` in the configuration folder of the host (section 8.6) changes single values. The voice client merges it over the default file: a mapping by key, each other value replaces the default.
+- The voice client reads both files only at the start. A change applies after a restart. The menus do not change them.
+- The start fails when a file is not valid YAML, when it has an unknown kind, when a value has a wrong form, or when a kind has no entry for a language.
+- A message key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+
+The voice client speaks a message of the table below in the current language of the conversation.
 - A message for a language with no texts, e.g. the language of a reply, uses the current language of the conversation.
 
 The default texts:
@@ -1492,10 +1494,9 @@ At start, the process merges the default files of all components. The local valu
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
-| `language` | voice_client | DEFAULT_LANGUAGE (`en`). SUPPORTED_LANGUAGES (`en`, `pl`) has no key. |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3), HALLUCINATION_PHRASES |
 | `vad` | voice_client | The Silero model |
-| `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
+| `feedback` | voice_client | SPEECH_THREADS (4), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: RECORDING_ENABLED (true), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
 | `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
@@ -1544,7 +1545,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 | `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
 | The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
 | `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
-| `messages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Texts of the spoken messages that change the default texts (section 8.3). Not in the deployment project |
+| `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3). Not in the deployment project |
 | `users.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
 | `state/agents.json` | `${HOST_STATE_HOME}/gustav_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
 | `state/history.sqlite` | `${HOST_STATE_HOME}/gustav_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |
@@ -1914,7 +1915,6 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
-| FOREIGN_MARGIN | 1.0 | Zipf | — | Minimum difference of the word frequency that puts a word into another language (REQ-154) |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
 | LIVEKIT_URL | `ws://127.0.0.1:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |

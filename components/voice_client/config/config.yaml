@@ -46,9 +46,6 @@ guard:
   enabled: false
   phrase: "do it"
 
-language:
-  default: en                  # en or pl
-
 transcription:                 # the audio service
   service_url: http://127.0.0.1:38445   # AUDIO_SERVICE_URL
   model: whisper-turbo-parakeet-combo   # TRANSCRIPTION_MODEL: a configuration ID or an alias of the audio service
@@ -58,40 +55,12 @@ transcription:                 # the audio service
   repeat_max: 4                # REPEAT_MAX: a word group that comes this many times in a row is made up
   repeat_group_max: 4          # REPEAT_GROUP_MAX: the longest word group of the check of REPEAT_MAX
   prompt_echo_terms: 3         # PROMPT_ECHO_TERMS: this many terms of the vocabulary prompt in a row are made up
-  hallucinations:              # HALLUCINATION_PHRASES: made-up texts; such a text goes to the agent only if each model gives it
-    - thank you
-    - thanks
-    - thank you for watching
-    - thank you very much
-    - okay
-    - bye
-    - you
-    - so
-    - mm-hmm
-    - dziękuję
-    - dzięki
-    - gracias
-  vocabulary_prompt: "Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK."
 
 vad:
   model: silero_vad            # a name in "models"
 
 feedback:
-  voices:                      # the voices that exist for each language: names in "models"; each is downloaded
-    en: [piper_en_us_hfc_male_medium, piper_en_us_amy_medium]
-    pl: [piper_pl_gosia_medium, piper_pl_mc_speech_medium]
   speech_threads: 4            # SPEECH_THREADS: the CPU threads of the speech engine
-  multilingual:                # by the language of the sentence. Only the voices that are named here load into memory.
-    en:
-      method: split            # MULTILINGUAL_METHOD: split, phonemes or none
-      voices:                  # split: each part is spoken by the voice of its language
-        en: piper_en_us_hfc_male_medium   # this voice speaks each English sentence
-        pl: piper_pl_mc_speech_medium
-    pl:
-      method: phonemes
-      voices:                  # phonemes: the voice of the sentence language speaks all
-        pl: piper_pl_gosia_medium         # this voice speaks each Polish sentence
-        en: piper_en_us_hfc_male_medium   # gives only its pronunciation rules for the English parts
   narration_first_s: 3         # NARRATION_FIRST: the time from the start of the work to the first status cue
   narration_interval_s: 15     # NARRATION_INTERVAL: the time from each status cue to the next
   status_cooldown_s: 10

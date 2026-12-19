@@ -1,0 +1,81 @@
+# The language settings of the voice client, grouped by kind. Each kind has an entry for each language of
+# "languages". languages.yaml in the configuration folder of the machine overrides single values, merged by key.
+# A change applies after a restart.
+
+languages: [en, pl]            # SUPPORTED_LANGUAGES
+default: en                    # DEFAULT_LANGUAGE: the language at the start
+identifier_language: en        # IDENTIFIER_LANGUAGE: the language of a code identifier in a sentence
+
+voices:                        # the voices that exist for each language: names in "models" of config.yaml; each is downloaded
+  en: [piper_en_us_hfc_male_medium, piper_en_us_amy_medium]
+  pl: [piper_pl_gosia_medium, piper_pl_mc_speech_medium]
+
+sentences:                     # by the language of the sentence. Only the voices that are named here load into memory.
+  en:
+    method: split              # MULTILINGUAL_METHOD: split, phonemes or none
+    voices:                    # split: each part is spoken by the voice of its language
+      en: piper_en_us_hfc_male_medium   # this voice speaks each English sentence
+      pl: piper_pl_mc_speech_medium
+  pl:
+    method: phonemes
+    voices:                    # phonemes: the voice of the sentence language speaks all
+      pl: piper_pl_gosia_medium         # this voice speaks each Polish sentence
+      en: piper_en_us_hfc_male_medium   # gives only its pronunciation rules for the English parts
+
+foreign_margin: 1.0            # FOREIGN_MARGIN: a word is in another language if it is this much more frequent there (Zipf)
+own_common_min: 4.5            # OWN_COMMON_MIN: a word with this frequency in the sentence language (Zipf) keeps that language
+
+vocabulary_prompt:             # VOCABULARY_PROMPT: the prompts of all languages go together to the audio service
+  en: "Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK."
+  pl: ""
+
+hallucinations:                # HALLUCINATION_PHRASES: made-up texts of the detected language; such a text goes on only if each model gives it
+  en: [thank you, thanks, thank you for watching, thank you very much, okay, bye, you, so, mm-hmm]
+  pl: [dziękuję, dzięki]
+
+fillers:                       # FILLER_WORDS: words of the detected language that do not count in the comparison of the models
+  en: [uh, um, mm, hmm, eh, ah]
+  pl: [yyy, eee, mhm, hmm, uh, um]
+
+numbers:                       # NUMBER_WORDS: number words of the detected language that do not count in the comparison of the models
+  en: [zero, one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen,
+       sixteen, seventeen, eighteen, nineteen, twenty, thirty, forty, fifty, sixty, seventy, eighty, ninety, hundred,
+       thousand]
+  pl: [zero, jeden, jedna, jedno, dwa, dwie, trzy, cztery, pięć, sześć, siedem, osiem, dziewięć, dziesięć, jedenaście,
+       dwanaście, trzynaście, czternaście, piętnaście, szesnaście, siedemnaście, osiemnaście, dziewiętnaście,
+       dwadzieścia, trzydzieści, czterdzieści, pięćdziesiąt, sto, tysiąc]
+
+messages:                      # the messages that the voice client speaks: a text in each language for each key. An empty text is not spoken.
+  incomplete:
+    en: "The input was incomplete. Say it again."
+    pl: "Polecenie było niepełne. Powtórz je."
+  no_command:
+    en: "I did not get a command."
+    pl: "Nie rozpoznałem polecenia."
+  unreachable:
+    en: "Server not reachable."
+    pl: "Serwer jest niedostępny."
+  stopped:
+    en: "The agent is stopped."
+    pl: "Agent jest zatrzymany."
+  busy:
+    en: "The agent is busy."
+    pl: "Agent jest zajęty."
+  refused:
+    en: "The server refused the command."
+    pl: "Serwer odrzucił polecenie."
+  retrying:
+    en: "Please wait, retrying."
+    pl: "Proszę czekać, ponawiam."
+  delivery_failed:
+    en: "Command delivery failed."
+    pl: "Nie udało się dostarczyć polecenia."
+  session_gone:
+    en: "The session was gone. Say the command again."
+    pl: "Sesji już nie było. Powtórz polecenie."
+  empty_reply:
+    en: "The agent gave no answer."
+    pl: "Agent nie dał odpowiedzi."
+  error:
+    en: "Error."
+    pl: "Błąd."

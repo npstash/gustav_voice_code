@@ -15,7 +15,7 @@ from typing import Protocol
 
 from gustav_voice_code_voice_client import logs
 
-from .multilingual import Span, WordFrequency, spans
+from .multilingual import Span, SplitRules, WordFrequency, spans
 from .pcm import Pcm
 
 feedback_log = logs.get("feedback")
@@ -62,14 +62,15 @@ Part = Callable[[], Pcm]          # makes the speech of one part
 
 
 def sentence_parts(voices: VoiceSynthesizer, words: WordFrequency, text: str, language: str,
-                   method: str) -> list[Part]:
+                   method: str, rules: SplitRules) -> list[Part]:
     """The parts of the speech of one sentence, in order (REQ-034, REQ-154).
 
     A sentence without a span in another language, and the methods phonemes and none, give one part.
     The method split gives one part for each span with a word.
     """
     if method != "none":
-        found = spans(text, language, voices.part_languages(language), words)
+        found = spans(text=text, language=language, languages=voices.part_languages(language), words=words,
+                      rules=rules)
         if any(span.language != language for span in found):
             feedback_log.debug("Mixed languages (%s, %s): %s", language, method,
                                " | ".join(f"{s.language}:{s.text.strip()}" for s in found if s.text.strip()))

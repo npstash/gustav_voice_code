@@ -13,12 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from gustav_agent_broker_client import BrokerEvent, LogEvent
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import gitinfo, logs, settings, spoken_messages
+from gustav_voice_code_voice_client import gitinfo, logs, settings
 from gustav_voice_code_voice_client.agent_client import BrokerLink
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustav_voice_code_voice_client.history import HistoryStore
 from gustav_voice_code_voice_client.pcm import Pcm
-from gustav_voice_code_voice_client.plan import LANGUAGES, ModelPlan
+from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.speech import Engines, VoiceActivity, VoiceSynthesizer, sentence_parts
 from gustav_voice_code_voice_client.multilingual import WordFrequency
 from gustav_voice_code_voice_client.state import StateFile
@@ -46,16 +46,16 @@ class SharedPart:
         self.check = check
         # The keys that apply only after a restart keep their start values.
         self.values = cfg.StartValues(conf, at_restart)
-        self.plan = ModelPlan(self.values.get, settings.MODELS_DIR)
-        self.messages = spoken_messages.load(default_path=settings.DEFAULT_MESSAGES_FILE,
-                                             host_path=settings.MESSAGES_FILE, languages=LANGUAGES)
+        self.languages = settings.load_languages()
+        self.plan = ModelPlan(self.values.get, settings.MODELS_DIR, self.languages)
+        self.messages = self.languages.messages
         self.transcriber: Transcriber = AudioServiceTranscriber(
             self.values.get_str("transcription.service_url"), self.values.get_str("transcription.model"),
-            self.values.get_str("transcription.vocabulary_prompt"))
+            self.languages.prompt())
         if engines is None:
             from gustav_voice_code_voice_client.engines import default_engines
 
-            engines = default_engines(threads=self.values.get_int("feedback.speech_threads"), languages=LANGUAGES,
+            engines = default_engines(threads=self.values.get_int("feedback.speech_threads"), languages=self.languages.languages,
                                       vad_model=self.plan.file(self.plan.vad_name(), ".onnx"),
                                       vad_threshold=self.values.get_float("segmenter.vad_threshold"))
         self.voices: VoiceSynthesizer = engines.voices
@@ -94,7 +94,7 @@ class SharedPart:
         log_watchdog.info("All models loaded in %.1f s", time.monotonic() - started)
 
     def sound(self, number: int) -> Pcm:
-        """The PCM of sound 1, 2 or 3."""
+        """The PCM of sound 1 or 2."""
         return self.sounds[number]
 
     def speech_language(self, language: str) -> str:
@@ -104,7 +104,8 @@ class SharedPart:
         return next(iter(self.voices.languages()), language)
 
     def _method(self, language: str) -> str:
-        return str(self.values.get(f"feedback.multilingual.{language}.method", "none"))
+        voices = self.languages.sentences.get(language)
+        return voices.method if voices is not None else "none"
 
     async def speech(self, text: str, language: str) -> AsyncIterator[Pcm]:
         """The parts of the speech of one sentence (REQ-034, REQ-154), made one by one on the speech worker.
@@ -115,7 +116,7 @@ class SharedPart:
         language = self.speech_language(language=language)
         loop = asyncio.get_running_loop()
         makers = await loop.run_in_executor(self._speech_worker, sentence_parts, self.voices, self.words, text,
-                                            language, self._method(language=language))
+                                            language, self._method(language=language), self.languages.split)
         for make in makers:
             yield await loop.run_in_executor(self._speech_worker, make)
 
