@@ -212,7 +212,7 @@ def default_engines(threads: int, languages: Sequence[str], vad_model: Path, vad
     """The engines of the service: Piper, the word frequencies of wordfreq, Silero and the sounds."""
     return Engines(voices=PiperVoices(threads), words=WordfreqFrequency(languages),
                    vad=SileroVad(vad_model, vad_threshold),
-                   sounds={1: sounds.listen_sound(), 2: sounds.work_sound(), 3: sounds.sent_sound()})
+                   sounds={1: sounds.listen_sound(), 2: sounds.work_sound()})
 
 
 __all__ = ["Engines", "Part", "PiperVoices", "SileroVad", "VadStream", "VoiceSynthesizer", "default_engines",

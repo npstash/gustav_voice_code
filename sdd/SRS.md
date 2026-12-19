@@ -161,14 +161,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** The voice client ends an utterance and starts to process it.
 - **Basic Flow:** The voice client shall play sound 2.
 
-#### REQ-031 — Sound for an accepted command
-
-- **Trigger:** The current agent accepts a spoken command.
-- **Basic Flow:** The voice client shall play sound 3.
-
 #### REQ-032 — Different sounds
 
-- **Basic Flow:** The voice client shall make sounds 1, 2 and 3 different from each other.
+- **Basic Flow:** The voice client shall make sounds 1 and 2 different from each other.
 
 #### REQ-033 — Speak replies and notices
 
@@ -747,7 +742,7 @@ Principles:
   - In the app: hold the speech during a phone call; the app does this itself (REQ-191).
   - In the app: replay a conversation entry, and stop the replay (REQ-193).
   - Speak while the agent works → the latest status (REQ-037).
-- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
+- **Feedback:** Sounds 1 and 2 (REQ-029, REQ-030), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
 - **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174).
 
 ### UI-02 — Commands

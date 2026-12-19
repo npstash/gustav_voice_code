@@ -122,8 +122,7 @@ class FakeFront:
     """The front end of the test: it records what the voice client gives it."""
 
     def __init__(self) -> None:
-        names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>",
-                 sounds.sent_sound().data: "<sent>"}
+        names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>"}
         self.names = names
         self.spoken: list[str] = []
         self.rates: list[int] = []
@@ -253,7 +252,7 @@ def test_spoken_command_is_sent_unchanged_and_the_reply_spoken(tmp_path: Path) -
         await wait_listening(rig.voice)
         assert [(c["text"], c["mode"]) for c in rig.broker.commands] == [("git push the branch", "voice")]
         assert "en|reply to git push the branch" in rig.front.spoken
-        assert rig.front.spoken.count("<sent>") == 1 and rig.front.spoken[-1] == "<listen>"   # sound 3, then 1
+        assert rig.front.spoken[-1] == "<listen>"                    # sound 1 after the reply
         assert "<work>" not in rig.front.spoken             # the front end plays sound 2
         assert rig.front.replies == ["reply to git push the branch"]
         assert set(rig.front.rates) <= {22050, 48000}       # each audio has the rate of its source
@@ -370,7 +369,6 @@ def test_guard_discards_incomplete_input(tmp_path: Path) -> None:
         await wait_listening(rig.voice)
         assert said(rig.front.spoken, "The input was incomplete. Say it again.")
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
-        assert rig.front.spoken.count("<sent>") == 1         # no sound 3 for discarded input
 
     run(tmp_path, scenario, guard__enabled=True)
 
@@ -392,7 +390,6 @@ def test_failed_transcription_is_spoken_and_drops_the_utterance(tmp_path: Path) 
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert "en|Error." in rig.front.spoken and rig.broker.commands == []
-        assert "<sent>" not in rig.front.spoken
 
     run(tmp_path, scenario)
 
@@ -421,7 +418,6 @@ def test_typed_command_waits_in_the_queue_while_the_agent_is_busy(tmp_path: Path
                                                                        ("while working", "text")]
         assert queued == [True, False]
         assert rig.front.replies == ["reply to run the tests", "reply to while working"]
-        assert "<sent>" not in rig.front.spoken                      # sound 3 is only for speech
         assert not any("busy" in s.lower() for s in rig.front.spoken)   # no spoken notice in the queue
 
     run(tmp_path, scenario)
@@ -519,8 +515,8 @@ def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
 def test_sounds_are_mono_at_the_sound_rate() -> None:
     from gustav_voice_code_voice_client.pcm import SOUND_RATE
 
-    all_sounds = [sounds.listen_sound(), sounds.work_sound(), sounds.sent_sound()]
-    assert len({s.data for s in all_sounds}) == 3
+    all_sounds = [sounds.listen_sound(), sounds.work_sound()]
+    assert len({s.data for s in all_sounds}) == 2
     assert all(s.rate == SOUND_RATE and len(s.data) % 2 == 0 and s.data for s in all_sounds)
 
 

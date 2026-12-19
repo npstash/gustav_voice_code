@@ -29,7 +29,7 @@ from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 from gustav_voice_code_voice_client.shared import SharedPart
-from gustav_voice_code_voice_client.speech import LISTEN_SOUND, SENT_SOUND, WORK_SOUND, SpeechDetector
+from gustav_voice_code_voice_client.speech import LISTEN_SOUND, WORK_SOUND, SpeechDetector
 from gustav_voice_code_voice_client.state import conversation_key
 from gustav_voice_code_voice_client.transcriber import TranscriptionError
 
@@ -564,8 +564,7 @@ class Conversation:
         # Each channel that shows the conversation gets the spoken command as text, e.g. a text channel.
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))
-        if await self._send(text, VOICE_MODE):
-            await self.feedback.sound(pcm=self.shared.sound(number=SENT_SOUND))
+        await self._send(text, VOICE_MODE)
 
     def _filter_values(self) -> filters.FilterValues:
         return filters.FilterValues(

@@ -124,8 +124,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
                                        check=bot_settings.check)
     bot = RigBot(client, CREDENTIALS, RIG_STORE[0])
     bot.spoken = []
-    names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>",
-             sounds.sent_sound().data: "<sent>"}
+    names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>"}
 
     async def play(parts: AsyncIterator[Pcm]) -> None:
         async for pcm in parts:
@@ -219,7 +218,6 @@ def test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy(tmp_path:
     assert reactions.index(("while working", "-", hourglass)) < reactions.index(("while working", "+", thumbs))
     assert ("run the tests", "+", thumbs) in reactions and len(reactions) == 4
     assert posted == ["reply to run the tests", "reply to while working"]   # also without a voice connection
-    assert "<sent>" not in spoken                      # sound 3 is only for speech
 
 
 def test_the_bot_has_one_conversation_of_its_user_for_each_allowed_discord_user(tmp_path: Path) -> None:
@@ -293,7 +291,7 @@ def test_audio_conversion() -> None:
     half = Pcm(np.zeros(11025, dtype=np.int16).tobytes(), 22050)
     pcm = upmixer.feed(half) + upmixer.feed(half) + upmixer.flush()       # two parts of 0.5 s: one stream
     assert abs(len(pcm) - 48000 * 4) <= 4 * 10
-    for sound in (sounds.listen_sound(), sounds.work_sound(), sounds.sent_sound()):
+    for sound in (sounds.listen_sound(), sounds.work_sound()):
         assert len(audio.Upmixer().feed(sound)) == len(sound.data) * 2       # 48 kHz: no resampling, stereo
     assert audio.Upmixer().feed(Pcm(b"", 22050)) == b""
 

@@ -1,8 +1,7 @@
-"""The three sounds of the voice client, made in code: mono PCM at SOUND_RATE.
+"""The two sounds of the voice client, made in code: mono PCM at SOUND_RATE.
 
 Sound 1: the bot starts to listen. Two rising tones.
 Sound 2: the bot ends the utterance and starts to work. One low falling tone.
-Sound 3: the bot sent the spoken command to the server. Two short high tones at the same pitch.
 """
 from __future__ import annotations
 
@@ -35,7 +34,3 @@ def work_sound() -> Pcm:
     samples = _tone(520, 330, 220)
     return from_float(samples, SOUND_RATE)
 
-
-def sent_sound() -> Pcm:
-    samples = np.concatenate([_tone(1175, 1175, 50), _silence(45), _tone(1175, 1175, 50)])
-    return from_float(samples, SOUND_RATE)

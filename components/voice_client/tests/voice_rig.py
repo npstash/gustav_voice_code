@@ -25,7 +25,7 @@ from gustav_voice_code_voice_client.speech import Engines
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
-SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000), 3: Pcm(b"<sent>", 48000)}
+SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000)}
 SPEECH_FRAME = b"\x01"         # a frame that starts with this byte is speech for the fake detector
 
 

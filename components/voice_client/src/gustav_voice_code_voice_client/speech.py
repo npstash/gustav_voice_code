@@ -20,7 +20,7 @@ from .pcm import Pcm
 
 feedback_log = logs.get("feedback")
 
-LISTEN_SOUND, WORK_SOUND, SENT_SOUND = 1, 2, 3     # the numbers of sounds 1, 2 and 3
+LISTEN_SOUND, WORK_SOUND = 1, 2     # the numbers of sounds 1 and 2
 
 
 class VoiceSynthesizer(Protocol):
@@ -115,12 +115,12 @@ class VoiceActivity(Protocol):
 
 @dataclass
 class Engines:
-    """The engines and the sounds of a process. ``sounds``: the PCM of sounds 1, 2 and 3 by their numbers."""
+    """The engines and the sounds of a process. ``sounds``: the PCM of sounds 1 and 2 by their numbers."""
     voices: VoiceSynthesizer
     words: WordFrequency
     vad: VoiceActivity
     sounds: Mapping[int, Pcm]
 
 
-__all__ = ["Engines", "LISTEN_SOUND", "Part", "SENT_SOUND", "SpeechDetector", "VoiceActivity", "VoiceSynthesizer",
+__all__ = ["Engines", "LISTEN_SOUND", "Part", "SpeechDetector", "VoiceActivity", "VoiceSynthesizer",
            "WORK_SOUND", "sentence_parts"]

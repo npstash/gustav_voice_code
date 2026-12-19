@@ -235,7 +235,7 @@ Shared part:
 | broker link (`agent_client`, class `BrokerLink`) | The one broker client of the process and the broker stream. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent (REQ-153, REQ-064, REQ-066). Gives the `log` events of the agents to the listeners of the shared part and to the conversations, and the `lifecycle` notices to the conversations of that agent. |
 | `state` | The state file of all conversations (section 8.1). Reads the entry of a conversation and writes only that entry. |
 | `history` | The history store: one SQLite file for all conversations (section 8.7). Adds an entry, reads the last entries of a conversation, deletes old entries (REQ-183 to REQ-185). Sets a damaged file aside. |
-| `sounds` | Makes sounds 1, 2 and 3 in code. |
+| `sounds` | Makes sounds 1 and 2 in code. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
 | `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Marks each completed download (REQ-077). |
 | `cli` | The command-line mode (UI-04). A front end with text only. It uses the agent selection with the state file entry of the conversation `cli/<DISCORD_USER>`; it makes no pipeline and loads no model. The entry point of the process gives it the configuration and the user. |
@@ -705,7 +705,7 @@ Shared part, one for the process:
 | Conversations | Gives the open conversations and their state, e.g. for the health line. |
 | Configuration | Reads and sets the keys of all components (section 8.4). |
 | Status | The status lines of the process. |
-| Sounds | The PCM of sounds 1, 2 and 3. |
+| Sounds | The PCM of sounds 1 and 2. |
 
 Conversation part, one for each conversation:
 
@@ -761,7 +761,7 @@ Conversation part, one for each conversation:
 | `multilingual` | Sentence and its language in; parts with their languages out | pipeline, `feedback` |
 | `guard` | Apply the guard phrase to a text | pipeline |
 | `feedback` | Say a text as a stream of parts or as a message key; a sound; status cues | pipeline |
-| `sounds` | PCM of sounds 1, 2 and 3 | shared API, `feedback` |
+| `sounds` | PCM of sounds 1 and 2 | shared API, `feedback` |
 | `resample` | Convert the parts of one output to one sample rate | `audio` of discord_bot, `livekit_sdk` |
 | `recording` | Start and end a recording; record an input or an output; delete old recordings | pipeline, conversation API, shared API |
 | `speech` | Interfaces of the voices and of the voice activity detection; parts of a sentence | shared API, `engines`, `segmenter` |
@@ -817,8 +817,6 @@ sequenceDiagram
     VC->>VC: owner check, guard
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
-    VC->>DB: sound 3
-    DB->>D: sound 3
     loop while the agent works
         AB-->>VC: SSE status
         VC->>DB: status cue after NARRATION_FIRST, then every NARRATION_INTERVAL
@@ -1072,9 +1070,6 @@ sequenceDiagram
     LK->>APP: content item entry (spoken)
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
-    VC->>LB: sound 3
-    LB->>LK: sound 3 on the track speech
-    LK->>APP: sound 3
 ```
 
 From the reply to the speech:

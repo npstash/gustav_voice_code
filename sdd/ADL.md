@@ -537,3 +537,4 @@
 - 20261219-19 Nestor 1bb33033b1a6 An utterance with less speech than AGREE_BELOW is dropped when the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78)
 - 20261219-20 Nestor 1bb33033b1a6 Each value of the filters of made-up texts is a configuration value
 - 20261219-21 Nestor 1bb33033b1a6 The conversation entry not_sent is removed completely; a dropped utterance stays only in the log and the session recording
+- 20261219-22 Nestor 1bb33033b1a6 Sound 3 is removed completely; the voice client has two sounds: sound 1 at the start of listening and sound 2 at the end of an utterance

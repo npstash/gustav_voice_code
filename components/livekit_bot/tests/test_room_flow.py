@@ -419,7 +419,7 @@ def test_speech_of_the_app_gives_an_utterance_and_the_reply_is_played_in_the_roo
         # No more frames come, as with DTX: the time without frames counts as time without speech.
         await until(lambda: len(rig.rig.broker.commands) == 1, timeout=5)
         await wait_listening(conversation)
-        assert session.played.index("<work>") < session.played.index("<sent>")     # sounds 2 and 3
+        assert session.played.index("<work>") < session.played.index("en|reply to git push the branch")  # sound 2 first
         assert "en|reply to git push the branch" in session.played and session.played[-1] == "<listen>"
         kinds = [(item["kind"], item["text"]) for item in session.items() if item["type"] == "entry"]
         assert kinds == [("spoken", "git push the branch"), ("reply", "reply to git push the branch")]
