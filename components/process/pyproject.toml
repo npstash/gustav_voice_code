@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustav-voice-code-process"
-version = "0.2.5"
+version = "0.2.6"
 description = "The start of the process of gustav_voice_code: the voice client and its front ends."
 requires-python = ">=3.12"
 # The pins are in requirements.txt and in the requirement files of the other components.

@@ -1,5 +1,22 @@
 # Releases
 
+## 0.2.6 — 2026-12-19 — d8638ebb1655
+
+### Functional changes
+- The voice client drops texts that the models made up, e.g. "Thank you." from noise: a text with no words, a model with no text, an unsupported language, repeated words, an echo of the vocabulary prompt, a short utterance with a low speech score or different texts, a known made-up phrase, and texts with too few common words. A dropped utterance gives no sound, no message and no conversation entry (REQ-161).
+- The voice client keeps listening while it transcribes an utterance. Sound 2 plays only for an accepted utterance; the speech after it is discarded (REQ-014, REQ-030).
+- Sound 3 is removed. The voice client has two sounds: the start of listening and the end of an utterance.
+- The conversation entry "not sent" is removed. A dropped utterance stays only in the log and the session recording.
+- An utterance ends after SILENCE_TIMEOUT (1500 ms) of silence, not 2000 ms (REQ-015).
+- Each language setting is in the file `languages.yaml`: voices, methods, vocabulary prompts, filter words and spoken messages. A file `languages.yaml` in the configuration folder of the host changes single values. The file `messages.yaml` is not read any more. Each value of the filters is a configuration value.
+- The vocabulary prompt has a part for each language; the audio service gets all parts (REQ-022).
+
+### Bug fixes
+- A word that is common in the language of the sentence keeps that language in the speech, e.g. "ten" in an English sentence (REQ-154).
+
+### Quality attributes
+- The longest pause inside a test utterance of the silence detection is 1.0 s (QAS-014).
+
 ## 0.2.5 — 2026-12-19 — c83a6a56e28d
 
 ### Functional changes
