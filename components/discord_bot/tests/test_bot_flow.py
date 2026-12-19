@@ -267,8 +267,6 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
                 text.accepts(Output(OutputKind.INPUT, "a typed command", mode=TEXT_MODE))]
             spoken = await text.prepare(Output(OutputKind.INPUT, "run the tests", mode=VOICE_MODE))
             await spoken()
-            not_sent = await text.prepare(Output(OutputKind.INPUT, "Yes. / Tak.", mode=VOICE_MODE, not_sent=True))
-            await not_sent()
             return bot.posted, kinds
         finally:
             await finish(bot, server)
@@ -276,7 +274,6 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
     posted, kinds = asyncio.run(scenario())
     assert [len(p) for p in posted[:3]] == [1801, 1801, 900]
     assert posted[3] == "> run the tests"              # a spoken command is a quote block
-    assert posted[4] == "> (not sent) Yes. / Tak."    # a spoken command that did not go to the agent has a mark
     # reply, notice, message, cue, sound, spoken input, kit_reply, an empty reply, typed input
     assert kinds == [True, True, False, False, False, True, True, False, False]
 

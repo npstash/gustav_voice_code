@@ -25,7 +25,7 @@ from gustav_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: 
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
 from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustav_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
-                                                    OutputKind, shown_text)
+                                                    OutputKind)
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
@@ -142,7 +142,7 @@ class FakeFront:
     @property
     def shown(self) -> list[str]:
         """The spoken commands that the text channel got."""
-        return [shown_text(o) for o in self.text.posted if o.kind is OutputKind.INPUT]
+        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:

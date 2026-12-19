@@ -316,7 +316,6 @@ Recording (REQ-155 to REQ-158):
 History (REQ-183 to REQ-185):
 
 - The output channel `history` of a conversation with the history store writes each conversation entry: an input (spoken or typed), a reply and a notice. It writes no cue, no message and no sound.
-- An utterance that REQ-161 drops gives no entry. An entry `not_sent` comes only from the history of an earlier version.
 - The channel writes also when the conversation has no connection (QAS-018).
 - A conversation reads its last HISTORY_LOAD (50) entries through the conversation API (section 6.2.1).
 - The cleanup of the shared part deletes the entries older than HISTORY_RETENTION (30 days), at the start and then each HISTORY_CLEANUP_INTERVAL (24 h).
@@ -744,7 +743,6 @@ Conversation part, one for each conversation:
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
 - The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
 - The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7). It gives the key of the entry to the output: the generation of the history file and the ID. The content channel sends the ID with the entry.
-- A spoken `input` that did not go to the agent has a mark. Its text is the texts of the models. The text channel of discord_bot writes it with `(not sent)` before the text.
 - A channel that fails writes a WARNING to the log. The other channels continue.
 
 #### 6.2.2 Internal interfaces
@@ -1570,7 +1568,7 @@ erDiagram
         integer id PK "increasing, the order of the entries"
         text conversation "the key of the conversation"
         text time "UTC, ISO 8601 with milliseconds"
-        text kind "spoken, not_sent, typed, reply or notice"
+        text kind "spoken, typed, reply or notice"
         text text "the text of the entry"
         text original "the transcription before the guard, the texts of the models, or null"
         text language "the language of the text, or null"
@@ -1692,8 +1690,8 @@ RPC errors of livekit_bot:
 | | `status` | string? | The text of the latest status while the agent works. For an administrator, it can be an ERROR log line of the current agent (REQ-167) |
 | | `status_language` | string? | The language of `status` |
 | `entry` | `id` | integer? | The ID of the history entry; `null` when the store failed |
-| | `kind` | string | `spoken`, `not_sent`, `typed`, `reply` or `notice` |
-| | `text` | string | The text; for `not_sent`, the texts of the models |
+| | `kind` | string | `spoken`, `typed`, `reply` or `notice` |
+| | `text` | string | The text |
 | | `original` | string? | As the column `original` of section 8.7 |
 | | `language` | string? | The language of the text |
 | | `notice_kind` | string? | `notice` only: the notice kind of section 8.2 |

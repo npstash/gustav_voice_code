@@ -18,7 +18,7 @@ from gustav_voice_code_voice_client.client import LISTENING, Conversation, Voice
 from gustav_voice_code_voice_client.config import ConfigFile
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.multilingual import Span
-from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
+from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
 from gustav_voice_code_voice_client.speech import Engines
@@ -181,7 +181,7 @@ class FakeFront:
 
     @property
     def shown(self) -> list[str]:
-        return [shown_text(o) for o in self.text.posted if o.kind is OutputKind.INPUT]
+        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:

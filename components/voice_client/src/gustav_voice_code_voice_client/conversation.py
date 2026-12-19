@@ -411,12 +411,12 @@ class Conversation:
         return messages.text(key, language if language in messages.languages() else self.language)
 
     def _entry_output(self, kind: OutputKind, text: str, language: str | None, *, mode: str = "",
-                      original: str | None = None, not_sent: bool = False, notice_kind: str | None = None,
+                      original: str | None = None, notice_kind: str | None = None,
                       command_id: str | None = None) -> Output:
         """An output that is a conversation entry: an input, a reply or a notice."""
         entry = asyncio.get_running_loop().create_future() if self.history is not None else None
         return Output(kind, clean_text(text=text), language or self.language, mode=mode,
-                      original=clean_text(text=original) if original is not None else None, not_sent=not_sent,
+                      original=clean_text(text=original) if original is not None else None,
                       notice_kind=notice_kind, command_id=command_id, agent=self.agents.agent, entry=entry)
 
     async def last_entries(self, count: int) -> list[HistoryEntry]:
