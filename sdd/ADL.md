@@ -516,3 +516,12 @@
 - 20261218-10 Nestor 4439d0befd1d An empty KIT_COMMAND or an empty AGENT_KITS gives no kit command
 - 20261218-11 Nestor 4439d0befd1d A change of KIT_COMMAND applies after a restart, as SYSTEM_PROMPT
 - 20261218-12 Nestor 4439d0befd1d Version 0.2.3
+- 20261219-01 Nestor a29436ad0172 An event chat for a chat that the voice client selects at that time gives no kit command, also when it comes before the answer to the select
+- 20261219-02 Nestor a29436ad0172 The spoken messages are in a separate file messages.yaml, grouped by message key with the languages below each key; the code holds no texts
+- 20261219-03 Nestor a29436ad0172 An optional messages.yaml in the configuration folder of the host changes single texts or adds languages, merged over the default file by key and language; the deployment project does not hold or copy it
+- 20261219-04 Nestor a29436ad0172 The voice client reads the messages files only at the start; a change applies after a restart
+- 20261219-05 Nestor a29436ad0172 Each language of the merged messages files must have a text for each key, and each language of the voices must have texts; else the start fails; there is no fallback language
+- 20261219-06 Nestor a29436ad0172 An empty message text is not spoken and gives a WARNING at the start
+- 20261219-07 Nestor a29436ad0172 A key in a messages file that is not a message key gives a WARNING and is ignored; a value that is not a text stops the start
+- 20261219-08 Nestor a29436ad0172 The menu does not change the spoken messages
+- 20261219-09 Nestor a29436ad0172 Version 0.2.4

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import (BrokerUnreachableError, ChatEvent, HttpBrokerClient, LogEvent, ReplyEvent, Session,
-                                        SessionState)
+from gustaw_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
+                                        ReplyEvent, Session, SessionState)
 from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
@@ -220,6 +220,30 @@ def test_each_new_chat_gets_the_kit_command_one_time(tmp_path: Path) -> None:
         assert again.session_id == session_id and again.chat_id == made
         await again.send_command("after the restart", "text")
         assert [c["text"] for c in setup.commands()[4:]] == ["after the restart"]
+
+    run(tmp_path, scenario, KITS)
+
+
+def test_a_selected_newer_chat_gets_no_kit_command_when_its_event_comes_first(tmp_path: Path) -> None:
+    async def scenario(setup: Setup) -> None:
+        answer_each_command(setup=setup)
+        client = await started(setup)
+        await idle_after(setup=setup, client=client, commands=1)        # the chat of the new session
+        newer = setup.broker.add_chat(agent="claude", user=USER, workspace="voice_code_workspace")
+        setup.broker.chats[newer]["created_at"] = LATER
+        session = client.session
+        assert session is not None
+        select = session.select_chat
+
+        async def event_first(chat: ChatChoice) -> Session:
+            answer = await select(chat=chat)
+            await until(lambda: client.chat_id == newer)                # the event chat came before the answer
+            return answer
+        session.select_chat = event_first                               # type: ignore[method-assign]
+        chat = await client.select_chat(chat_id=newer)
+        assert chat.id == newer and client.chat_id == newer
+        await client.send_command("next", "text")
+        assert [c["text"] for c in setup.commands()] == [KITS.kit_command, "next"]
 
     run(tmp_path, scenario, KITS)
 

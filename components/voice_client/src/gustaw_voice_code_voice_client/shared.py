@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from gustaw_agent_broker_client import BrokerEvent, LogEvent
 
 from gustaw_voice_code_voice_client import config as cfg
-from gustaw_voice_code_voice_client import gitinfo, logs, settings
+from gustaw_voice_code_voice_client import gitinfo, logs, settings, spoken_messages
 from gustaw_voice_code_voice_client.agent_client import BrokerLink
 from gustaw_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustaw_voice_code_voice_client.history import HistoryStore
@@ -47,6 +47,8 @@ class SharedPart:
         # The keys that apply only after a restart keep their start values.
         self.values = cfg.StartValues(conf, at_restart)
         self.plan = ModelPlan(self.values.get, settings.MODELS_DIR)
+        self.messages = spoken_messages.load(default_path=settings.DEFAULT_MESSAGES_FILE,
+                                             host_path=settings.MESSAGES_FILE, languages=LANGUAGES)
         self.transcriber: Transcriber = AudioServiceTranscriber(
             self.values.get_str("transcription.service_url"), self.values.get_str("transcription.model"),
             self.values.get_str("transcription.vocabulary_prompt"))

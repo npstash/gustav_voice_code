@@ -20,7 +20,7 @@ from gustaw_agent_broker_client import (Chat, ChatEvent, LogEvent, NoticeEvent, 
 from gustaw_voice_code_voice_client import guard, logs, settings
 from gustaw_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustaw_voice_code_voice_client.commands import Commands
-from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel, message
+from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel
 from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry
 from gustaw_voice_code_voice_client.jsontypes import JsonObject, clean_text
 from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputChannel, OutputKind, Outputs
@@ -404,6 +404,11 @@ class Conversation:
         self.language = language
         self.feedback.language = language
 
+    def _message(self, key: str, language: str | None = None) -> str:
+        """The text of a spoken message in a language of the messages, else in the current language."""
+        messages = self.shared.messages
+        return messages.text(key, language if language in messages.languages() else self.language)
+
     def _entry_output(self, kind: OutputKind, text: str, language: str | None, *, mode: str = "",
                       original: str | None = None, not_sent: bool = False, notice_kind: str | None = None,
                       command_id: str | None = None) -> Output:
@@ -512,7 +517,7 @@ class Conversation:
                     accepted = await self._send(job.text, job.mode, job.on_queued, job.on_failed)
             except Exception:  # noqa: BLE001 - one failure must not stop the conversation
                 log_feedback.exception("The command failed in the voice client")
-                await self.feedback.say(message("error", self.language))
+                await self.feedback.say(self._message("error"))
             finally:
                 if job.done is not None and not job.done.done():
                     job.done.set_result(accepted)
@@ -529,7 +534,7 @@ class Conversation:
             # The utterance is dropped. The speaker says it again.
             log_transcription.error("No transcription: %s", exc)
             self._record_input("input", "", None, audio, "")
-            await self.feedback.say_key("error")
+            await self.feedback.say(self._message("error"))
             return
         raw = transcript.text
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
@@ -544,7 +549,7 @@ class Conversation:
             await self.feedback.send(self._entry_output(
                 OutputKind.INPUT, " / ".join(models.values()), transcript.language, mode=VOICE_MODE, original=raw,
                 not_sent=True))
-            await self.feedback.say_key("too_short")
+            await self.feedback.say(self._message("too_short"))
             return
         text = raw
         if self.values.get_bool("guard.enabled"):
@@ -552,12 +557,12 @@ class Conversation:
             if guarded is None:
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)
                 self._record_input("discarded", "", transcript.language, audio, raw, models)
-                await self.feedback.say_key("incomplete")
+                await self.feedback.say(self._message("incomplete"))
                 return
             text = guarded
         self._record_input("input", text, transcript.language, audio, raw, models)
         if not text.strip():
-            await self.feedback.say_key("no_command")
+            await self.feedback.say(self._message("no_command"))
             return
         # Each channel that shows the conversation gets the spoken command as text, e.g. a text channel.
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
@@ -575,7 +580,8 @@ class Conversation:
 
     def _delivery_text(self, reason: str, final: bool) -> str:
         """The reason of a delivery failure, then "please wait" or "delivery failed"."""
-        return f"{message(reason, self.language)} {message('delivery_failed' if final else 'retrying', self.language)}"
+        texts = (self._message(reason), self._message("delivery_failed" if final else "retrying"))
+        return " ".join(text for text in texts if text.strip())
 
     async def _send(self, text: str, mode: str, on_queued: Callable[[bool], None] | None = None,
                     on_failed: Callable[[str], None] | None = None) -> bool:
@@ -619,7 +625,7 @@ class Conversation:
             self._unreachable_spoken = True
             # A command in delivery speaks the reason itself.
             if not self._delivering:
-                asyncio.get_running_loop().create_task(self.feedback.say_key("unreachable"))
+                asyncio.get_running_loop().create_task(self.feedback.say(self._message("unreachable")))
 
     async def _agent_event(self, event: Event) -> None:
         current = event.agent == self.agents.agent
@@ -641,7 +647,7 @@ class Conversation:
             self.feedback.drop_cues()                   # a status can hold the first words of this reply
             if self.agents.is_kit_command(command_id=event.command_id):
                 # The reply to the kit command is text only. It does not change the language.
-                text = event.message or message("empty_reply", event.language)
+                text = event.message or self._message("empty_reply", event.language)
                 asyncio.get_running_loop().create_task(self.feedback.send(Output(
                     OutputKind.KIT_REPLY, clean_text(text=text), event.language or self.language,
                     command_id=event.command_id, agent=self.agents.agent)))
@@ -691,7 +697,7 @@ class Conversation:
             language = event.language
             if language in self.shared.voices.languages():
                 self._set_language(language)
-            text = event.message or message("empty_reply", language)
+            text = event.message or self._message("empty_reply", language)
             await self.feedback.send(self._entry_output(OutputKind.REPLY, text, language,
                                                         command_id=event.command_id))
             if self._current and event.command_id == self._current[0]:

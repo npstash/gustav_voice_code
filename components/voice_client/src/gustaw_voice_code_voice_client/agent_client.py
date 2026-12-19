@@ -302,6 +302,7 @@ class AgentClient:
         self._kit_chats: set[str] = set()       # the chats that got the kit command
         self._kit_commands: set[str] = set()    # the IDs of the kit commands
         self._kit_tasks: set[asyncio.Task[None]] = set()
+        self._selecting: set[str] = set()        # the chats that this client selects now; they get no kit command
         # False: the user of the stored session is not known yet, e.g. the broker did not answer at the open.
         self._verified = True
 
@@ -656,8 +657,9 @@ class AgentClient:
                 if session is self.session and isinstance(event, ChatEvent):
                     earlier = self.chat
                     self._set_chat(chat=event.chat)
-                    # A newer chat that this client did not select: the agent made it, e.g. after /clear.
-                    if earlier is not None and event.chat.id != earlier.id \
+                    # A newer chat that this client did not select: the agent made it, e.g. after /clear. The event
+                    # of a select of this client can come before the answer to the select.
+                    if earlier is not None and event.chat.id != earlier.id and event.chat.id not in self._selecting \
                             and event.chat.created_at > earlier.created_at:
                         self._start_kits(chat=event.chat)
                 if isinstance(event, NoticeEvent) and event.kind in KIT_FAILURES \
@@ -910,6 +912,7 @@ class AgentClient:
         The session and its stream stay. Raise AgentBusyError while a command runs, AgentChatInUseError when
         another session has the chat, and AgentChatGoneError when the chat is gone: nothing changes.
         """
+        self._selecting.add(chat_id)
         try:
             session = await self.ensure_session()
             info = await session.select_chat(chat=ExistingChat(chat=chat_id))
@@ -923,6 +926,8 @@ class AgentClient:
             raise AgentChatGoneError(str(exc)) from exc
         except BrokerError as exc:
             raise AgentClientError(f"the chat {chat_id} was not selected: {exc}") from exc
+        finally:
+            self._selecting.discard(chat_id)
         if session is self.session:
             self._set_chat(chat=info.chat)
         return info.chat

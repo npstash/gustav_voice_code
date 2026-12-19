@@ -187,6 +187,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await broker.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
+    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
     settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
@@ -448,6 +449,21 @@ def test_unreachable_agent_is_spoken_once(tmp_path: Path) -> None:
         assert rig.front.spoken.count("en|Server not reachable.") == 1
 
     run(tmp_path, scenario)
+
+
+def test_a_message_of_the_machine_file_is_spoken_and_an_empty_one_is_not(tmp_path: Path) -> None:
+    """The file messages.yaml of the machine changes one text; an empty text is not spoken."""
+    for folder, text, expected in (("changed", "No server here.", ["en|No server here."]), ("empty", "", [])):
+        path = tmp_path / folder
+        path.mkdir()
+        (path / "messages.yaml").write_text(f"unreachable:\n  en: \"{text}\"\n", encoding="utf-8")
+
+        async def scenario(rig: Rig) -> None:
+            await rig.voice._agent_connection(False)
+            await asyncio.sleep(0.2)
+            assert [s for s in rig.front.spoken if "erver" in s or s.startswith("en|No")] == expected
+
+        run(path, scenario)
 
 
 def test_no_connection_notice_while_a_command_is_in_delivery(tmp_path: Path) -> None:

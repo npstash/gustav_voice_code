@@ -63,7 +63,7 @@ def test_packet_gap_counts_as_silence() -> None:
     seg = segmenter()
     _, t = feed(seg, [SPEECH] * 30)
     last_speech = t - STEP
-    assert seg.check(last_speech + 2.0) is None
+    assert seg.check(last_speech + 1.99) is None              # just before SILENCE_TIMEOUT (2 s)
     utterance = seg.check(last_speech + 2.6)
     assert utterance is not None
     assert utterance.reason == "pause" and utterance.speech_ms == 30 * 32

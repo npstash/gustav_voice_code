@@ -1457,6 +1457,17 @@ The event `chat` of the session stream gives the new current agent chat of the a
 
 ### 8.3 Spoken messages
 
+The voice client speaks a message of the table below in the current language of the conversation (REQ-101, REQ-102).
+
+- The default file `messages.yaml` of voice_client holds a text in each language for each key. It is grouped by key, with the languages below each key. A new language needs only new texts in the file.
+- An optional file `messages.yaml` in the configuration folder of the host (section 8.6) changes single texts or adds a language. The voice client merges it over the default file by key and language.
+- The voice client reads both files only at the start. A change applies after a restart.
+- The start fails when a file is not valid YAML, when a text is not a text, when a language of the merged files has no text for a key, or when a language of the voices has no texts.
+- A key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+- A message for a language with no texts, e.g. the language of a reply, uses the current language of the conversation.
+
+The default texts:
+
 | Key | English | Polish |
 | --- | --- | --- |
 | `incomplete` | The input was incomplete. Say it again. | Polecenie było niepełne. Powtórz je. |
@@ -1541,6 +1552,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 | `gustaw_voice_code.env` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
 | The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
 | `logs/` | `${HOST_STATE_HOME}/gustaw_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
+| `messages.yaml` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | Optional. Texts of the spoken messages that change the default texts (section 8.3). Not in the deployment project |
 | `users.yaml` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
 | `state/agents.json` | `${HOST_STATE_HOME}/gustaw_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
 | `state/history.sqlite` | `${HOST_STATE_HOME}/gustaw_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |

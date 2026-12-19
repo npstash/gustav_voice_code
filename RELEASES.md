@@ -1,5 +1,11 @@
 # Releases
 
+## 0.2.4 — 2026-12-19 — a29436ad0172
+
+### Functional changes
+- The spoken messages come from the file `messages.yaml`. A file `messages.yaml` in the configuration folder of the host changes single texts or adds a language. An empty text is not spoken.
+- A chat that the user selects with the command Chats gets no kit command (REQ-194, REQ-189).
+
 ## 0.2.3 — 2026-12-18 — 4439d0befd1d
 
 ### Functional changes

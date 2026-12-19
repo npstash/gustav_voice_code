@@ -21,42 +21,6 @@ from gustaw_voice_code_voice_client.pcm import Pcm
 
 log = logs.get("feedback")
 
-MESSAGES = {
-    "en": {
-        "incomplete": "The input was incomplete. Say it again.",
-        "no_command": "I did not get a command.",
-        "unreachable": "Server not reachable.",
-        "stopped": "The agent is stopped.",
-        "busy": "The agent is busy.",
-        "refused": "The server refused the command.",
-        "retrying": "Please wait, retrying.",
-        "delivery_failed": "Command delivery failed.",
-        "session_gone": "The session was gone. Say the command again.",
-        "empty_reply": "The agent gave no answer.",
-        "error": "Error.",
-        "too_short": "Cannot understand, utterance too short.",
-    },
-    "pl": {
-        "incomplete": "Polecenie było niepełne. Powtórz je.",
-        "no_command": "Nie rozpoznałem polecenia.",
-        "unreachable": "Serwer jest niedostępny.",
-        "stopped": "Agent jest zatrzymany.",
-        "busy": "Agent jest zajęty.",
-        "refused": "Serwer odrzucił polecenie.",
-        "retrying": "Proszę czekać, ponawiam.",
-        "delivery_failed": "Nie udało się dostarczyć polecenia.",
-        "session_gone": "Sesji już nie było. Powtórz polecenie.",
-        "empty_reply": "Agent nie dał odpowiedzi.",
-        "error": "Błąd.",
-        "too_short": "Nie rozumiem, wypowiedź za krótka.",
-    },
-}
-
-
-def message(key: str, language: str) -> str:
-    return MESSAGES.get(language, MESSAGES["en"])[key]
-
-
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
@@ -267,9 +231,6 @@ class Feedback:
     async def sound(self, pcm: Pcm) -> None:
         """Play a sound."""
         await self.outputs.send(Output(kind=OutputKind.SOUND, pcm=pcm))
-
-    async def say_key(self, key: str) -> None:
-        await self.say(message(key, self.language))
 
     # --- status cues ------------------------------------------------------------------
 
