@@ -101,14 +101,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   2. One model of TRANSCRIPTION_MODEL gives no words.
   3. The detected language is not in SUPPORTED_LANGUAGES.
   4. A group of up to REPEAT_GROUP_MAX (4) words comes REPEAT_MAX (4) times in a row.
-  5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt.
+  5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt, and the models give different words.
   6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
   7. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78).
   8. The text of a model is a phrase of HALLUCINATION_PHRASES, and the models give different words.
   9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Digits, FILLER_WORDS and NUMBER_WORDS do not count.
 - The lists of the cases 8 and 9 are the lists of the language that the audio service detects. They apply to the text of each model. Without a detected language, the lists of the current language of the conversation apply.
 - The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
-- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4, 5 and 7 apply.
+- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4 and 7 apply.
 
 #### REQ-143 — Owner check
 

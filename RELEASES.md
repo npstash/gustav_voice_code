@@ -13,6 +13,7 @@
 - A failed transcription ends the listening and speaks "error" with no sound 2 (REQ-020).
 - An utterance that waits while the conversation stops to listen, or while the voice connection ends, is discarded with no sound.
 - The command does not wait for the end of sound 2.
+- The echo check of the vocabulary prompt applies only when the models give different words: a real command with prompt terms goes on.
 - The Polish number words include the tens from 60, the hundreds, `tysiące`, `tysięcy` and `milion`.
 
 ### Bug fixes

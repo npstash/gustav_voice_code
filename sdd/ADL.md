@@ -546,3 +546,4 @@
 - 20261219-28 Nestor 1bb33033b1a6 The filter lists of the language that the audio service detects apply to the text of each model
 - 20261219-29 Nestor 1bb33033b1a6 Each language has its own vocabulary prompt; the audio service gets the prompts of all languages together
 - 20261219-30 Nestor 1bb33033b1a6 A word keeps the language of the sentence when its frequency there is at least OWN_COMMON_MIN (4.5); FOREIGN_MARGIN, OWN_COMMON_MIN and IDENTIFIER_LANGUAGE are language settings
+- 20261219-31 Nestor a78978437b74 The echo check of the vocabulary prompt applies only when the audio service gives two or more model texts and the models give different words

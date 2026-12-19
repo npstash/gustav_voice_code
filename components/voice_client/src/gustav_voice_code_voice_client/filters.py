@@ -89,10 +89,12 @@ def reject_reason(transcript: Transcript, speech_ms: int, speech_score: float, v
         return f"the language {transcript.language} is not supported"
     if repeated(text=transcript.text, count=values.repeat_max, group_max=values.repeat_group_max):
         return "repeated words"
-    if prompt_echo(text=transcript.text, terms=values.prompt_terms, terms_min=values.prompt_echo_terms):
-        return "terms of the vocabulary prompt"
     if len(texts) < 2:
         return None
+    # Only one model gets the prompt: an echo shows as a difference of the models.
+    if not transcript.models_agree() and prompt_echo(text=transcript.text, terms=values.prompt_terms,
+                                                     terms_min=values.prompt_echo_terms):
+        return "terms of the vocabulary prompt"
     if speech_ms < values.agree_below_ms and not transcript.models_agree():
         return f"{speech_ms} ms of speech and the models do not agree"
     # The lists of the language that the audio service detected apply to the text of each model.

@@ -40,9 +40,12 @@ def test_repeated_words_and_an_echo_of_the_prompt_are_dropped() -> None:
     assert not repeated(text="no no no, I mean the other branch", count=4, group_max=4)
     assert prompt_echo(text="YAML, JSON, API, PARTICIP", terms=VALUES.prompt_terms, terms_min=3)
     assert not prompt_echo(text="Open the issue in GitHub", terms=VALUES.prompt_terms, terms_min=3)
-    reason = reject_reason(transcript=two(first="YAML, JSON, API, SDK", second="YAML JSON API SDK"), speech_ms=3000, speech_score=1.0,
-                           values=VALUES)
+    reason = reject_reason(transcript=two(first="YAML, JSON, API, SDK", second="Thanks for watching."),
+                           speech_ms=3000, speech_score=1.0, values=VALUES)
     assert reason == "terms of the vocabulary prompt"
+    # A real command with prompt terms in a row: both models give the same words, so it goes on.
+    assert reject_reason(transcript=two(first="Open the YAML, JSON, API docs.", second="open the yaml json api docs"),
+                         speech_ms=3000, speech_score=1.0, values=VALUES) is None
 
 
 def test_a_short_utterance_goes_on_only_if_the_models_agree() -> None:
@@ -73,6 +76,8 @@ def test_a_long_utterance_goes_on_only_if_the_models_agree_in_enough_words() -> 
 def test_an_audio_service_with_one_text_gives_only_the_checks_of_the_text() -> None:
     assert reject_reason(transcript=Transcript(text="Thank you.", language="en"), speech_ms=400, speech_score=1.0, values=VALUES) is None
     assert reject_reason(transcript=Transcript(text="", language=None), speech_ms=400, speech_score=1.0, values=VALUES) == "no text"
+    assert reject_reason(transcript=Transcript(text="YAML, JSON, API, SDK", language="en"), speech_ms=3000,
+                         speech_score=1.0, values=VALUES) is None           # no echo check with one text
 
 
 def test_a_short_utterance_needs_the_minimum_speech_score() -> None:
