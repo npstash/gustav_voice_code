@@ -538,3 +538,5 @@
 - 20261219-20 Nestor 1bb33033b1a6 Each value of the filters of made-up texts is a configuration value
 - 20261219-21 Nestor 1bb33033b1a6 The conversation entry not_sent is removed completely; a dropped utterance stays only in the log and the session recording
 - 20261219-22 Nestor 1bb33033b1a6 Sound 3 is removed completely; the voice client has two sounds: sound 1 at the start of listening and sound 2 at the end of an utterance
+- 20261219-23 Nestor 1bb33033b1a6 The conversation stays in Listening while an utterance is transcribed; a dropped utterance plays no sound and changes no state; an accepted utterance plays sound 2, sets Working and discards the speech recorded after it
+- 20261219-24 Nestor 1bb33033b1a6 The voice client plays sound 2; the front ends do not play it

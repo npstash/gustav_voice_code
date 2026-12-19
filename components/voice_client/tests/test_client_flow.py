@@ -223,7 +223,7 @@ async def finish(rig: Rig) -> None:
 
 async def wait_listening(voice: client_module.Conversation, timeout: float = 5.0) -> None:
     for _ in range(int(timeout / 0.01)):
-        if voice.state == client_module.LISTENING and voice._jobs.empty() and not voice._pipeline_busy:
+        if voice.state == client_module.LISTENING and voice._jobs.empty() and voice._job is None and not voice._pipeline_busy:
             await asyncio.sleep(0.05)
             if voice.state == client_module.LISTENING:
                 return
@@ -247,13 +247,13 @@ def run(tmp_path: Path, scenario: Callable[[Rig], object], **changes: JsonValue)
 def test_spoken_command_is_sent_unchanged_and_the_reply_spoken(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         assert rig.voice.utterance("7", UTTERANCE)
-        assert rig.voice.state == client_module.WORKING
-        assert not rig.voice.utterance("7", UTTERANCE)       # not listening: the utterance is refused
+        assert rig.voice.state == client_module.LISTENING   # it listens while the utterance is transcribed
+        assert rig.voice.utterance("7", UTTERANCE)           # it waits; the accepted first one discards it
         await wait_listening(rig.voice)
         assert [(c["text"], c["mode"]) for c in rig.broker.commands] == [("git push the branch", "voice")]
         assert "en|reply to git push the branch" in rig.front.spoken
+        assert rig.front.spoken[0] == "<work>"              # sound 2 when the utterance is accepted
         assert rig.front.spoken[-1] == "<listen>"                    # sound 1 after the reply
-        assert "<work>" not in rig.front.spoken             # the front end plays sound 2
         assert rig.front.replies == ["reply to git push the branch"]
         assert set(rig.front.rates) <= {22050, 48000}       # each audio has the rate of its source
         assert rig.front.states[:1] == [client_module.WORKING] and rig.front.states[-1] == client_module.LISTENING
@@ -306,6 +306,7 @@ def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) 
         assert rig.broker.commands == []                                  # nothing goes to the agent
         assert rig.front.shown == []                                      # no conversation entry
         assert not any(line.startswith(("en|", "pl|")) for line in rig.front.spoken)   # no message
+        assert rig.front.spoken == [] and rig.front.states == []        # no sound 2, no sound 1, no Working
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Count from 1 to 20.", "Count from one to twenty."
         rig.voice.utterance("7", long)                                      # long, and the words agree enough
         await wait_listening(rig.voice)

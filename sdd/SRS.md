@@ -62,7 +62,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-014 — Recording state
 
-- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
+- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall stay in the Listening state while it transcribes an utterance, and record the speech after it. When it accepts the utterance, it shall discard that speech and stop the recording. A dropped utterance (REQ-161) shall not stop the recording. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
 
 #### REQ-015 — Utterances
 
@@ -158,8 +158,9 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-030 — Sound at the end of an utterance
 
-- **Trigger:** The voice client ends an utterance and starts to process it.
+- **Trigger:** The voice client accepts an utterance: the filters of REQ-161 do not drop it.
 - **Basic Flow:** The voice client shall play sound 2.
+- **Alternative Flow:** The filters drop the utterance → the voice client plays no sound.
 
 #### REQ-032 — Different sounds
 
@@ -646,7 +647,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-173 — Audio from the app
 
-- **Basic Flow:** livekit_bot shall give the audio track of the app to the segmenter of the user, as 16 kHz mono. The user ID is the speaker. livekit_bot shall end the utterances and play sound 2 as REQ-015 and REQ-030 say. Time without audio frames counts as time without speech.
+- **Basic Flow:** livekit_bot shall give the audio track of the app to the segmenter of the user, as 16 kHz mono. The user ID is the speaker. livekit_bot shall end the utterances as REQ-015 says. Time without audio frames counts as time without speech.
 - **Alternative Flow:** The user speaks while the agent works → the voice client speaks the latest status (REQ-037).
 
 #### REQ-174 — Audio to the app

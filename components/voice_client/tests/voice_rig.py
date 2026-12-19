@@ -257,7 +257,7 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
 async def wait_listening(conversation: Conversation, timeout: float = 5.0) -> None:
     """Wait until the conversation listens and has no job."""
     for _ in range(int(timeout / 0.01)):
-        if conversation.state == LISTENING and conversation._jobs.empty() and not conversation._pipeline_busy:
+        if conversation.state == LISTENING and conversation._jobs.empty() and conversation._job is None and not conversation._pipeline_busy:
             await asyncio.sleep(0.05)
             if conversation.state == LISTENING:
                 return

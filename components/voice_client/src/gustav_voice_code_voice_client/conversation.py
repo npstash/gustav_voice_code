@@ -150,6 +150,7 @@ class Conversation:
         self._work_vad: dict[str, SpeechDetector] = {}  # speech while the agent works: one detector for each speaker
         self._work_audio: dict[str, bytes] = {}
         self._jobs: asyncio.Queue[Job] = asyncio.Queue()
+        self._job: Job | None = None          # the job that the pipeline runs now
         self._pipeline_busy = False
         self._speaking = 0
         self._agent_working = False
@@ -356,10 +357,6 @@ class Conversation:
         """Play sound 1: the voice client listens."""
         await self.feedback.sound(pcm=self.shared.sound(number=LISTEN_SOUND))
 
-    async def end_sound(self) -> None:
-        """Play sound 2: the front end ended an utterance."""
-        await self.feedback.sound(pcm=self.shared.sound(number=WORK_SOUND))
-
     # --- the agent and the agent chat ----------------------------------------------------------
 
     @property
@@ -470,14 +467,31 @@ class Conversation:
             asyncio.get_running_loop().create_task(self.feedback.on_demand())
 
     def utterance(self, speaker: str, utterance: Utterance) -> bool:
-        """A finished utterance. Return False if the conversation does not listen now."""
+        """A finished utterance. Return False if the conversation does not listen now.
+
+        The conversation keeps listening while the utterance is transcribed. An utterance that the filters
+        drop changes nothing. An accepted utterance plays sound 2, ends the listening and discards the audio
+        and the utterances that came after it.
+        """
         if self.state != LISTENING or self._start_failed:
             return False
-        self.reset_segmenters()
-        self._pipeline_busy = True
-        self._update_state()
         self._jobs.put_nowait(Job(speaker, utterance=utterance))
         return True
+
+    def _accept_utterance(self) -> None:
+        """An utterance goes on: the state is Working, and the speech after the utterance is discarded."""
+        self._pipeline_busy = True
+        self.reset_segmenters()
+        waiting = [job for job in self._drain_jobs() if job.utterance is None]
+        for job in waiting:
+            self._jobs.put_nowait(job)
+        self._update_state()
+
+    def _drain_jobs(self) -> list[Job]:
+        jobs: list[Job] = []
+        while not self._jobs.empty():
+            jobs.append(self._jobs.get_nowait())
+        return jobs
 
     # --- typed commands ----------------------------------------------------------------------
 
@@ -509,6 +523,7 @@ class Conversation:
     async def _pipeline(self) -> None:
         while True:
             job = await self._jobs.get()
+            self._job = job
             accepted = False
             try:
                 if job.utterance is not None:
@@ -523,6 +538,7 @@ class Conversation:
             finally:
                 if job.done is not None and not job.done.done():
                     job.done.set_result(accepted)
+                self._job = None
                 self._pipeline_busy = False
                 self._update_state()
 
@@ -535,6 +551,7 @@ class Conversation:
         except TranscriptionError as exc:
             # The utterance is dropped. The speaker says it again.
             log_transcription.error("No transcription: %s", exc)
+            self._accept_utterance()
             self._record_input("input", "", None, audio, "")
             await self.feedback.say(self._message("error"))
             return
@@ -548,6 +565,8 @@ class Conversation:
             log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
             self._record_input("discarded", "", transcript.language, audio, raw, models)
             return
+        self._accept_utterance()
+        await self.feedback.sound(pcm=self.shared.sound(number=WORK_SOUND))
         text = raw
         if self.values.get_bool("guard.enabled"):
             guarded = guard.apply(raw, self.values.get_str("guard.phrase"))

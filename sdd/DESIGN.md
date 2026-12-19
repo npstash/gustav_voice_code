@@ -379,7 +379,7 @@ End of an utterance:
 
 - `bot` gives the audio of each speaker, as 16 kHz mono, to the segmenter of that speaker.
 - `bot` ends the utterance when the segmenter finds its end, or when Discord sends no more frames of the speaker for SILENCE_TIMEOUT (1500 ms).
-- Then `bot` plays sound 2 and gives the utterance to the conversation.
+- Then `bot` gives the utterance to the conversation.
 
 ### 5.3 livekit_bot
 
@@ -712,9 +712,8 @@ Conversation part, one for each conversation:
 | Function | Description |
 | --- | --- |
 | Segmenter | Makes a segmenter for a speaker of the conversation (section 5.1). The front end gives it 16 kHz mono PCM. |
-| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. Runs the transcriber, the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
+| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation stays in Listening during the transcription. A dropped utterance (REQ-161) changes nothing. An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). Then the conversation runs the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
 | Speech while working | Takes the audio of a speaker while the agent works. Speech gives the latest status at once (REQ-037). |
-| End sound | Plays sound 2: the front end ended an utterance (REQ-030). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
@@ -808,12 +807,12 @@ sequenceDiagram
     U->>D: speaks
     D->>DB: audio packets
     DB->>DB: 16 kHz mono, segmenter of voice_client, end of the utterance
-    DB->>VC: end sound
-    VC->>DB: sound 2
-    DB->>D: sound 2
     DB->>VC: utterance (16 kHz mono PCM)
     VC->>AS: POST /v1/audio/transcriptions (WAV, TRANSCRIPTION_MODEL, priority, audio_preprocessing, prompt)
     AS-->>VC: result (text, language, and speakers if the owner check is on)
+    VC->>VC: filters of made-up texts; a dropped utterance ends here
+    VC->>DB: sound 2
+    DB->>D: sound 2
     VC->>VC: owner check, guard
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
@@ -1058,12 +1057,13 @@ sequenceDiagram
     APP->>LK: audio of the track microphone, Opus over UDP
     LK->>LB: audio of the track microphone
     LB->>LB: AudioStream 16 kHz mono, segmenter of the user, end of the utterance
-    LB->>VC: end sound, then the utterance
+    LB->>VC: the utterance
+    VC->>AS: POST /v1/audio/transcriptions
+    AS-->>VC: result
+    VC->>VC: filters of made-up texts; a dropped utterance ends here
     VC->>LB: sound 2, state Working
     LB->>LK: sound 2 on the track speech, content item state
     LK->>APP: sound 2, content item state
-    VC->>AS: POST /v1/audio/transcriptions
-    AS-->>VC: result
     VC->>VC: owner check, guard
     VC->>LB: output input (mode voice)
     LB->>LK: content item entry (spoken)

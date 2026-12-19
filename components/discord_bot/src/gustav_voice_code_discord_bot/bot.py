@@ -212,10 +212,9 @@ class VoiceBot:
             self.voice.speech_while_working(speaker, mono)
 
     def _end(self, speaker: str, utterance: Utterance) -> None:
-        """End an utterance: sound 2, then the utterance goes to the voice client."""
+        """End an utterance: it goes to the voice client."""
         if self.voice.state != LISTENING:
             return
-        asyncio.get_running_loop().create_task(self.voice.end_sound())
         self.voice.utterance(speaker, utterance)
 
     async def _segment_timer(self) -> None:
