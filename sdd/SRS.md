@@ -823,12 +823,12 @@ Principles:
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
-| MULTILINGUAL_METHOD (en) | `split` | — | languages `sentences.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
+| MULTILINGUAL_METHOD (en) | `phonemes` | — | languages `sentences.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
 | MULTILINGUAL_METHOD (pl) | `phonemes` | — | languages `sentences.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
 | VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | languages `voices.en` | English voices that exist: names of models |
 | VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | languages `voices.pl` | Polish voices that exist: names of models |
 | SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | languages `sentences.en.voices` | Voice of each language in an English sentence |
-| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | languages `sentences.pl.voices` | Voice of each language in a Polish sentence |
+| SENTENCE_VOICES (pl) | pl `piper_pl_mc_speech_medium`, en `piper_en_us_hfc_male_medium` | — | languages `sentences.pl.voices` | Voice of each language in a Polish sentence |
 | FOREIGN_MARGIN | 1.0 | Zipf | languages `foreign_margin` | Minimum difference of the word frequency that puts a word into another language |
 | OWN_COMMON_MIN | 4.5 | Zipf | languages `own_common_min` | A word with this frequency in the language of the sentence keeps that language |
 | IDENTIFIER_LANGUAGE | `en` | — | languages `identifier_language` | Language of a code identifier in a sentence |

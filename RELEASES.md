@@ -1,5 +1,14 @@
 # Releases
 
+## 0.2.7 — 2026-12-19 — b631b1be6a32
+
+### Functional changes
+- The voice mc_speech speaks each Polish sentence. It replaces the voice gosia.
+- English sentences use the method phonemes: the English voice speaks the full sentence, also its Polish parts (REQ-154).
+
+### Bug fixes
+- The speech is more fluent. Each voice uses SPEECH_NOISE_W (0.333) for the random change of the sound lengths, in place of 0.8 of the voice.
+
 ## 0.2.6 — 2026-12-19 — d8638ebb1655
 
 ### Functional changes

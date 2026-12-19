@@ -292,7 +292,7 @@ Voice activity detection:
 
 Speech output:
 
-- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
+- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. Each voice uses SPEECH_NOISE_W (0.333) in place of the random change of the sound lengths of the voice. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
 - One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
 - A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
@@ -1496,7 +1496,7 @@ At start, the process merges the default files of all components. The local valu
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
 | `vad` | voice_client | The Silero model |
-| `feedback` | voice_client | SPEECH_THREADS (4), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
+| `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: RECORDING_ENABLED (true), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
 | `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
@@ -1917,6 +1917,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
+| SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after Restart bot |
 | LIVEKIT_URL | `ws://127.0.0.1:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
 | LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through Caddy. The local configuration of the host gives it |
 | LIVEKIT_IDENTITY | `voice_code.bot` | — | — | Identity of livekit_bot in each room |

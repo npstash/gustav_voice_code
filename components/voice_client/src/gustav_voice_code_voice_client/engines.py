@@ -40,14 +40,16 @@ class PiperVoices:
     """Piper voices, all in memory. Each sentence language has one voice for each part language.
 
     Each voice uses ``threads`` threads of onnxruntime (SPEECH_THREADS; 0: the default of onnxruntime).
-    The threads do not spin while they wait.
+    The threads do not spin while they wait. ``noise_w`` is SPEECH_NOISE_W for each voice; None: the value
+    of the voice.
     """
 
-    def __init__(self, threads: int = 0) -> None:
+    def __init__(self, threads: int = 0, noise_w: float | None = None) -> None:
         self._voices: dict[str, PiperVoice] = {}                 # by voice name
         self._roles: dict[str, dict[str, str]] = {}              # sentence language -> part language -> name
         self._lock = threading.Lock()
         self._threads = threads
+        self._noise_w = noise_w
 
     def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
         import json
@@ -100,10 +102,11 @@ class PiperVoices:
             samples, span_rate = self._synthesize(span.text.strip(), self._voice(language, span.language))
         return from_float(_trim(_resample(samples, span_rate, rate), rate), rate)
 
-    @staticmethod
-    def _synthesize(text: str, voice: PiperVoice) -> tuple[np.ndarray, int]:
+    def _synthesize(self, text: str, voice: PiperVoice) -> tuple[np.ndarray, int]:
         """Float samples and the rate. Call it with the lock."""
-        chunks = list(voice.synthesize(text))
+        from piper.config import SynthesisConfig
+
+        chunks = list(voice.synthesize(text, syn_config=SynthesisConfig(noise_w_scale=self._noise_w)))
         rate = int(voice.config.sample_rate)
         if not chunks:
             return np.zeros(0, dtype=np.float32), rate
@@ -208,9 +211,10 @@ class VadStream:
         return self.probability(frame_pcm16) >= self.vad.threshold
 
 
-def default_engines(threads: int, languages: Sequence[str], vad_model: Path, vad_threshold: float) -> Engines:
+def default_engines(threads: int, noise_w: float, languages: Sequence[str], vad_model: Path,
+                    vad_threshold: float) -> Engines:
     """The engines of the service: Piper, the word frequencies of wordfreq, Silero and the sounds."""
-    return Engines(voices=PiperVoices(threads), words=WordfreqFrequency(languages),
+    return Engines(voices=PiperVoices(threads=threads, noise_w=noise_w), words=WordfreqFrequency(languages),
                    vad=SileroVad(vad_model, vad_threshold),
                    sounds={1: sounds.listen_sound(), 2: sounds.work_sound()})
 

@@ -31,7 +31,7 @@ def test_the_default_file_has_each_kind_for_english_and_polish(tmp_path: Path) -
     assert (found.split.foreign_margin, found.split.own_common_min) == (1.0, 4.5)
     assert found.messages.text(key="unreachable", language="pl") == "Serwer jest niedostępny."
     assert all(found.messages.text(key=key, language=lang).strip() for key in languages.KEYS for lang in ("en", "pl"))
-    assert (found.sentences["en"].method, found.sentences["pl"].method) == ("split", "phonemes")
+    assert (found.sentences["en"].method, found.sentences["pl"].method) == ("phonemes", "phonemes")
     assert "thank you" in found.hallucinations["en"] and "dziękuję" in found.hallucinations["pl"]
     assert "uh" in found.fillers["en"] and "ten" in found.numbers["en"] and "sto" in found.numbers["pl"]
     assert found.prompt().startswith("Claude, Claude Code") and found.vocabulary_prompt["pl"] == ""
@@ -46,7 +46,7 @@ def test_the_file_of_the_machine_merges_by_key(tmp_path: Path) -> None:
     assert (found.messages.text(key="error", language="en"),
             found.messages.text(key="error", language="pl")) == ("Failure.", "Błąd.")
     assert found.sentences["pl"].method == "split"
-    assert found.sentences["pl"].voices["pl"] == "piper_pl_gosia_medium"          # the rest of the default stays
+    assert found.sentences["pl"].voices["pl"] == "piper_pl_mc_speech_medium"      # the rest of the default stays
     assert found.prompt().endswith("SDK. Jira, Confluence.")
     assert found.prompt_terms()[-3:] == ["SDK.", "Jira", "Confluence."]           # no term of two languages
     assert found.fillers["en"] == ["er"]                                          # a list replaces the default

@@ -12,14 +12,14 @@ voices:                        # the voices that exist for each language: names 
 
 sentences:                     # by the language of the sentence. Only the voices that are named here load into memory.
   en:
-    method: split              # MULTILINGUAL_METHOD: split, phonemes or none
-    voices:                    # split: each part is spoken by the voice of its language
+    method: phonemes           # MULTILINGUAL_METHOD: split, phonemes or none
+    voices:                    # phonemes: the voice of the sentence language speaks all
       en: piper_en_us_hfc_male_medium   # this voice speaks each English sentence
-      pl: piper_pl_mc_speech_medium
+      pl: piper_pl_mc_speech_medium     # gives only its pronunciation rules for the Polish parts
   pl:
     method: phonemes
     voices:                    # phonemes: the voice of the sentence language speaks all
-      pl: piper_pl_gosia_medium         # this voice speaks each Polish sentence
+      pl: piper_pl_mc_speech_medium     # this voice speaks each Polish sentence
       en: piper_en_us_hfc_male_medium   # gives only its pronunciation rules for the English parts
 
 foreign_margin: 1.0            # FOREIGN_MARGIN: a word is in another language if it is this much more frequent there (Zipf)

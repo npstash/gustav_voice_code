@@ -61,6 +61,7 @@ vad:
 
 feedback:
   speech_threads: 4            # SPEECH_THREADS: the CPU threads of the speech engine
+  speech_noise_w: 0.333        # SPEECH_NOISE_W: the random change of the length of each sound; 0: none
   narration_first_s: 3         # NARRATION_FIRST: the time from the start of the work to the first status cue
   narration_interval_s: 15     # NARRATION_INTERVAL: the time from each status cue to the next
   status_cooldown_s: 10

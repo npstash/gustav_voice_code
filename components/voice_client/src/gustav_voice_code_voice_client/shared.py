@@ -56,6 +56,7 @@ class SharedPart:
             from gustav_voice_code_voice_client.engines import default_engines
 
             engines = default_engines(threads=self.values.get_int("feedback.speech_threads"),
+                                      noise_w=self.values.get_float("feedback.speech_noise_w"),
                                       languages=self.languages.languages,
                                       vad_model=self.plan.file(self.plan.vad_name(), ".onnx"),
                                       vad_threshold=self.values.get_float("segmenter.vad_threshold"))
