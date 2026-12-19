@@ -1,5 +1,12 @@
 # Releases
 
+## 0.2.8 — 2026-12-19 — 1ddf7993fbb7
+
+### Functional changes
+- The guard phrase is a regular expression. The default needs "Gustav" or "Gustaw" at the start and "check it" at the end; the words between them are the command (REQ-021).
+- The guard ignores case, punctuation and the filler words of all languages, e.g. "um" or "yyy" (REQ-021).
+- A guard phrase that is no valid regular expression stops the load of the configuration.
+
 ## 0.2.7 — 2026-12-19 — b631b1be6a32
 
 ### Functional changes
