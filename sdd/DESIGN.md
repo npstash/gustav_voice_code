@@ -543,7 +543,7 @@ Use of the audio service:
 - Each request is a priority request. With `audio_preprocessing`, the audio service transcribes only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
 - The voice client always asks for `verbose_json`. It uses the `text` of the result. It writes the detected language to the log at DEBUG.
-- The voice client reads the field `transcriptions` of the result: the text of each model. It applies the filters of REQ-161 to the text, the language and these texts. The speech time of AGREE_BELOW (1300 ms) is the count of its own segmenter. An audio service that gives no such field gives only the filters of the text and the language.
+- The voice client reads the field `transcriptions` of the result: the text of each model. It applies the filters of REQ-161 to the text, the language and these texts. The speech time of AGREE_BELOW (1300 ms) and the speech probability of SHORT_SPEECH_MIN (0.78) come from its own segmenter. An audio service that gives no such field gives only the filters of the text and the language.
 - The audio service is not reachable or answers with an error: the voice client speaks the message "error", drops the utterance and logs an ERROR (REQ-020).
 - The audio service answers `429`: the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
 
@@ -1500,7 +1500,7 @@ At start, the process merges the default files of all components. The local valu
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
 | `language` | voice_client | DEFAULT_LANGUAGE (`en`). SUPPORTED_LANGUAGES (`en`, `pl`) has no key. |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), HALLUCINATION_PHRASES |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3), HALLUCINATION_PHRASES |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |

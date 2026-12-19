@@ -452,3 +452,12 @@ def test_playback_starts_after_the_prebuffer_and_plays_one_stream() -> None:
     assert long.index("make E") < long.index("close")
     short = asyncio.run(scenario("A. B."))                              # 0.8 s: the start when all parts are made
     assert short == ["make A", "make B", "open", "play A", "play B", "close"]
+
+
+def test_the_utterance_gets_the_mean_speech_probability_of_its_speech_frames() -> None:
+    scores = iter([0.6, 1.0] * 20)
+    seg = Segmenter(lambda frame: frame[0] == 1, silence_timeout_ms=1500, post_speech_ms=150, min_utterance_ms=500,
+                    max_utterance_ms=90000, score=lambda: next(scores))
+    utterance, _ = feed(seg, [SPEECH] * 40 + [SILENCE] * 100)
+    assert utterance is not None
+    assert abs(utterance.speech_score - 0.8) < 1e-9                  # only the speech frames count

@@ -54,6 +54,10 @@ transcription:                 # the audio service
   model: whisper-turbo-parakeet-combo   # TRANSCRIPTION_MODEL: a configuration ID or an alias of the audio service
   agree_below_ms: 1300         # AGREE_BELOW: an utterance with less speech goes to the agent only if each model gives the same words
   agree_min_ratio: 0.5         # AGREE_MIN_RATIO: an utterance goes to the agent only if the models agree in this share of the words
+  short_speech_min: 0.78       # SHORT_SPEECH_MIN: an utterance with less speech than AGREE_BELOW needs this mean speech probability
+  repeat_max: 4                # REPEAT_MAX: a word group that comes this many times in a row is made up
+  repeat_group_max: 4          # REPEAT_GROUP_MAX: the longest word group of the check of REPEAT_MAX
+  prompt_echo_terms: 3         # PROMPT_ECHO_TERMS: this many terms of the vocabulary prompt in a row are made up
   hallucinations:              # HALLUCINATION_PHRASES: made-up texts; such a text goes to the agent only if each model gives it
     - thank you
     - thanks

@@ -100,13 +100,14 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   1. The text has no words.
   2. One model of TRANSCRIPTION_MODEL gives no words.
   3. The detected language is not in SUPPORTED_LANGUAGES.
-  4. A group of words comes REPEAT_MAX (4) times in a row.
+  4. A group of up to REPEAT_GROUP_MAX (4) words comes REPEAT_MAX (4) times in a row.
   5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt.
   6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
-  7. The text is a phrase of HALLUCINATION_PHRASES, and the models give different words.
-  8. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Fillers and numbers do not count.
+  7. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78).
+  8. The text is a phrase of HALLUCINATION_PHRASES, and the models give different words.
+  9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Fillers and numbers do not count.
 - The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
-- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4 and 5 apply.
+- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4, 5 and 7 apply.
 
 #### REQ-143 — Owner check
 
@@ -807,8 +808,10 @@ Principles:
 | AGREE_BELOW | 1300 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
 | AGREE_MIN_RATIO | 0.5 | — | client `transcription.agree_min_ratio` | Minimum share of common words in the texts of the models |
 | HALLUCINATION_PHRASES | `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`, `dziękuję`, `dzięki`, `gracias` | — | client `transcription.hallucinations` | Texts that the models make up from noise |
-| REPEAT_MAX | 4 | — | — | Count of a word group in a row that makes a text made up |
-| PROMPT_ECHO_TERMS | 3 | — | — | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
+| SHORT_SPEECH_MIN | 0.78 | — | client `transcription.short_speech_min` | Minimum mean speech probability of the speech frames of an utterance with less speech than AGREE_BELOW |
+| REPEAT_MAX | 4 | — | client `transcription.repeat_max` | Count of a word group in a row that makes a text made up |
+| REPEAT_GROUP_MAX | 4 | words | client `transcription.repeat_group_max` | Longest word group of the check of REPEAT_MAX |
+| PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
 | VOCABULARY_PROMPT | `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.` | — | client `transcription.vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |

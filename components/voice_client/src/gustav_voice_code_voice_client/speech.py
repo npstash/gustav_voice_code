@@ -91,6 +91,11 @@ class SpeechDetector(Protocol):
         """True if a frame of VAD_FRAME of 16 kHz mono PCM holds speech."""
         ...
 
+    @property
+    def last_probability(self) -> float:
+        """The speech probability of the last frame, from 0 to 1."""
+        ...
+
     def reset(self) -> None:
         """Forget the audio before."""
         ...

@@ -83,6 +83,10 @@ class FakeDetector:
     def is_speech(self, frame_pcm16: bytes) -> bool:
         return frame_pcm16[:1] == SPEECH_FRAME
 
+    @property
+    def last_probability(self) -> float:
+        return 1.0
+
     def reset(self) -> None:
         pass
 

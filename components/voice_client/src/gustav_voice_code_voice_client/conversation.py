@@ -437,7 +437,8 @@ class Conversation:
                 post_speech_ms=self.values.get_int("segmenter.post_speech_ms"),
                 min_utterance_ms=self.values.get_int("segmenter.min_utterance_ms"),
                 max_utterance_ms=self.values.get_int("segmenter.max_utterance_ms"),
-                name=speaker, reset_vad=stream.reset, on_noise=self._dropped_as_noise)
+                name=speaker, reset_vad=stream.reset, on_noise=self._dropped_as_noise,
+                score=lambda: stream.last_probability)
             self._work_vad[speaker] = self.shared.vad.stream()
             self._work_audio[speaker] = b""
             log_capture.debug("New speaker %s of %s", speaker, self.key)
@@ -541,7 +542,7 @@ class Conversation:
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
         models = {item.model: item.text for item in transcript.models}
         reason = filters.reject_reason(transcript=transcript, speech_ms=job.utterance.speech_ms,
-                                       values=self._filter_values())
+                                       speech_score=job.utterance.speech_score, values=self._filter_values())
         if reason is not None:
             # A text that the models made up: it gives no message and no conversation entry.
             log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
@@ -570,6 +571,10 @@ class Conversation:
         return filters.FilterValues(
             agree_below_ms=self.values.get_int("transcription.agree_below_ms"),
             agree_min_ratio=self.values.get_float("transcription.agree_min_ratio"),
+            short_speech_min=self.values.get_float("transcription.short_speech_min"),
+            repeat_max=self.values.get_int("transcription.repeat_max"),
+            repeat_group_max=self.values.get_int("transcription.repeat_group_max"),
+            prompt_echo_terms=self.values.get_int("transcription.prompt_echo_terms"),
             hallucinations=cfg.as_str_list("transcription.hallucinations",
                                            self.values.get_list("transcription.hallucinations")),
             languages=settings.LANGUAGES,

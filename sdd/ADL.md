@@ -534,3 +534,5 @@
 - 20261219-16 Nestor 1bb33033b1a6 An utterance is dropped when the texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common, at each length
 - 20261219-17 Nestor 1bb33033b1a6 An utterance is dropped when a word group repeats REPEAT_MAX times in a row, or when it holds PROMPT_ECHO_TERMS terms of VOCABULARY_PROMPT in a row
 - 20261219-18 Nestor 1bb33033b1a6 AGREE_BELOW is 1300 ms
+- 20261219-19 Nestor 1bb33033b1a6 An utterance with less speech than AGREE_BELOW is dropped when the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78)
+- 20261219-20 Nestor 1bb33033b1a6 Each value of the filters of made-up texts is a configuration value
