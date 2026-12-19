@@ -547,3 +547,5 @@
 - 20261219-29 Nestor 1bb33033b1a6 Each language has its own vocabulary prompt; the audio service gets the prompts of all languages together
 - 20261219-30 Nestor 1bb33033b1a6 A word keeps the language of the sentence when its frequency there is at least OWN_COMMON_MIN (4.5); FOREIGN_MARGIN, OWN_COMMON_MIN and IDENTIFIER_LANGUAGE are language settings
 - 20261219-31 Nestor a78978437b74 The echo check of the vocabulary prompt applies only when the audio service gives two or more model texts and the models give different words
+- 20261219-32 Nestor f58dfe36d97c The guard phrase is a regular expression; a match anywhere in the transcription passes the guard, and the matched words are removed
+- 20261219-33 Nestor f58dfe36d97c The guard ignores case, punctuation and fillers; the default guard phrase matches at the start or at the end of the transcription

@@ -104,6 +104,19 @@ def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
         settings.load(path, None)
 
 
+def test_the_guard_phrase_must_be_a_regular_expression(tmp_path: Path) -> None:
+    settings.VALIDATORS["guard.phrase"](r"^do it\b|\bdo it$")
+    with pytest.raises(cfg.ConfigError, match="regular expression"):
+        settings.VALIDATORS["guard.phrase"]("(do it")
+    with pytest.raises(cfg.ConfigError, match="text"):
+        settings.VALIDATORS["guard.phrase"](3)
+    path = tmp_path / "config.yaml"
+    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
+        "phrase: '^do it\\b|\\bdo it$'", "phrase: '(do it'"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="guard.phrase"):
+        settings.load(path, None)
+
+
 def test_the_speech_noise_is_a_number_from_0_to_1_and_applies_after_a_restart(tmp_path: Path) -> None:
     assert settings.load(settings.CONFIG_FILE, None).get("feedback.speech_noise_w") == 0.333
     assert settings.applies_at_restart("feedback.speech_noise_w")

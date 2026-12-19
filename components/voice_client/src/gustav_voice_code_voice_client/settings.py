@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from gustav_agent_broker_client import messages
 
 from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client import guard
 from gustav_voice_code_voice_client import languages
 from gustav_voice_code_voice_client.agent_client import AgentSettings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
@@ -81,6 +83,15 @@ def _empty_or_existing_file(value: JsonValue) -> None:
 def _text(value: JsonValue) -> None:
     if not isinstance(value, str):
         raise cfg.ConfigError("give a text")
+
+
+def _guard_phrase(value: JsonValue) -> None:
+    if not isinstance(value, str):
+        raise cfg.ConfigError("give a text")
+    try:
+        guard.compile_phrase(value)
+    except re.error as exc:
+        raise cfg.ConfigError(f"give a valid regular expression: {exc}") from exc
 
 
 def _socket(value: JsonValue) -> None:
@@ -160,7 +171,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "segmenter.min_utterance_ms": cfg.number_range(0),
     "segmenter.max_utterance_ms": cfg.number_range(1000),
     "guard.enabled": lambda v: None,
-    "guard.phrase": lambda v: None,
+    "guard.phrase": _guard_phrase,
     "transcription.service_url": _url,
     "transcription.model": _name,
     "transcription.agree_below_ms": cfg.integer_range(low=0),

@@ -109,14 +109,26 @@ def test_reset_resets_the_vad_state() -> None:
 
 # --- guard ---------------------------------------------------------------------------------
 
+GUARD = r"^do it\b|\bdo it$"
+
+
 @pytest.mark.parametrize("raw,phrase,expected", [
+    ("Fix the build, do it.", GUARD, "Fix the build"),
+    ("fix the build do it", GUARD, "fix the build"),
+    ("Fix the build. Do it!", GUARD, "Fix the build"),
+    ("Fix the build", GUARD, None),
+    ("Do it: fix the build.", GUARD, "fix the build"),
+    ("do it now", GUARD, "now"),
+    ("DO IT, fix the build", GUARD, "fix the build"),
+    ("Fix the build, um, do it.", GUARD, "Fix the build"),
+    ("Äh, do it, fix the build", GUARD, "fix the build"),
+    ("Fix the build, do, uh, it.", GUARD, "Fix the build"),
+    ("Fix the build, do it, hmm.", GUARD, "Fix the build"),
+    ("Fix the bill, do its", GUARD, None),
+    ("Can you do it differently", GUARD, None),
     ("Fix the build, do it.", "do it", "Fix the build"),
-    ("fix the build do it", "do it", "fix the build"),
-    ("Fix the build. Do it!", "do it", "Fix the build"),
-    ("Fix the build", "do it", None),
-    ("do it now", "do it", None),
-    ("Fix the bill, do its", "do it", None),
-    ("Napraw build, zrób to.", "zrób to", "Napraw build"),
+    ("Napraw build, zrób to.", "zrób to$", "Napraw build"),
+    ("Fix the build", "", "Fix the build"),
 ])
 def test_guard(raw: str, phrase: str, expected: str | None) -> None:
     assert guard.apply(raw, phrase) == expected

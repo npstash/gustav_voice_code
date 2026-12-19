@@ -130,8 +130,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Pre-condition:** GUARD_ENABLED (false) is true.
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall remove GUARD_PHRASE (`do it`) from the end of the transcription before it sends the command. Case, spaces and punctuation at the end do not count.
-- **Exception Flow:** The transcription does not end with GUARD_PHRASE (`do it`) → the voice client discards the input, speaks the message "incomplete" and listens again.
+- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^do it\b|\bdo it$`) in the transcription. It shall remove the matched words before it sends the command. Case, spaces, punctuation and fillers, e.g. "um" or "äh", do not count. The default matches the phrase at the start or at the end of the transcription.
+- **Exception Flow:** GUARD_PHRASE (`^do it\b|\bdo it$`) has no match in the transcription → the voice client discards the input, speaks the message "incomplete" and listens again.
 
 #### REQ-025 — Send a spoken command
 
@@ -814,7 +814,7 @@ Principles:
 | PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
-| GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |
+| GUARD_PHRASE | `^do it\b\|\bdo it$` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |

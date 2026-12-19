@@ -44,7 +44,7 @@ segmenter:
 
 guard:
   enabled: false
-  phrase: "do it"
+  phrase: '^do it\b|\bdo it$'  # GUARD_PHRASE: a regular expression
 
 transcription:                 # the audio service
   service_url: http://127.0.0.1:38445   # AUDIO_SERVICE_URL
