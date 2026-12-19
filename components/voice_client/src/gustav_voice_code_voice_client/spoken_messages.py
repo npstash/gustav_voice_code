@@ -19,7 +19,7 @@ log = logs.get("feedback")
 
 # The keys of the messages that the voice client speaks.
 KEYS = ("incomplete", "no_command", "unreachable", "stopped", "busy", "refused", "retrying", "delivery_failed",
-        "session_gone", "empty_reply", "error", "too_short")
+        "session_gone", "empty_reply", "error")
 
 
 class Messages:

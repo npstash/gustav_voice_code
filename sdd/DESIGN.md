@@ -316,7 +316,7 @@ Recording (REQ-155 to REQ-158):
 History (REQ-183 to REQ-185):
 
 - The output channel `history` of a conversation with the history store writes each conversation entry: an input (spoken or typed), a reply and a notice. It writes no cue, no message and no sound.
-- A spoken command that does not go to the agent because the models give different words is an entry `not_sent` (REQ-161).
+- An utterance that REQ-161 drops gives no entry. An entry `not_sent` comes only from the history of an earlier version.
 - The channel writes also when the conversation has no connection (QAS-018).
 - A conversation reads its last HISTORY_LOAD (50) entries through the conversation API (section 6.2.1).
 - The cleanup of the shared part deletes the entries older than HISTORY_RETENTION (30 days), at the start and then each HISTORY_CLEANUP_INTERVAL (24 h).
@@ -379,7 +379,7 @@ flowchart TD
 End of an utterance:
 
 - `bot` gives the audio of each speaker, as 16 kHz mono, to the segmenter of that speaker.
-- `bot` ends the utterance when the segmenter finds its end, or when Discord sends no more frames of the speaker for SILENCE_TIMEOUT (2000 ms).
+- `bot` ends the utterance when the segmenter finds its end, or when Discord sends no more frames of the speaker for SILENCE_TIMEOUT (1500 ms).
 - Then `bot` plays sound 2 and gives the utterance to the conversation.
 
 ### 5.3 livekit_bot
@@ -446,7 +446,7 @@ flowchart TD
 | user store provider (`users`) | The interface of the user store: check a user ID and a password, find a user with its administrator flag. USER_STORE_PROVIDER (`file`) selects the provider. The provider `file` reads USERS_FILE (`users.yaml`) again when the file changed (section 8.8). It compares the passwords in constant time. No text of the file goes to the log. |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187, QAS-017). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
 | connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader and requests are in this module. |
-| audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
+| audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (1500 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
 | audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
 | content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines; the status of a state item can be an ERROR line of the current agent (REQ-167). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
@@ -543,7 +543,7 @@ Use of the audio service:
 - Each request is a priority request. With `audio_preprocessing`, the audio service transcribes only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
 - The voice client always asks for `verbose_json`. It uses the `text` of the result. It writes the detected language to the log at DEBUG.
-- The voice client reads the field `transcriptions` of the result: the text of each model. For an utterance with less than AGREE_BELOW (1000 ms) of speech, by the count of its own segmenter, it compares the words of these texts (REQ-161). An audio service that gives no such field gives no check.
+- The voice client reads the field `transcriptions` of the result: the text of each model. It applies the filters of REQ-161 to the text, the language and these texts. The speech time of AGREE_BELOW (1300 ms) is the count of its own segmenter. An audio service that gives no such field gives only the filters of the text and the language.
 - The audio service is not reachable or answers with an error: the voice client speaks the message "error", drops the utterance and logs an ERROR (REQ-020).
 - The audio service answers `429`: the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
 
@@ -1481,7 +1481,6 @@ The default texts:
 | `session_gone` | The session was gone. Say the command again. | Sesji już nie było. Powtórz polecenie. |
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
-| `too_short` | Cannot understand, utterance too short. | Nie rozumiem, wypowiedź za krótka. |
 
 The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustav_voice_code/issues/16)).
 
@@ -1498,10 +1497,10 @@ At start, the process merges the default files of all components. The local valu
 | --- | --- | --- |
 | `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (the owner), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token |
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
-| `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
+| `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
 | `language` | voice_client | DEFAULT_LANGUAGE (`en`). SUPPORTED_LANGUAGES (`en`, `pl`) has no key. |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1000 ms) |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), HALLUCINATION_PHRASES |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |

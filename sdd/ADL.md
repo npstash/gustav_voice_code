@@ -525,3 +525,12 @@
 - 20261219-07 Nestor a29436ad0172 A key in a messages file that is not a message key gives a WARNING and is ignored; a value that is not a text stops the start
 - 20261219-08 Nestor a29436ad0172 The menu does not change the spoken messages
 - 20261219-09 Nestor a29436ad0172 Version 0.2.4
+- 20261219-10 Nestor 1bb33033b1a6 SILENCE_TIMEOUT is 1500 ms; SAMPLE_PAUSE of QAS-014 is 1.0 s
+- 20261219-11 Nestor 1bb33033b1a6 An utterance that a filter of made-up texts drops gives no spoken message and no conversation entry; the log and the session recording keep it
+- 20261219-12 Nestor 1bb33033b1a6 A transcription with no words is dropped with no message, as a made-up text
+- 20261219-13 Nestor 1bb33033b1a6 An utterance is dropped when one model of the audio service gives no words, at each length
+- 20261219-14 Nestor 1bb33033b1a6 An utterance is dropped when its text is a phrase of the configuration list HALLUCINATION_PHRASES and the models give different words, at each length
+- 20261219-15 Nestor 1bb33033b1a6 An utterance is dropped when the detected language is not in SUPPORTED_LANGUAGES
+- 20261219-16 Nestor 1bb33033b1a6 An utterance is dropped when the texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common, at each length
+- 20261219-17 Nestor 1bb33033b1a6 An utterance is dropped when a word group repeats REPEAT_MAX times in a row, or when it holds PROMPT_ECHO_TERMS terms of VOCABULARY_PROMPT in a row
+- 20261219-18 Nestor 1bb33033b1a6 AGREE_BELOW is 1300 ms

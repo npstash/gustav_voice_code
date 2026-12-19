@@ -292,29 +292,33 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
     run(tmp_path, scenario)
 
 
-def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: Path) -> None:
+def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) -> None:
     short = Utterance(b"\x00" * 32000, 736, "pause")
+    long = Utterance(b"\x00" * 64000, 2000, "pause")
 
     async def scenario(rig: Rig) -> None:
         rig.voice.start_connection()
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
-        rig.voice.utterance("7", short)
+        rig.voice.utterance("7", short)                                     # short, and the models do not agree
+        await wait_listening(rig.voice)
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Dziękuję.", "Yeah, okay."
+        rig.voice.utterance("7", long)                                      # long, and the models do not agree
         await wait_listening(rig.voice)
         assert rig.broker.commands == []                                  # nothing goes to the agent
-        assert "en|Cannot understand, utterance too short." in rig.front.spoken
-        rig.voice.utterance("7", UTTERANCE)                                 # 1000 ms of speech: the rule does not apply
+        assert rig.front.shown == []                                      # no conversation entry
+        assert not any(line.startswith(("en|", "pl|")) for line in rig.front.spoken)   # no message
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Count from 1 to 20.", "Count from one to twenty."
+        rig.voice.utterance("7", long)                                      # long, and the words agree enough
         await wait_listening(rig.voice)
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Yes.", "yes"
         rig.voice.utterance("7", short)                                     # short, and the models agree
         await wait_listening(rig.voice)
-        assert [c["text"] for c in rig.broker.commands] == ["Thanks, bye boy.", "Yes."]
+        assert [c["text"] for c in rig.broker.commands] == ["Count from 1 to 20.", "Yes."]
         folder = next((tmp_path / "recordings").iterdir())
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
-        # The text channel of a front end gets each spoken command, also the one that was not sent.
-        assert rig.front.shown == ["(not sent) Thanks, bye boy. / Tak, spróbuj.", "Thanks, bye boy.", "Yes."]
-        assert not any(line.endswith(("|Yes.", "Tak, spróbuj.")) for line in rig.front.spoken)   # not spoken back
+        assert rig.front.shown == ["Count from 1 to 20.", "Yes."]
 
     run(tmp_path, scenario)
 
@@ -371,12 +375,13 @@ def test_guard_discards_incomplete_input(tmp_path: Path) -> None:
     run(tmp_path, scenario, guard__enabled=True)
 
 
-def test_empty_transcription_sends_nothing(tmp_path: Path) -> None:
+def test_empty_transcription_sends_nothing_and_says_nothing(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         rig.transcriber.raw_text = "  "
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        assert "en|I did not get a command." in rig.front.spoken and rig.broker.commands == []
+        assert rig.broker.commands == [] and rig.front.shown == []
+        assert not any(line.startswith("en|") for line in rig.front.spoken)
 
     run(tmp_path, scenario)
 
@@ -398,7 +403,7 @@ def test_restart_keys_keep_the_start_value(tmp_path: Path) -> None:
         rig.client.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
         rig.client.conf.set("guard.enabled", True, save=False)
         assert (rig.voice.values.get("segmenter.silence_timeout_ms"), rig.voice.values.get("guard.enabled"),
-                rig.client.conf.get("segmenter.silence_timeout_ms")) == (2000, True, 3000)
+                rig.client.conf.get("segmenter.silence_timeout_ms")) == (1500, True, 3000)
 
     run(tmp_path, scenario)
 

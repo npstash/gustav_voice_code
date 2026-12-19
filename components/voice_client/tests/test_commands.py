@@ -77,7 +77,7 @@ def test_a_command_with_a_next_step_gives_its_choices_and_acts_only_on_its_conve
         guard = next(c for c in configuration.choices if c.label == "guard.enabled")
         assert (guard.current, guard.note, guard.input) == ("false", "now", "text")
         timeout = next(c for c in configuration.choices if c.label == "segmenter.silence_timeout_ms")
-        assert (timeout.current, timeout.note) == ("2000", "restart")
+        assert (timeout.current, timeout.note) == ("1500", "restart")
         changed = await app.commands.run(command="configuration", choice=guard.number, value="true")
         assert changed.lines == ["guard.enabled = true. The change applies now."]
         assert next(c for c in changed.choices if c.label == "guard.enabled").current == "true"

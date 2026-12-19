@@ -43,6 +43,8 @@ LANGUAGES = ("en", "pl")
 LIVE_PREFIXES = (
     "guard.",
     "transcription.agree_below_ms",
+    "transcription.agree_min_ratio",
+    "transcription.hallucinations",
     "feedback.narration_first_s",
     "feedback.narration_interval_s",
     "outputs.",
@@ -83,6 +85,11 @@ def _empty_or_existing_file(value: JsonValue) -> None:
 def _text(value: JsonValue) -> None:
     if not isinstance(value, str):
         raise cfg.ConfigError("give a text")
+
+
+def _phrases(value: JsonValue) -> None:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise cfg.ConfigError("give a list of phrases, e.g. [thank you, okay]")
 
 
 def _socket(value: JsonValue) -> None:
@@ -168,6 +175,8 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "transcription.model": _name,
     "transcription.vocabulary_prompt": _text,
     "transcription.agree_below_ms": cfg.number_range(0),
+    "transcription.agree_min_ratio": cfg.number_range(0, 1),
+    "transcription.hallucinations": _phrases,
     "vad.model": _model_name,
     **{f"feedback.voices.{lang}": _model_names for lang in LANGUAGES},
     "feedback.speech_threads": cfg.number_range(1, 64),

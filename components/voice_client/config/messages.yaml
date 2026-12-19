@@ -35,6 +35,3 @@ empty_reply:
 error:
   en: "Error."
   pl: "Błąd."
-too_short:
-  en: "Cannot understand, utterance too short."
-  pl: "Nie rozumiem, wypowiedź za krótka."

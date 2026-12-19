@@ -161,7 +161,7 @@ def test_menus(tmp_path: Path) -> None:
     assert "guard.enabled = true" in out["set_guard"] and conf.get("guard.enabled") is True
     assert conf.get("discord.allowed_user_ids") == ["111", "222"]
     assert "not true or false" in out["bad_value"]
-    assert "guard.enabled = false (now)" in out["config"] and "segmenter.silence_timeout_ms = 2000 (restart)" in out["config"]
+    assert "guard.enabled = false (now)" in out["config"] and "segmenter.silence_timeout_ms = 1500 (restart)" in out["config"]
     assert out["set_guard"].startswith("guard.enabled = true. The change applies now.")
     assert out["set_switch"].startswith("segmenter.silence_timeout_ms = 3000. The change applies after Restart bot.")
     assert "not in the section models" in out["bad_model"]

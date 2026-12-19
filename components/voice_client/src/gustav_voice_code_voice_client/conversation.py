@@ -17,7 +17,8 @@ from typing import Protocol
 from gustav_agent_broker_client import (Chat, ChatEvent, LogEvent, NoticeEvent, NoticeKind, ReplyEvent, SessionState,
                                         StateEvent, StatusEvent)
 
-from gustav_voice_code_voice_client import guard, logs, settings
+from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client import filters, guard, logs, settings
 from gustav_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustav_voice_code_voice_client.commands import Commands
 from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel
@@ -539,17 +540,12 @@ class Conversation:
         raw = transcript.text
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
         models = {item.model: item.text for item in transcript.models}
-        if job.utterance.speech_ms < self.values.get_int("transcription.agree_below_ms") \
-                and not transcript.models_agree():
-            # A short utterance for which the models write different texts is not reliable: nothing goes
-            # to the agent.
-            log_transcription.info("Discarded, %d ms of speech and the models do not agree: %s",
-                                   job.utterance.speech_ms, json.dumps(models, ensure_ascii=False))
+        reason = filters.reject_reason(transcript=transcript, speech_ms=job.utterance.speech_ms,
+                                       values=self._filter_values())
+        if reason is not None:
+            # A text that the models made up: it gives no message and no conversation entry.
+            log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
             self._record_input("discarded", "", transcript.language, audio, raw, models)
-            await self.feedback.send(self._entry_output(
-                OutputKind.INPUT, " / ".join(models.values()), transcript.language, mode=VOICE_MODE, original=raw,
-                not_sent=True))
-            await self.feedback.say(self._message("too_short"))
             return
         text = raw
         if self.values.get_bool("guard.enabled"):
@@ -569,6 +565,15 @@ class Conversation:
                                                     original=raw))
         if await self._send(text, VOICE_MODE):
             await self.feedback.sound(pcm=self.shared.sound(number=SENT_SOUND))
+
+    def _filter_values(self) -> filters.FilterValues:
+        return filters.FilterValues(
+            agree_below_ms=self.values.get_int("transcription.agree_below_ms"),
+            agree_min_ratio=self.values.get_float("transcription.agree_min_ratio"),
+            hallucinations=cfg.as_str_list("transcription.hallucinations",
+                                           self.values.get_list("transcription.hallucinations")),
+            languages=settings.LANGUAGES,
+            vocabulary_prompt=self.values.get_str("transcription.vocabulary_prompt"))
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
                       raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:

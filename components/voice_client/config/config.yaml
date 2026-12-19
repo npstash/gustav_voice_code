@@ -37,7 +37,7 @@ agents:
 
 segmenter:
   vad_threshold: 0.3           # minimum speech probability of a frame, 0.1-0.9
-  silence_timeout_ms: 2000     # time without speech, or without packets, that ends an utterance
+  silence_timeout_ms: 1500     # time without speech, or without packets, that ends an utterance
   post_speech_ms: 150          # audio kept after the last speech
   min_utterance_ms: 250        # MIN_UTTERANCE: speech only, without the silence at the end; less is dropped
   max_utterance_ms: 90000      # safety limit
@@ -52,7 +52,21 @@ language:
 transcription:                 # the audio service
   service_url: http://127.0.0.1:38445   # AUDIO_SERVICE_URL
   model: whisper-turbo-parakeet-combo   # TRANSCRIPTION_MODEL: a configuration ID or an alias of the audio service
-  agree_below_ms: 1000         # AGREE_BELOW: an utterance with less speech goes to the agent only if each model gives the same words
+  agree_below_ms: 1300         # AGREE_BELOW: an utterance with less speech goes to the agent only if each model gives the same words
+  agree_min_ratio: 0.5         # AGREE_MIN_RATIO: an utterance goes to the agent only if the models agree in this share of the words
+  hallucinations:              # HALLUCINATION_PHRASES: made-up texts; such a text goes to the agent only if each model gives it
+    - thank you
+    - thanks
+    - thank you for watching
+    - thank you very much
+    - okay
+    - bye
+    - you
+    - so
+    - mm-hmm
+    - dziękuję
+    - dzięki
+    - gracias
   vocabulary_prompt: "Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK."
 
 vad:

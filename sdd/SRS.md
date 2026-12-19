@@ -68,7 +68,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:**
   1. The voice client shall keep PRE_SPEECH_AUDIO (300 ms) of audio before the first speech of an utterance.
-  2. The voice client shall end the utterance at the first of these events: no speech for SILENCE_TIMEOUT (2000 ms), or a length of MAX_UTTERANCE (90000 ms). Time without audio packets counts as time without speech. The MAX_UTTERANCE (90000 ms) time starts at the first speech after a pause.
+  2. The voice client shall end the utterance at the first of these events: no speech for SILENCE_TIMEOUT (1500 ms), or a length of MAX_UTTERANCE (90000 ms). Time without audio packets counts as time without speech. The MAX_UTTERANCE (90000 ms) time starts at the first speech after a pause.
   3. The voice client shall cut the audio of the utterance POST_SPEECH_AUDIO (150 ms) after the last speech.
   4. The voice client shall start the next utterance with a new time.
 - **Alternative Flow:**
@@ -93,13 +93,20 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall send each utterance with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), as a priority request, with the audio preprocessing of the audio service. It shall not select the model by the length of the utterance.
 
-#### REQ-161 — Short utterance with different texts
+#### REQ-161 — Made-up text
 
-- **Pre-condition:** The audio service gives the text of each model of TRANSCRIPTION_MODEL.
-- **Trigger:** An utterance has less than AGREE_BELOW (1000 ms) of speech.
-- **Basic Flow:** The voice client shall send the command to the agent only if each model gives the same words. Letter case and punctuation do not count.
-- **Exception Flow:** The models give different words → the voice client sends nothing to the agent and speaks the message "too short" (DESIGN, section 8.3).
-- The audio service gives the text of only one model → the voice client sends the command.
+- **Trigger:** The audio service gives the text of an utterance.
+- **Basic Flow:** The voice client shall drop the utterance in each of these cases. Letter case and punctuation do not count.
+  1. The text has no words.
+  2. One model of TRANSCRIPTION_MODEL gives no words.
+  3. The detected language is not in SUPPORTED_LANGUAGES.
+  4. A group of words comes REPEAT_MAX (4) times in a row.
+  5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt.
+  6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
+  7. The text is a phrase of HALLUCINATION_PHRASES, and the models give different words.
+  8. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Fillers and numbers do not count.
+- The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
+- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4 and 5 apply.
 
 #### REQ-143 — Owner check
 
@@ -231,7 +238,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-052 — Spoken commands, replies and notices in the text channel
 
 - **Basic Flow:** The voice client shall write only spoken commands, replies and notices into the text channel. It shall not write its own messages, status cues or sounds there.
-- The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall also write a spoken command that it does not send because the models give different texts (REQ-161), with the mark "(not sent)" and the text of each model. It shall write no line for an utterance that the segmenter drops.
+- The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall write no line for an utterance that the segmenter drops or that REQ-161 drops.
 
 #### REQ-053 — Always on
 
@@ -421,7 +428,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** A conversation gets a voice connection: discord_bot joins the voice channel, or the app joins its room. The recording ends when the voice connection ends.
 - **Basic Flow:** The voice client shall make a recording of the conversation for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, short utterances for which the models give different texts (REQ-161), utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
 
 #### REQ-156 — Recording on and off
 
@@ -791,13 +798,17 @@ Principles:
 | DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
 | OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
-| SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
+| SILENCE_TIMEOUT | 1500 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
 | MIN_UTTERANCE | 250 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |
 | PRE_SPEECH_AUDIO | 300 | ms | — | Audio kept before the first speech |
 | POST_SPEECH_AUDIO | 150 | ms | client `segmenter.post_speech_ms` | Audio kept after the last speech |
 | TRANSCRIPTION_MODEL | `whisper-turbo-parakeet-combo` | — | client `transcription.model` | Configuration ID or alias of the audio service for each utterance |
-| AGREE_BELOW | 1000 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
+| AGREE_BELOW | 1300 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
+| AGREE_MIN_RATIO | 0.5 | — | client `transcription.agree_min_ratio` | Minimum share of common words in the texts of the models |
+| HALLUCINATION_PHRASES | `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`, `dziękuję`, `dzięki`, `gracias` | — | client `transcription.hallucinations` | Texts that the models make up from noise |
+| REPEAT_MAX | 4 | — | — | Count of a word group in a row that makes a text made up |
+| PROMPT_ECHO_TERMS | 3 | — | — | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
 | VOCABULARY_PROMPT | `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.` | — | client `transcription.vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |
