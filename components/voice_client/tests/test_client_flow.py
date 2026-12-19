@@ -15,20 +15,20 @@ pytestmark = pytest.mark.voice
 pytest.importorskip("numpy")
 
 from broker_fake import ScriptedBroker  # noqa: E402
-from gustaw_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
-from gustaw_agent_broker_client.testing import make_tls_files  # noqa: E402
+from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
+from gustav_agent_broker_client.testing import make_tls_files  # noqa: E402
 from maya_auth import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
-from gustaw_voice_code_voice_client import client as client_module  # noqa: E402
-from gustaw_voice_code_voice_client import logs, settings, sounds  # noqa: E402
-from gustaw_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: E402
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
-from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
-from gustaw_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
+from gustav_voice_code_voice_client import client as client_module  # noqa: E402
+from gustav_voice_code_voice_client import logs, settings, sounds  # noqa: E402
+from gustav_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: E402
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
+from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
+from gustav_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
                                                     OutputKind, shown_text)
-from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
-from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
-from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
+from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
+from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
+from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 RIG_STORE: list[CredentialStore] = []
@@ -170,7 +170,7 @@ class Rig:
 
 def said(spoken: list[str], text: str, language: str = "en") -> bool:
     """True if the sentences of the text were spoken one after the other."""
-    from gustaw_voice_code_voice_client.feedback import sentences
+    from gustav_voice_code_voice_client.feedback import sentences
 
     parts = [f"{language}|{s}" for s in sentences(text)]
     return any(spoken[i:i + len(parts)] == parts for i in range(len(spoken)))
@@ -512,7 +512,7 @@ def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
 
 
 def test_sounds_are_mono_at_the_sound_rate() -> None:
-    from gustaw_voice_code_voice_client.pcm import SOUND_RATE
+    from gustav_voice_code_voice_client.pcm import SOUND_RATE
 
     all_sounds = [sounds.listen_sound(), sounds.work_sound(), sounds.sent_sound()]
     assert len({s.data for s in all_sounds}) == 3

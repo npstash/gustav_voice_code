@@ -1,6 +1,6 @@
 """Integration test of livekit_bot with a real LiveKit server and the LiveKit SDK. CI does not run it.
 
-It needs the SDK (requirements-sdk.txt) and a server binary: GUSTAW_VOICE_CODE_LIVEKIT_SERVER gives its path.
+It needs the SDK (requirements-sdk.txt) and a server binary: GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives its path.
 The test starts the server with a key of the test. A small app client of the SDK logs in, joins the room and
 uses the room protocol.
 
@@ -9,7 +9,7 @@ its own, with a dummy interface for the media: nothing outside the namespace rea
 namespace reaches no other network. Run it with:
 
     unshare -rn bash -c 'ip link set lo up; ip link add d0 type dummy; ip addr add 10.77.0.1/24 dev d0;
-        ip link set d0 up; GUSTAW_VOICE_CODE_LIVEKIT_SERVER=<binary> exec python -m pytest -m target_livekit tests'
+        ip link set d0 up; GUSTAV_VOICE_CODE_LIVEKIT_SERVER=<binary> exec python -m pytest -m target_livekit tests'
 """
 import array
 import asyncio
@@ -36,17 +36,17 @@ from maya_auth import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from voice_rig import FakeVoices, make_rig, reply_script, until  # noqa: E402
 
-from gustaw_voice_code_livekit_bot import messages  # noqa: E402
-from gustaw_voice_code_livekit_bot.frontend import LivekitBot  # noqa: E402
-from gustaw_voice_code_voice_client import logs  # noqa: E402
-from gustaw_voice_code_voice_client.conversation import Conversation  # noqa: E402
-from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
-from gustaw_voice_code_voice_client.speech import VoiceSynthesizer  # noqa: E402
+from gustav_voice_code_livekit_bot import messages  # noqa: E402
+from gustav_voice_code_livekit_bot.frontend import LivekitBot  # noqa: E402
+from gustav_voice_code_voice_client import logs  # noqa: E402
+from gustav_voice_code_voice_client.conversation import Conversation  # noqa: E402
+from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
+from gustav_voice_code_voice_client.speech import VoiceSynthesizer  # noqa: E402
 
-SERVER = os.environ.get("GUSTAW_VOICE_CODE_LIVEKIT_SERVER", "")
-VOICE_MODEL = os.environ.get("GUSTAW_VOICE_CODE_VOICE_MODEL", "")               # a Piper voice, a .onnx file
-OUTAGE_S = float(os.environ.get("GUSTAW_VOICE_CODE_LIVEKIT_OUTAGE_S", "60"))    # longer than the SDK waits
-NODE_IP = os.environ.get("GUSTAW_VOICE_CODE_LIVEKIT_NODE_IP", "10.77.0.1")       # the address of the media
+SERVER = os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_SERVER", "")
+VOICE_MODEL = os.environ.get("GUSTAV_VOICE_CODE_VOICE_MODEL", "")               # a Piper voice, a .onnx file
+OUTAGE_S = float(os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_OUTAGE_S", "60"))    # longer than the SDK waits
+NODE_IP = os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_NODE_IP", "10.77.0.1")       # the address of the media
 SIGNAL_PORT, MEDIA_PORT, LOGIN_PORT, PROXY_PORT = 17890, 17892, 38997, 17894
 URL = f"ws://127.0.0.1:{SIGNAL_PORT}"
 OWNER = "user-1"
@@ -170,7 +170,7 @@ class App:
         await self.room.disconnect()
 
 
-@pytest.mark.skipif(not SERVER, reason="GUSTAW_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
+@pytest.mark.skipif(not SERVER, reason="GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
 def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> None:
         server = Server(folder=tmp_path)
@@ -375,7 +375,7 @@ async def heard_s(app: App, conversation: Conversation, text: str) -> float:
     return (app.loud_frames - before) / 100          # frames of 10 ms
 
 
-@pytest.mark.skipif(not SERVER, reason="GUSTAW_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
+@pytest.mark.skipif(not SERVER, reason="GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
 def test_speech_of_each_sample_rate_arrives_in_its_length(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> None:
         voices = RateVoices()
@@ -398,7 +398,7 @@ def test_speech_of_each_sample_rate_arrives_in_its_length(tmp_path: Path, store:
     asyncio.run(scenario())
 
 
-@pytest.mark.skipif(not SERVER, reason="GUSTAW_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
+@pytest.mark.skipif(not SERVER, reason="GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
 def test_an_app_that_replaces_another_one_and_sends_hello_at_once(tmp_path: Path, store: CredentialStore) -> None:
     """The Hello comes before the server tells the leave of the earlier app and the join of the new one."""
     async def scenario() -> None:
@@ -445,7 +445,7 @@ def test_an_app_that_replaces_another_one_and_sends_hello_at_once(tmp_path: Path
 @pytest.mark.skipif(not SERVER or not VOICE_MODEL, reason="no server binary or no voice model")
 def test_a_real_voice_is_heard_in_the_room(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> None:
-        from gustaw_voice_code_voice_client.engines import PiperVoices
+        from gustav_voice_code_voice_client.engines import PiperVoices
 
         voices = PiperVoices(threads=2)
         voices.load({"voice_en": Path(VOICE_MODEL)}, {"en": {"en": "voice_en"}})

@@ -8,11 +8,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 
-from gustaw_voice_code_voice_client import guard
-from gustaw_voice_code_voice_client.feedback import Feedback, SpeechChannel, sentences
-from gustaw_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
-from gustaw_voice_code_voice_client.pcm import Pcm
-from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
+from gustav_voice_code_voice_client import guard
+from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel, sentences
+from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 
 pytestmark = pytest.mark.voice
 

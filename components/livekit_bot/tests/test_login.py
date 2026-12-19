@@ -14,10 +14,10 @@ from fake_livekit import API_SECRET, BotRig, make_bot_rig
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
-from gustaw_voice_code_livekit_bot.frontend import LivekitBot
-from gustaw_voice_code_livekit_bot.login import RefusedLoginLog
-from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_livekit_bot.frontend import LivekitBot
+from gustav_voice_code_livekit_bot.login import RefusedLoginLog
+from gustav_voice_code_voice_client import logs
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 
 OWNER = "user-1"
 type Client = TestClient[web.Request, web.Application]

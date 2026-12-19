@@ -7,18 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
+from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
-from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
-from gustaw_voice_code_voice_client import cli, logs, settings
-from gustaw_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
+from gustav_voice_code_voice_client import cli, logs, settings
+from gustav_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
                                                         BrokerLink, DeliveryFailed, Event, StateFile,
                                                         event_body,
                                                         event_name)
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
+from gustav_voice_code_voice_client.jsontypes import JsonObject
 
 WAIT_S = 5.0
 USER = "user-1"          # the user of the conversation at the Agent Broker

@@ -98,7 +98,7 @@ def fake_sdk() -> Iterator[None]:
                         "TrackPublishOptions": lambda source: None,
                         "TrackSource": types.SimpleNamespace(SOURCE_MICROPHONE=2)}.items():
         setattr(rtc, name, value)
-    names = ("livekit.rtc", "gustaw_voice_code_livekit_bot.livekit_sdk")
+    names = ("livekit.rtc", "gustav_voice_code_livekit_bot.livekit_sdk")
     earlier = {name: sys.modules.pop(name) for name in names if name in sys.modules}
     sys.modules["livekit.rtc"] = rtc
     AudioSource.made, Room.left, Participant.publish_never_ends = [], 0, False

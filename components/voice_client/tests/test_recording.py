@@ -6,9 +6,9 @@ import stat
 import wave
 from pathlib import Path
 
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
-from gustaw_voice_code_voice_client.outputs import Output, OutputKind
-from gustaw_voice_code_voice_client.recording import Recorder, RecordingChannel, cleanup
+from gustav_voice_code_voice_client.jsontypes import JsonObject
+from gustav_voice_code_voice_client.outputs import Output, OutputKind
+from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel, cleanup
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0

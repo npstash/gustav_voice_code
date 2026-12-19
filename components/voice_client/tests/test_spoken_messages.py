@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_voice_code_voice_client import config as cfg
-from gustaw_voice_code_voice_client import logs, settings, spoken_messages
+from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client import logs, settings, spoken_messages
 
 
 class Warnings(logging.Handler):

@@ -12,7 +12,7 @@ import pytest
 from maya_auth import CredentialStore, CredentialStoreFactory
 from secrets_rig import FAKE_SECRETS, SECRET_VALUES, VAULT
 
-from gustaw_voice_code_voice_client import credentials
+from gustav_voice_code_voice_client import credentials
 
 BASETEMP: Path = Path(__file__).resolve().parent / ".local_assets" / "pytest"
 

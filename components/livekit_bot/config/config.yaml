@@ -11,8 +11,8 @@ livekit:
   rejoin_s: 5.0                  # LIVEKIT_REJOIN: the interval of the tries to connect again to the LiveKit server
   # The API key and the API secret of the LiveKit server. local.yaml gives the system. It is required, also
   # when the environment variable gives the value: an empty system stops the start.
-  api_key: {system: "", key: api_key, env: GUSTAW_VOICE_CODE_LIVEKIT_API_KEY}
-  api_secret: {system: "", key: api_secret, env: GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET}
+  api_key: {system: "", key: api_key, env: GUSTAV_VOICE_CODE_LIVEKIT_API_KEY}
+  api_secret: {system: "", key: api_secret, env: GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET}
 
 login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
   listen: ["127.0.0.1"]        # LOGIN_LISTEN: the addresses of the endpoint

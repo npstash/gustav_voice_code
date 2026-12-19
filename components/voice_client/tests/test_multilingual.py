@@ -1,7 +1,7 @@
 """CI tests of the language of the words of a sentence (REQ-154), with fake word frequencies."""
 from collections.abc import Mapping
 
-from gustaw_voice_code_voice_client.multilingual import FOREIGN_MARGIN, Span, is_identifier, spans
+from gustav_voice_code_voice_client.multilingual import FOREIGN_MARGIN, Span, is_identifier, spans
 
 LANGUAGES = {"en", "pl"}
 
@@ -43,10 +43,10 @@ def test_polish_names_in_an_english_sentence() -> None:
 
 
 def test_identifiers_are_english_and_unknown_words_numbers_and_one_letter_keep_the_sentence_language() -> None:
-    assert all(is_identifier(w) for w in ("gustaw_voice_code", "GitHub", "config.yaml", "src/app", "v2"))
+    assert all(is_identifier(w) for w in ("gustav_voice_code", "GitHub", "config.yaml", "src/app", "v2"))
     assert not any(is_identifier(w) for w in ("README", "push", "2026", "don't"))
-    result = spans("Plik config.yaml ma 3 linie, zmergowany w gustaw_voice_code.", "pl", LANGUAGES, FakeWords())
-    assert [s.text for s in result if s.language == "en"] == ["config.yaml", "gustaw_voice_code"]
+    result = spans("Plik config.yaml ma 3 linie, zmergowany w gustav_voice_code.", "pl", LANGUAGES, FakeWords())
+    assert [s.text for s in result if s.language == "en"] == ["config.yaml", "gustav_voice_code"]
     # "w" is more frequent in Polish, but it has one letter; "ma" is Polish by its frequency.
     english = spans("A w ma.", "en", LANGUAGES, FakeWords())
     assert [s.text for s in english if s.language == "pl"] == ["ma"]

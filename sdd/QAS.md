@@ -42,7 +42,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The Agent Broker passes the status or the reply of the agent to each connected client, without a request of the client.
 - **Response measure:** Time from the event of the agent to the receipt by the client ≤ EVENT_PUSH_MAX (0.5 s)
 - **Related ADR:** —
-- **Verification (test):** **MISSING:** a test that measures the time. `test_command_delivery_and_reply` checks only the events ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** **MISSING:** a test that measures the time. `test_command_delivery_and_reply` checks only the events ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-004 — Command sent again
 
@@ -54,7 +54,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The voice client sends the command again with the same ID. The agent runs it one time and answers the second request with the status `duplicate`.
 - **Response measure:** Number of runs of the command = 1
 - **Related ADR:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
-- **Verification (test):** `test_agent_unavailable_is_unreachable_then_the_same_command_goes`: the second try has the same ID. **MISSING:** a test of a command that the agent received before the failure ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** `test_agent_unavailable_is_unreachable_then_the_same_command_goes`: the second try has the same ID. **MISSING:** a test of a command that the agent received before the failure ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-007 — Connection to the server lost
 
@@ -63,10 +63,10 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Stimulus:** The session stream breaks.
 - **Environment:** Normal operation. A reply can be ready while the client is not connected.
 - **Artifact:** voice_client: broker link, agent selection and feedback; the Agent Broker
-- **Response:** The client speaks "unreachable" one time and connects again every RECONNECT_INTERVAL (5 s). At each connection, the Agent Broker gives the state of the session. Then it gives the last reply one time, if it is not older than REPLY_REPLAY (600 s) and no stream got it. RECONNECT_INTERVAL is a value of the client library. The design of the project gustaw_agent_broker, section 12, defines RECONNECT_INTERVAL and REPLY_REPLAY.
+- **Response:** The client speaks "unreachable" one time and connects again every RECONNECT_INTERVAL (5 s). At each connection, the Agent Broker gives the state of the session. Then it gives the last reply one time, if it is not older than REPLY_REPLAY (600 s) and no stream got it. RECONNECT_INTERVAL is a value of the client library. The design of the project gustav_agent_broker, section 12, defines RECONNECT_INTERVAL and REPLY_REPLAY.
 - **Response measure:** Interval between tries = RECONNECT_INTERVAL (5 s). A reply not older than REPLY_REPLAY (600 s) reaches the client 1 time.
 - **Related ADR:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
-- **Verification (test):** `test_chat_is_read_again_at_each_connect_of_the_session_stream`, `test_unreachable_agent_is_spoken_once`. **MISSING:** a test of the interval between the tries and of the reply after a reconnect ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** `test_chat_is_read_again_at_each_connect_of_the_session_stream`, `test_unreachable_agent_is_spoken_once`. **MISSING:** a test of the interval between the tries and of the reply after a reconnect ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-008 — Voice connection lost
 
@@ -78,7 +78,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The voice client joins again every VOICE_REJOIN (10 s) and logs each try.
 - **Response measure:** Interval between tries = VOICE_REJOIN (10 s)
 - **Related ADR:** —
-- **Verification (test):** **MISSING:** no automatic test. `test_voice_presence_joins_for_allowed_users_and_leaves_when_empty` covers only the presence ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** **MISSING:** no automatic test. `test_voice_presence_joins_for_allowed_users_and_leaves_when_empty` covers only the presence ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-010 — Identity of the Agent Broker
 
@@ -90,7 +90,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The client stops the connection and sends no credentials.
 - **Response measure:** Connections accepted with another certificate = 0
 - **Related ADR:** [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
-- **Verification (test):** **MISSING:** a test with another certificate ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** **MISSING:** a test with another certificate ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-011 — Secrets
 
@@ -102,7 +102,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Response:** The system gets the secret only from the credential store of maya-auth (REQ-104). Exception: the passwords of the user store come from its file (REQ-168). It does not write the secret to the repository, to a log, to Discord or to a LiveKit room.
 - **Response measure:** Secret values in the repository, the logs, the Discord channels and the room messages = 0
 - **Related ADR:** —
-- **Verification (test):** `test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only` and `test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` check the log for the passwords of the users. **MISSING:** a test that checks the log lines for the other secret values ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)).
+- **Verification (test):** `test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only` and `test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` check the log for the passwords of the users. **MISSING:** a test that checks the log lines for the other secret values ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
 ## QAS-013 — Tests without Discord and secrets
 
@@ -174,12 +174,12 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | :-: | :-: | :-: | :-: | :-: |
 | QAS-001 | Performance | ≤ SPEECH_TO_COMMAND_MAX (1 s) for 10 s, ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for 30 s | ADR-20261027-move_to_nuc15, ADR-20261115-service_split | target machine |
 | QAS-002 | Performance | ≤ REPLY_TO_SPEECH_MAX (0.25 s) | ADR-20261027-move_to_nuc15 | target machine |
-| QAS-003 | Performance | ≤ EVENT_PUSH_MAX (0.5 s) | — | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
+| QAS-003 | Performance | ≤ EVENT_PUSH_MAX (0.5 s) | — | **MISSING** ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
 | QAS-004 | Reliability | 1 run | ADR-20261003-server_client_split | partial |
 | QAS-007 | Availability | RECONNECT_INTERVAL (5 s), 1 replay | ADR-20261003-server_client_split | partial |
-| QAS-008 | Availability | VOICE_REJOIN (10 s) | — | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
-| QAS-010 | Security | 0 accepted | ADR-20261115-service_split | **MISSING** ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
-| QAS-011 | Security | 0 secret values | — | partial ([#6](https://github.com/npstash/gustaw_voice_code/issues/6)) |
+| QAS-008 | Availability | VOICE_REJOIN (10 s) | — | **MISSING** ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
+| QAS-010 | Security | 0 accepted | ADR-20261115-service_split | **MISSING** ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
+| QAS-011 | Security | 0 secret values | — | partial ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
 | QAS-013 | Testability | 0 such tests in CI | ADR-20261003-server_client_split | yes |
 | QAS-014 | Performance | NOISE_SPEECH_MAX (1%), 0 splits, END_TOLERANCE | ADR-20261027-move_to_nuc15 | target machine |
 | QAS-015 | Reliability | 0 outputs in the wrong conversation | ADR-20261214-conversations_livekit_bot | yes |

@@ -9,20 +9,20 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 
 from broker_fake import Script, ScriptedBroker
-from gustaw_agent_broker_client.testing import make_tls_files
+from gustav_agent_broker_client.testing import make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
-from gustaw_voice_code_voice_client import logs, settings
-from gustaw_voice_code_voice_client.client import LISTENING, Conversation, VoiceClient
-from gustaw_voice_code_voice_client.config import ConfigFile
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.multilingual import Span
-from gustaw_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
-from gustaw_voice_code_voice_client.pcm import Pcm
-from gustaw_voice_code_voice_client.segmenter import Utterance
-from gustaw_voice_code_voice_client.speech import Engines
-from gustaw_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
+from gustav_voice_code_voice_client import logs, settings
+from gustav_voice_code_voice_client.client import LISTENING, Conversation, VoiceClient
+from gustav_voice_code_voice_client.config import ConfigFile
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.multilingual import Span
+from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
+from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.segmenter import Utterance
+from gustav_voice_code_voice_client.speech import Engines
+from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000), 3: Pcm(b"<sent>", 48000)}

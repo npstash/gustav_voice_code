@@ -1,17 +1,17 @@
-# Docker Compose of gustaw_voice_code. Portable: this file holds no host value.
-# prepare.sh copies this file into the deploy folder ${HOME}/containers/gustaw_voice_code/ and writes .env beside it.
-# The release gustaw_voice_code-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
+# Docker Compose of gustav_voice_code. Portable: this file holds no host value.
+# prepare.sh copies this file into the deploy folder ${HOME}/containers/gustav_voice_code/ and writes .env beside it.
+# The release gustav_voice_code-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
 # of .env: the service user of the host (SERVICE_USER of config/service.env beside the override file), else the user
 # of prepare.sh.
 # The rootfs is read-only. HOME and /tmp are tmpfs; the folders below HOME are host folders.
-# A host mounts /run/gustaw read-only with compose.override.yaml: the socket of the credential daemon. The container
+# A host mounts /run/gustav read-only with compose.override.yaml: the socket of the credential daemon. The container
 # has no vault and no vault tool.
-name: gustaw_voice_code
+name: gustav_voice_code
 
 services:
   voice_code:
-    container_name: gustaw_voice_code
-    image: ghcr.io/npstash/gustaw_voice_code:<version>
+    container_name: gustav_voice_code
+    image: ghcr.io/npstash/gustav_voice_code:<version>
     network_mode: host
     restart: unless-stopped
     init: true
@@ -20,34 +20,34 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    # The secrets that the credential daemon does not give: GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN,
-    # GUSTAW_VOICE_CODE_BROKER_USERNAME, GUSTAW_VOICE_CODE_BROKER_PASSWORD, GUSTAW_VOICE_CODE_HF_TOKEN,
-    # GUSTAW_VOICE_CODE_LIVEKIT_API_KEY and GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET.
+    # The secrets that the credential daemon does not give: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN,
+    # GUSTAV_VOICE_CODE_BROKER_USERNAME, GUSTAV_VOICE_CODE_BROKER_PASSWORD, GUSTAV_VOICE_CODE_HF_TOKEN,
+    # GUSTAV_VOICE_CODE_LIVEKIT_API_KEY and GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET.
     # Not necessary with the credential daemon.
     env_file:
-      - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_voice_code/gustaw_voice_code.env
+      - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code/gustav_voice_code.env
         required: false
     environment:
-      HOME: /home/gustaw_voice_code
+      HOME: /home/gustav_voice_code
     tmpfs:
-      - /home/gustaw_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
+      - /home/gustav_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
       # The configuration: local.yaml (the menus write it), the certificate of the Agent Broker and users.yaml.
       - type: bind
-        source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_voice_code
-        target: /home/gustaw_voice_code/.config/gustaw_voice_code
+        source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code
+        target: /home/gustav_voice_code/.config/gustav_voice_code
         bind:
           create_host_path: false
       # The logs, the state file, the history store and the recordings.
       - type: bind
-        source: ${HOST_STATE_HOME:?run prepare.sh}/gustaw_voice_code
-        target: /home/gustaw_voice_code/.local/state/gustaw_voice_code
+        source: ${HOST_STATE_HOME:?run prepare.sh}/gustav_voice_code
+        target: /home/gustav_voice_code/.local/state/gustav_voice_code
         bind:
           create_host_path: false
       # The model files.
       - type: bind
-        source: ${HOST_CACHE_HOME:?run prepare.sh}/gustaw_voice_code
-        target: /home/gustaw_voice_code/.cache/gustaw_voice_code
+        source: ${HOST_CACHE_HOME:?run prepare.sh}/gustav_voice_code
+        target: /home/gustav_voice_code/.cache/gustav_voice_code
         bind:
           create_host_path: false

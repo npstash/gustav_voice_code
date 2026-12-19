@@ -1,7 +1,7 @@
 # Default configuration of the component voice_client.
 # Each other component adds its own file of default values, e.g. config/config.yaml of discord_bot.
 # Do not change this file for one machine. Put the values of the machine into
-# local.yaml of the configuration folder (~/.config/gustaw_voice_code): only the keys that differ. The menus write
+# local.yaml of the configuration folder (~/.config/gustav_voice_code): only the keys that differ. The menus write
 # that file. Relative paths start at the configuration folder.
 # The bot reads the files only at start. A menu change applies at once or after Restart bot.
 # The files hold no secrets. They hold the names of the systems in the vault.
@@ -137,13 +137,13 @@ models:
         sha256: 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3
 
 # The secrets. Each secret comes from its system and key in the vault: through the credential daemon at
-# credentials.socket, else from the vault, else from the environment variable env (e.g. of gustaw_voice_code.env) or
+# credentials.socket, else from the vault, else from the environment variable env (e.g. of gustav_voice_code.env) or
 # from the file of <env>_FILE. local.yaml of the host gives the vault and the system of each secret.
 # The system is required, also when the environment variable gives the value.
 credentials:
   vault: ""                    # the name of the vault; local.yaml gives it
-  socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/gustaw/maya-auth-vaultkeeper-daemon.sock
+  socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/gustav/maya-auth-vaultkeeper-daemon.sock
   secrets:
-    broker_username: {system: "", key: username, env: GUSTAW_VOICE_CODE_BROKER_USERNAME}
-    broker_password: {system: "", key: password, env: GUSTAW_VOICE_CODE_BROKER_PASSWORD}
-    hf_token: {system: "", key: token, env: GUSTAW_VOICE_CODE_HF_TOKEN}
+    broker_username: {system: "", key: username, env: GUSTAV_VOICE_CODE_BROKER_USERNAME}
+    broker_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_BROKER_PASSWORD}
+    hf_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_HF_TOKEN}

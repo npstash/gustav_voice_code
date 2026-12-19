@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputKind
+from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputKind
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0

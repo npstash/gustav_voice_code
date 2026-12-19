@@ -6,15 +6,15 @@ Diagrams are Mermaid `flowchart` with C4 conventions. Values are uppercase names
 
 Voice Code uses services of other projects and one external server, only through their APIs. Each of them can be replaced:
 
-- Agent Broker (the design of the project gustaw_agent_broker): one API for several agents, and the message schema. Voice Code does not call an agent directly.
-- Audio service (the design of the project gustaw_audio_service): speech to text.
+- Agent Broker (the design of the project gustav_agent_broker): one API for several agents, and the message schema. Voice Code does not call an agent directly.
+- Audio service (the design of the project gustav_audio_service): speech to text.
 - LiveKit server: the WebRTC server of the rooms of the app. The deployment project of the target host holds it.
 
-The Android app is the project gustaw_voice_code_android. It uses the login endpoint and the room protocol of livekit_bot (section 6.1).
+The Android app is the project gustav_voice_code_android. It uses the login endpoint and the room protocol of livekit_bot (section 6.1).
 
 ## 1. Overview
 
-Voice Code lets the owner speak to a coding agent while driving and hear the result. The project is gustaw_voice_code in the group gustaw. Two front ends give the voice and the text of their users to the voice client (voice_client). A Discord bot (discord_bot) serves the Discord voice channel. livekit_bot serves the Android app through a LiveKit room. The voice client sends each utterance to the audio service for the speech to text. It sends the text to an agent through the Agent Broker, and makes the speech of the reply. Each front end opens a conversation for each of its users. The voice client has an API with no dependency on a front end.
+Voice Code lets the owner speak to a coding agent while driving and hear the result. The project is gustav_voice_code in the group gustav. Two front ends give the voice and the text of their users to the voice client (voice_client). A Discord bot (discord_bot) serves the Discord voice channel. livekit_bot serves the Android app through a LiveKit room. The voice client sends each utterance to the audio service for the speech to text. It sends the text to an agent through the Agent Broker, and makes the speech of the reply. Each front end opens a conversation for each of its users. The voice client has an API with no dependency on a front end.
 
 ## 2. Architectural drivers
 
@@ -38,7 +38,7 @@ System boundary: the voice client and its front ends are inside the system. Thes
 flowchart TD
     O["Owner<br/><i>person, Discord app on the phone</i>"]
     AU["App user<br/><i>person, Android app</i>"]
-    APP["Android app<br/><i>external system, project gustaw_voice_code_android</i>"]
+    APP["Android app<br/><i>external system, project gustav_voice_code_android</i>"]
     D["Discord<br/><i>external system</i>"]
     CA["Caddy<br/><i>external system, reverse proxy of the target host</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
@@ -97,7 +97,7 @@ flowchart TD
     K["Credential daemon<br/><i>external system</i>"]
     H["Hugging Face<br/><i>external system</i>"]
     subgraph S["Voice Code"]
-        VC["gustaw_voice_code<br/><i>Python, Pycord, LiveKit SDK, Piper, Silero, SQLite, client library of the Agent Broker</i><br/>components process, voice_client, discord_bot and livekit_bot"]
+        VC["gustav_voice_code<br/><i>Python, Pycord, LiveKit SDK, Piper, Silero, SQLite, client library of the Agent Broker</i><br/>components process, voice_client, discord_bot and livekit_bot"]
     end
     DK["Docker engine<br/><i>Compose, restart policy</i>"]
 
@@ -118,7 +118,7 @@ flowchart TD
 
 | Container | Technology | Responsibility | Folders |
 | --- | --- | --- | --- |
-| gustaw_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output, the history and the command-line mode. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
+| gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output, the history and the command-line mode. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
 
 - The container runs on the target machine with the host network.
 - It has its own Docker image, configuration files, state folder, log file and watchdog.
@@ -133,7 +133,7 @@ The project has four components in one container and one process:
 - discord_bot (`components/discord_bot`): the Discord front end. It connects Discord to the API of voice_client. It holds no function of the voice client.
 - livekit_bot (`components/livekit_bot`): the front end of the app. It connects the LiveKit rooms and the login endpoint to the API of voice_client. It holds no function of the voice client.
 
-process depends on voice_client and on both front ends. Each front end depends on voice_client. voice_client depends on no front end. The packages are `gustaw_voice_code_process`, `gustaw_voice_code_voice_client`, `gustaw_voice_code_discord_bot` and `gustaw_voice_code_livekit_bot`.
+process depends on voice_client and on both front ends. Each front end depends on voice_client. voice_client depends on no front end. The packages are `gustav_voice_code_process`, `gustav_voice_code_voice_client`, `gustav_voice_code_discord_bot` and `gustav_voice_code_livekit_bot`.
 
 ### 5.1 voice_client
 
@@ -254,8 +254,8 @@ Conversation part:
 | --- | --- |
 | conversation API (`conversation`) | The class of a conversation and the protocol `FrontEnd` (section 6.2.1). The only entry of a front end for the work of one conversation. |
 | pipeline (`conversation`) | The states Listening, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
-| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). **MISSING:** the selection ([#61](https://github.com/npstash/gustaw_voice_code/issues/61)). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
-| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). **MISSING:** the implementation ([#16](https://github.com/npstash/gustaw_voice_code/issues/16)). |
+| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). **MISSING:** the selection ([#61](https://github.com/npstash/gustav_voice_code/issues/61)). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
+| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). **MISSING:** the implementation ([#16](https://github.com/npstash/gustav_voice_code/issues/16)). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
@@ -676,7 +676,7 @@ When a change applies:
 
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
 
-**gustaw_voice_code: command line.**
+**gustav_voice_code: command line.**
 
 | Operation | Description |
 | --- | --- |
@@ -687,7 +687,7 @@ When a change applies:
 
 **process, voice_client, discord_bot and livekit_bot: tests.** `run.sh test` of each component runs its tests.
 
-**gustaw_voice_code: release and deploy.** A tag `gustaw_voice_code-vX.Y.Z` builds the image and the deploy bundle (section 9.4). `deploy.sh` of the folder of gustaw_voice_code in the deployment project deploys a release (section 7.4).
+**gustav_voice_code: release and deploy.** A tag `gustav_voice_code-vX.Y.Z` builds the image and the deploy bundle (section 9.4). `deploy.sh` of the folder of gustav_voice_code in the deployment project deploys a release (section 7.4).
 
 ### 6.2 Component interfaces
 
@@ -909,7 +909,7 @@ flowchart TD
 
 - Only `deploy.sh` changes the code of the container. A restart of the container does not update the code.
 - `docker compose up -d` pulls the image of the release from the registry.
-- The Compose file defines the container gustaw_voice_code (section 9.4). Each other project has its own Compose file.
+- The Compose file defines the container gustav_voice_code (section 9.4). Each other project has its own Compose file.
 
 ### 7.5 Server configuration change
 
@@ -1483,14 +1483,14 @@ The default texts:
 | `error` | Error. | Błąd. |
 | `too_short` | Cannot understand, utterance too short. | Nie rozumiem, wypowiedź za krótka. |
 
-The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustaw_voice_code/issues/16)).
+The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustav_voice_code/issues/16)).
 
 ### 8.4 Configuration files
 
 Each component has a committed default file with its own sections. The host has one local file for all (REQ-101):
 
 - The default values: `config/config.yaml` of each component, committed, in the image. Each section belongs to one component.
-- The local values: `local.yaml` in the configuration folder `${HOST_CONFIG_HOME}/gustaw_voice_code/` of the process user, on the host (section 8.6). It holds only the keys that differ from the defaults, for all components. The configuration commands write only this file (REQ-103). The owner can edit it by hand.
+- The local values: `local.yaml` in the configuration folder `${HOST_CONFIG_HOME}/gustav_voice_code/` of the process user, on the host (section 8.6). It holds only the keys that differ from the defaults, for all components. The configuration commands write only this file (REQ-103). The owner can edit it by hand.
 
 At start, the process merges the default files of all components. The local values replace the defaults of the same keys. A local key that no default file has gets a WARNING and is not used (REQ-105). A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of the host names the vault and the system of each secret. The committed default files `config/config.yaml` of each component are the reference.
 
@@ -1531,35 +1531,35 @@ The process gets its secrets from the credential store of maya-auth. Each proces
 
 | Secret | Vault key | Environment variable | Used by |
 | --- | --- | --- | --- |
-| Discord bot token | `token` | `GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN` | discord_bot |
-| Login of the Agent Broker | `username`, `password` | `GUSTAW_VOICE_CODE_BROKER_USERNAME`, `GUSTAW_VOICE_CODE_BROKER_PASSWORD` | voice_client |
-| Hugging Face token | `token` | `GUSTAW_VOICE_CODE_HF_TOKEN` | `downloader` of voice_client |
-| API key and API secret of the LiveKit server (`livekit.api_key`, `livekit.api_secret`) | `api_key`, `api_secret` | `GUSTAW_VOICE_CODE_LIVEKIT_API_KEY`, `GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET` | `tokens` of livekit_bot |
+| Discord bot token | `token` | `GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN` | discord_bot |
+| Login of the Agent Broker | `username`, `password` | `GUSTAV_VOICE_CODE_BROKER_USERNAME`, `GUSTAV_VOICE_CODE_BROKER_PASSWORD` | voice_client |
+| Hugging Face token | `token` | `GUSTAV_VOICE_CODE_HF_TOKEN` | `downloader` of voice_client |
+| API key and API secret of the LiveKit server (`livekit.api_key`, `livekit.api_secret`) | `api_key`, `api_secret` | `GUSTAV_VOICE_CODE_LIVEKIT_API_KEY`, `GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET` | `tokens` of livekit_bot |
 
-- The vault holds only the secrets of gustaw_voice_code. It shares no system with another service. The login of the Agent Broker is a copy of the login in the vault of the Agent Broker. The API key and the API secret are a copy of the keys of the LiveKit server: the owner makes them one time and puts them into both places (section 9.5).
-- The passwords of the user store are no secret of the vault. They are in USERS_FILE (`users.yaml`) as plain text (section 8.8). This is an accepted exception ([#44](https://github.com/npstash/gustaw_voice_code/issues/44)).
+- The vault holds only the secrets of gustav_voice_code. It shares no system with another service. The login of the Agent Broker is a copy of the login in the vault of the Agent Broker. The API key and the API secret are a copy of the keys of the LiveKit server: the owner makes them one time and puts them into both places (section 9.5).
+- The passwords of the user store are no secret of the vault. They are in USERS_FILE (`users.yaml`) as plain text (section 8.8). This is an accepted exception ([#44](https://github.com/npstash/gustav_voice_code/issues/44)).
 - The project names no vault and no system. The local file of the host gives them (section 8.4).
 - `maya-auth-vaultkeeper-daemon-grants.override.yaml` of the deployment project grants the vault to the container.
 - The container has no vault and no vault tool.
 
 ### 8.6 Local files
 
-The process keeps its files in the XDG folders of the process user, below the app folder `gustaw_voice_code`. The files stay when the image or the container changes.
+The process keeps its files in the XDG folders of the process user, below the app folder `gustav_voice_code`. The files stay when the image or the container changes.
 
 | File | Folder on the host | Content |
 | --- | --- | --- |
-| `local.yaml` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | The local configuration values (section 8.4) |
-| `gustaw_voice_code.env` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
-| The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
-| `logs/` | `${HOST_STATE_HOME}/gustaw_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
-| `messages.yaml` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | Optional. Texts of the spoken messages that change the default texts (section 8.3). Not in the deployment project |
-| `users.yaml` | `${HOST_CONFIG_HOME}/gustaw_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
-| `state/agents.json` | `${HOST_STATE_HOME}/gustaw_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
-| `state/history.sqlite` | `${HOST_STATE_HOME}/gustaw_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |
-| `state/history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>` | `${HOST_STATE_HOME}/gustaw_voice_code/` | A damaged history file (section 8.7). The process does not read or delete it |
-| `recordings/` | `${HOST_STATE_HOME}/gustaw_voice_code/` | The recordings, one folder for each recording (section 5.1, REQ-155) |
-| `sessions/` | `${HOST_STATE_HOME}/gustaw_voice_code/` | The recordings of earlier versions. The cleanup deletes them by age (REQ-157) |
-| `models/` | `${HOST_CACHE_HOME}/gustaw_voice_code/` | The model files of the downloader, one folder for each model |
+| `local.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The local configuration values (section 8.4) |
+| `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
+| The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
+| `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
+| `messages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Texts of the spoken messages that change the default texts (section 8.3). Not in the deployment project |
+| `users.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
+| `state/agents.json` | `${HOST_STATE_HOME}/gustav_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
+| `state/history.sqlite` | `${HOST_STATE_HOME}/gustav_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |
+| `state/history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>` | `${HOST_STATE_HOME}/gustav_voice_code/` | A damaged history file (section 8.7). The process does not read or delete it |
+| `recordings/` | `${HOST_STATE_HOME}/gustav_voice_code/` | The recordings, one folder for each recording (section 5.1, REQ-155) |
+| `sessions/` | `${HOST_STATE_HOME}/gustav_voice_code/` | The recordings of earlier versions. The cleanup deletes them by age (REQ-157) |
+| `models/` | `${HOST_CACHE_HOME}/gustav_voice_code/` | The model files of the downloader, one folder for each model |
 
 ### 8.7 History store
 
@@ -1727,7 +1727,7 @@ RPC errors of livekit_bot:
 
 ## 9. Deployment
 
-- The deployment follows the rule docker-deployment of the workspace. The service name is `gustaw_voice_code`.
+- The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`.
 - The deployment project of the host keeps the host files: `local.yaml`, the certificate of the Agent Broker, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
 - `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL), `login.listen` (LOGIN_LISTEN) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
@@ -1753,7 +1753,7 @@ flowchart TD
             UP["prepare.sh, compose.yaml"]
         end
         subgraph DK["Docker, host network, restart policy unless-stopped"]
-            VC["gustaw_voice_code container"]
+            VC["gustav_voice_code container"]
             AB["Agent Broker container<br/><i>other project</i>"]
             AS["Audio service container<br/><i>other project</i>"]
         end
@@ -1788,12 +1788,12 @@ flowchart TD
 
 ### 9.2 Processes and network
 
-- `compose.yaml` of gustaw_voice_code defines the container `gustaw_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
+- `compose.yaml` of gustav_voice_code defines the container `gustav_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
 - The image holds the code. A restart of the container does not update the code (section 7.4).
 - The container uses the network of the host. It has no GPU device and no CPU limit.
 - The voice client connects to the Agent Broker at BROKER_URL (`https://localhost:38443`). It connects to the audio service at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`). The firewall of the host is off.
-- The container runs as the service user `gustaw`: `SERVICE_USER` of `config/service.env` in the folder of gustaw_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
-- The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustaw_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
+- The container runs as the service user `gustav`: `SERVICE_USER` of `config/service.env` in the folder of gustav_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
+- The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustav_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
 - The voice client trusts the certificate of the Agent Broker from `server.ca_file` of the local configuration. It checks the certificate and the host name.
 - Connections to public services (Discord, Hugging Face) use the certificate check of the OS through `truststore`.
 - livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`127.0.0.1`). Caddy reaches it through the gateway of the default Docker bridge: the local file of the host adds that address. Caddy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
@@ -1801,12 +1801,12 @@ flowchart TD
 
 | Mount (host → container) | Access |
 | --- | --- |
-| `${HOST_CONFIG_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.config/gustaw_voice_code/` | Read-write: the menus write `local.yaml` |
-| `${HOST_STATE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.local/state/gustaw_voice_code/` | Read-write |
-| `${HOST_CACHE_HOME}/gustaw_voice_code/` → `/home/gustaw_voice_code/.cache/gustaw_voice_code/` | Read-write |
-| `/run/gustaw` → `/run/gustaw` | Read-only. `compose.override.yaml` of the host adds it. |
+| `${HOST_CONFIG_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.config/gustav_voice_code/` | Read-write: the menus write `local.yaml` |
+| `${HOST_STATE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.local/state/gustav_voice_code/` | Read-write |
+| `${HOST_CACHE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.cache/gustav_voice_code/` | Read-write |
+| `/run/gustav` → `/run/gustav` | Read-only. `compose.override.yaml` of the host adds it. |
 
-The host folders are the XDG folders of the process user. The secrets that the credential daemon does not give come from `gustaw_voice_code.env` of the configuration folder (`env_file`, optional, mode 640).
+The host folders are the XDG folders of the process user. The secrets that the credential daemon does not give come from `gustav_voice_code.env` of the configuration folder (`env_file`, optional, mode 640).
 
 ### 9.3 Dependencies
 
@@ -1818,7 +1818,7 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | `wordfreq` | Voice client | Word frequencies of each language: the parts in another language (REQ-154) |
 | `onnxruntime` | Voice client | Silero VAD |
 | `soxr`, `numpy` | Voice client | Resampling |
-| `gustaw-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.1.0 or later. |
+| `gustav-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.1.0 or later. |
 | `maya-auth` | Voice client | The credential store. A release wheel, pinned by URL. |
 | Credential daemon (maya-auth) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-auth 0.0.5. |
 | `aiohttp` | Voice client | HTTP client and server, SSE; the login endpoint of livekit_bot |
@@ -1837,13 +1837,13 @@ The host folders are the XDG folders of the process user. The secrets that the c
 
 ### 9.4 Images
 
-- A tag `gustaw_voice_code-vX.Y.Z` starts the release workflow. The tests of all components run first. The tag version must equal the version of `components/process/pyproject.toml`.
-- The workflow builds the image `ghcr.io/npstash/gustaw_voice_code:X.Y.Z` from the files of the tag and pushes it also as `latest`. The package is public.
-- The release has the deploy bundle `gustaw_voice_code-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle has `compose.yaml` with the image of the version, `prepare.sh` and the grants files of the project, if they exist.
+- A tag `gustav_voice_code-vX.Y.Z` starts the release workflow. The tests of all components run first. The tag version must equal the version of `components/process/pyproject.toml`.
+- The workflow builds the image `ghcr.io/npstash/gustav_voice_code:X.Y.Z` from the files of the tag and pushes it also as `latest`. The package is public.
+- The release has the deploy bundle `gustav_voice_code-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle has `compose.yaml` with the image of the version, `prepare.sh` and the grants files of the project, if they exist.
 - The build context is the repository. The image holds no secret, no vault and no file of another repository. The other projects come as release wheels, pinned by URL.
-- The code is in `/opt/gustaw_voice_code` of the image.
+- The code is in `/opt/gustav_voice_code` of the image.
 - The `Dockerfile` names the base image `ubuntu:26.04` by tag in `BASE_IMAGE`. The workflow pulls the tag and builds from its digest. Each build upgrades the apt packages from the live Ubuntu archive. Python 3.14 of Ubuntu; a venv with the pinned requirements.
-- `prepare.sh` makes the host folders and the deploy folder `${HOME}/containers/gustaw_voice_code/` with `compose.yaml` and `.env`. It copies the grants files into the deploy folder.
+- `prepare.sh` makes the host folders and the deploy folder `${HOME}/containers/gustav_voice_code/` with `compose.yaml` and `.env`. It copies the grants files into the deploy folder.
 
 ### 9.5 LiveKit server and public path
 
@@ -1866,7 +1866,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 - Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (section 11).
 - Not verified on the target host: the address of the sender that livekit_bot sees, and that Caddy sees the address of each client.
 - The host names, the address of the gateway and the subnet are host values. Only the deployment project holds them.
-- `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustaw`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
+- `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
 - Not verified until the first deploy: that voice code on the host reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
 
@@ -1882,12 +1882,12 @@ The full reasons are in the ADRs and the [ADL](ADL.md).
 
 ## 11. Open issues
 
-The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voice_code/issues) of the repository.
+The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voice_code/issues) of the repository.
 
-- **MISSING:** the selection of the segmenter with SEGMENTER_PROVIDER (REQ-145, [#61](https://github.com/npstash/gustaw_voice_code/issues/61)).
-- **MISSING:** the health line of each conversation and of livekit_bot (REQ-093, [#62](https://github.com/npstash/gustaw_voice_code/issues/62)). discord_bot writes the only health line, for its own conversation.
-- The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustaw_voice_code/issues/44)).
-- The remaining risk of the login limit (REQ-170, flow 7.12, [#56](https://github.com/npstash/gustaw_voice_code/issues/56)):
+- **MISSING:** the selection of the segmenter with SEGMENTER_PROVIDER (REQ-145, [#61](https://github.com/npstash/gustav_voice_code/issues/61)).
+- **MISSING:** the health line of each conversation and of livekit_bot (REQ-093, [#62](https://github.com/npstash/gustav_voice_code/issues/62)). discord_bot writes the only health line, for its own conversation.
+- The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustav_voice_code/issues/44)).
+- The remaining risk of the login limit (REQ-170, flow 7.12, [#56](https://github.com/npstash/gustav_voice_code/issues/56)):
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
   - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
   - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
@@ -1895,7 +1895,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustaw_voi
   - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
   - A program on the host that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists, and ends the block of an address early (section 6.1).
-- Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustaw_agent_broker#16](https://github.com/npstash/gustaw_agent_broker/issues/16)).
+- Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
@@ -1919,7 +1919,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
 | BROKER_URL | `https://localhost:38443` | — | client `server.url` | Address of the Agent Broker |
-| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
+| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | FOREIGN_MARGIN | 1.0 | Zipf | — | Minimum difference of the word frequency that puts a word into another language (REQ-154) |

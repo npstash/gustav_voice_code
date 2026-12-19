@@ -8,16 +8,16 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 import pytest
-from gustaw_agent_broker_client import LogEvent, LogLevel, NoticeKind
+from gustav_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
-from gustaw_voice_code_voice_client import settings
-from gustaw_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING, SpeechOff, UnknownEntry
-from gustaw_voice_code_voice_client.config import ConfigError
-from gustaw_voice_code_voice_client.conversation import Conversation
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client import settings
+from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING, SpeechOff, UnknownEntry
+from gustav_voice_code_voice_client.config import ConfigError
+from gustav_voice_code_voice_client.conversation import Conversation
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind, Outputs
 
 OWNER, GUEST = "user-1", "user-2"
 

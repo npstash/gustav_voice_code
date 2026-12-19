@@ -1,5 +1,10 @@
 # Releases
 
+## 0.2.5 — 2026-12-19 — c83a6a56e28d
+
+### Functional changes
+- The project has the new name gustav. The image is `ghcr.io/npstash/gustav_voice_code`, and the service, its environment variables and its folders use the name `gustav_voice_code`.
+
 ## 0.2.4 — 2026-12-19 — a29436ad0172
 
 ### Functional changes

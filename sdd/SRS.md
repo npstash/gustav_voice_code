@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS) — Voice Code
 
-The required behaviour of Voice Code. The container is the **voice client** with two front ends: the Discord bot (discord_bot) and the LiveKit front end of the Android app (livekit_bot). See [DESIGN.md](DESIGN.md), section 4. The agents are behind the Agent Broker. Their own designs give their behaviour. The voice client uses the agents through the Agent Broker and the speech to text of the audio service ([DESIGN.md](DESIGN.md), section 3). The app is the project gustaw_voice_code_android. Its own SRS gives its views.
+The required behaviour of Voice Code. The container is the **voice client** with two front ends: the Discord bot (discord_bot) and the LiveKit front end of the Android app (livekit_bot). See [DESIGN.md](DESIGN.md), section 4. The agents are behind the Agent Broker. Their own designs give their behaviour. The voice client uses the agents through the Agent Broker and the speech to text of the audio service ([DESIGN.md](DESIGN.md), section 3). The app is the project gustav_voice_code_android. Its own SRS gives its views.
 
 Terms:
 
@@ -718,7 +718,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 ## User interface
 
-The same views apply to the Discord realization and to the Android app. The SRS of the project gustaw_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187).
+The same views apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187).
 
 Principles:
 

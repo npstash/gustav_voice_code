@@ -14,18 +14,18 @@ from typing import cast
 
 import pytest
 from aiohttp import web
-from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
 
-from gustaw_voice_code_voice_client import downloader, settings
-from gustaw_voice_code_discord_bot import logchannel
-from gustaw_voice_code_discord_bot import settings as bot_settings
-from gustaw_voice_code_discord_bot.menus import CommandChannel
-from gustaw_voice_code_voice_client.plan import ModelPlan
-from gustaw_voice_code_voice_client.agent_client import AgentClient, AgentSettings
-from gustaw_voice_code_voice_client.commands import Commands
-from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.config import ConfigError, ConfigFile
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
+from gustav_voice_code_voice_client import downloader, settings
+from gustav_voice_code_discord_bot import logchannel
+from gustav_voice_code_discord_bot import settings as bot_settings
+from gustav_voice_code_discord_bot.menus import CommandChannel
+from gustav_voice_code_voice_client.plan import ModelPlan
+from gustav_voice_code_voice_client.agent_client import AgentClient, AgentSettings
+from gustav_voice_code_voice_client.commands import Commands
+from gustav_voice_code_voice_client import logs
+from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
+from gustav_voice_code_voice_client.jsontypes import JsonObject
 
 
 
@@ -435,7 +435,7 @@ def test_model_plan(tmp_path: Path) -> None:
 
 def test_back_is_first_and_escaped(tmp_path: Path) -> None:
     """Discord showed "0. Back" after "9. ..." as "10. Back" (2026-10-10)."""
-    from gustaw_voice_code_discord_bot import menus
+    from gustav_voice_code_discord_bot import menus
 
     async def scenario() -> tuple[str, str]:
         conf = copy_config(tmp_path)
@@ -459,7 +459,7 @@ def test_both_default_files_and_one_local_file(tmp_path: Path) -> None:
     conf = bot_settings.load(local_path=local)
     assert conf.get("discord.typed_mode") == "voice" and conf.get("guard.enabled") is True
     assert conf.get("server.client_id") == "voice_code" and conf.get("watchdog.heartbeat_s") == 60
-    assert conf.get("discord.bot_token") == {"system": "", "key": "token", "env": "GUSTAW_VOICE_CODE_DISCORD_BOT_TOKEN"}
+    assert conf.get("discord.bot_token") == {"system": "", "key": "token", "env": "GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN"}
     conf.set("watchdog.voice_rejoin_s", 20)
     text = local.read_text(encoding="utf-8")
     assert "voice_rejoin_s: 20" in text and "typed_mode: voice" in text

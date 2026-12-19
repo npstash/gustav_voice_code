@@ -38,8 +38,8 @@ Voice code gets conversations, users and the front end livekit_bot.
 - The process log, the configuration menus and the agent control stay global. A command of one conversation can act on all conversations, e.g. Restart bot.
 - One process serves two front ends. A failure of the process stops both.
 - The login endpoint and the LiveKit server are public. The endpoint limits failed logins. A LiveKit token cannot be revoked; its lifetime is short.
-- The passwords of the user store are plain text on the target host. This is an accepted exception to the rule that secrets come only from the vault. The follow-up is [#44](https://github.com/npstash/gustaw_voice_code/issues/44).
-- The Agent Broker trusts its clients for the user. Nothing separates the users at the agents yet ([gustaw_agent_broker#16](https://github.com/npstash/gustaw_agent_broker/issues/16)).
+- The passwords of the user store are plain text on the target host. This is an accepted exception to the rule that secrets come only from the vault. The follow-up is [#44](https://github.com/npstash/gustav_voice_code/issues/44).
+- The Agent Broker trusts its clients for the user. Nothing separates the users at the agents yet ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 - The conversations share one speech worker, the audio service, the agents and the broker connection. A busy conversation can delay another one. QAS-002 applies only to speech that is not concurrent.
 - An administrator flag of each user selects the global commands. The app gets no log.
 - The target host runs a new container: the LiveKit server. The router forwards one UDP port.

@@ -1,6 +1,6 @@
 """The verified fake of the Agent Broker with a scripted agent.
 
-The fake comes from ``gustaw_agent_broker_client.testing`` of the wheel of the client library.
+The fake comes from ``gustav_agent_broker_client.testing`` of the wheel of the client library.
 """
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from gustaw_agent_broker_client.testing import FakeBroker
+from gustav_agent_broker_client.testing import FakeBroker
 
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
+from gustav_voice_code_voice_client.jsontypes import JsonObject
 
 # The events of the agent for one command: (event type, body without agent and session).
 type Script = Callable[[str, str, str], list[tuple[str, JsonObject]]]

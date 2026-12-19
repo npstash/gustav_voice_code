@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_voice_code_voice_client.jsontypes import JsonObject
-from gustaw_voice_code_voice_client.state import StateFile, conversation_key
+from gustav_voice_code_voice_client.jsontypes import JsonObject
+from gustav_voice_code_voice_client.state import StateFile, conversation_key
 
 DISCORD = conversation_key(front_end="discord", user="owner")
 LIVEKIT = conversation_key(front_end="livekit", user="owner")

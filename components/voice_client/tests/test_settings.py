@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_voice_code_voice_client import config as cfg
-from gustaw_voice_code_voice_client import settings
+from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client import settings
 
 
 def test_cli_loads_no_discord_and_no_audio_library() -> None:
-    code = ("import sys, gustaw_voice_code_voice_client.cli, gustaw_voice_code_voice_client.agent_client\n"
+    code = ("import sys, gustav_voice_code_voice_client.cli, gustav_voice_code_voice_client.agent_client\n"
             "bad = [m for m in ('discord', 'numpy', 'soxr', 'onnxruntime', 'openvino', 'openvino_genai', 'piper')"
             " if m in sys.modules]\n"
             "print(bad)\n")

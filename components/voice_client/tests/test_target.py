@@ -21,16 +21,16 @@ pytestmark = [pytest.mark.target, pytest.mark.target_models]
 pytest.importorskip("numpy")           # CI has no audio libraries
 
 import numpy as np  # noqa: E402
-from gustaw_voice_code_voice_client.config import ConfigFile  # noqa: E402
-from gustaw_voice_code_voice_client.jsontypes import JsonValue  # noqa: E402
+from gustav_voice_code_voice_client.config import ConfigFile  # noqa: E402
+from gustav_voice_code_voice_client.jsontypes import JsonValue  # noqa: E402
 
-from gustaw_voice_code_voice_client import settings  # noqa: E402
-from gustaw_voice_code_voice_client.engines import PiperVoices, SileroVad, sentence_parts  # noqa: E402
-from gustaw_voice_code_voice_client.feedback import PREBUFFER_S, duration_s, sentences  # noqa: E402
-from gustaw_voice_code_voice_client.multilingual import WordfreqFrequency, spans  # noqa: E402
-from gustaw_voice_code_voice_client.plan import LANGUAGES, ModelPlan  # noqa: E402
-from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance  # noqa: E402
-from gustaw_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcript  # noqa: E402
+from gustav_voice_code_voice_client import settings  # noqa: E402
+from gustav_voice_code_voice_client.engines import PiperVoices, SileroVad, sentence_parts  # noqa: E402
+from gustav_voice_code_voice_client.feedback import PREBUFFER_S, duration_s, sentences  # noqa: E402
+from gustav_voice_code_voice_client.multilingual import WordfreqFrequency, spans  # noqa: E402
+from gustav_voice_code_voice_client.plan import LANGUAGES, ModelPlan  # noqa: E402
+from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance  # noqa: E402
+from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcript  # noqa: E402
 
 AUDIO = Path(__file__).parent / "fixtures" / "audio"
 REPORT = settings.STATE_DIR / "qas" / "report.json"

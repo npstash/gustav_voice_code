@@ -7,17 +7,17 @@ import sys
 from pathlib import Path
 
 import pytest
-from gustaw_agent_broker_client.testing import make_tls_files
+from gustav_agent_broker_client.testing import make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, fake_engines, point_settings_at
 
-from gustaw_voice_code_process import settings, start
-from gustaw_voice_code_voice_client import cli, logs
-from gustaw_voice_code_voice_client import settings as voice_settings
-from gustaw_voice_code_voice_client.client import VoiceClient
-from gustaw_voice_code_discord_bot import settings as discord_settings
-from gustaw_voice_code_voice_client.config import ConfigError, ConfigFile
+from gustav_voice_code_process import settings, start
+from gustav_voice_code_voice_client import cli, logs
+from gustav_voice_code_voice_client import settings as voice_settings
+from gustav_voice_code_voice_client.client import VoiceClient
+from gustav_voice_code_discord_bot import settings as discord_settings
+from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
 
 
 class FakeFrontEnd:
@@ -86,8 +86,8 @@ def test_the_start_needs_a_front_end_and_the_discord_user(tmp_path: Path) -> Non
     only = "frontends:\n  discord: false\n  livekit: true\nlivekit:\n  public_url: wss://livekit.example.org\n"
     conf = settings.load_for_start(local_path=local_file(tmp_path, only))     # no DISCORD_USER is necessary
     assert [front.name for front in settings.enabled(conf=conf)] == ["livekit"]
-    assert [ref.env for ref in settings.secret_refs(conf=conf)] == ["GUSTAW_VOICE_CODE_LIVEKIT_API_KEY",
-                                                                    "GUSTAW_VOICE_CODE_LIVEKIT_API_SECRET"]
+    assert [ref.env for ref in settings.secret_refs(conf=conf)] == ["GUSTAV_VOICE_CODE_LIVEKIT_API_KEY",
+                                                                    "GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET"]
 
 
 def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_path: Path,
@@ -95,10 +95,10 @@ def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_
                                                                            capsys: pytest.CaptureFixture[str]) -> None:
     cert = make_tls_files(tmp_path / "tls").cert
     local = local_file(tmp_path, f"server:\n  ca_file: {cert.as_posix()}\nfrontends:\n  discord: false\n  livekit: false\n")
-    monkeypatch.setattr(voice_settings, "LOG_FILE", tmp_path / "logs" / "gustaw_voice_code.log")
+    monkeypatch.setattr(voice_settings, "LOG_FILE", tmp_path / "logs" / "gustav_voice_code.log")
     monkeypatch.setattr(settings, "load_for_start", lambda: _load_for_start(local))
     assert start.main() == 1
-    text = (tmp_path / "logs" / "gustaw_voice_code.log").read_text(encoding="utf-8")
+    text = (tmp_path / "logs" / "gustav_voice_code.log").read_text(encoding="utf-8")
     assert "ERROR watchdog Configuration: no front end is on" in text
 
 
@@ -203,7 +203,7 @@ def test_cli_stops_with_an_empty_discord_user(tmp_path: Path, capsys: pytest.Cap
 
 
 def test_the_cli_path_of_the_process_loads_no_front_end_library_and_no_audio_library() -> None:
-    code = ("import sys, gustaw_voice_code_process.start, gustaw_voice_code_process.settings\n"
+    code = ("import sys, gustav_voice_code_process.start, gustav_voice_code_process.settings\n"
             "bad = [m for m in ('discord', 'livekit', 'numpy', 'soxr', 'onnxruntime', 'openvino', 'openvino_genai',"
             " 'piper', 'davey', 'nacl') if m in sys.modules]\n"
             "print(bad)\n")

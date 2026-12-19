@@ -238,8 +238,8 @@
 - 20261115-44 Nestor 9c7533a8698a The voice client uses no GPU
 - 20261115-45 Nestor 9c7533a8698a The Agent Broker repository is private; CI of voice_code skips the tests that need its files
 - 20261115-46 Nestor 26e00c210948 After a 404 for a command the voice client drops the command and says so; it does not send it to the new session
-- 20261117-09 Nestor 4c2ed2b33bf5 The Claude server moves out of voice_code into its own project gustaw_claude_server, a private repository; only the Agent Broker calls it
-- 20261117-12 Nestor 4c2ed2b33bf5 gustaw_claude_server has its own Compose file and update.sh; the voice_code Compose file holds only the voice client
+- 20261117-09 Nestor 4c2ed2b33bf5 The Claude server moves out of voice_code into its own project gustav_claude_server, a private repository; only the Agent Broker calls it
+- 20261117-12 Nestor 4c2ed2b33bf5 gustav_claude_server has its own Compose file and update.sh; the voice_code Compose file holds only the voice client
 - 20261117-13 Nestor 4c2ed2b33bf5 The move of the Claude server is step 3 of the implementation, before the agent client of the voice client
 - 20261204-01 Nestor 4522ba446deb Open issues are kept in the GitHub issues of the repository, not in sdd/TODO.md
 - 20261205-01 Nestor 5226e69094b2 The base image of the voice client floats: the launcher pulls the tag and builds from its digest, and each build upgrades the apt packages from the live archive
@@ -247,17 +247,17 @@
 - 20261206-02 Nestor a1242eebce93 A new session gets the model AGENT_MODEL of the agent; the value default gives the DEFAULT_MODEL of the agent from the Agent Broker; the voice client sends no effort and no tool policy
 - 20261206-03 Nestor a1242eebce93 The voice client gets its secrets from the daemon vaultkeeper of the host; the container has no vault and no vault tool; the project names no vault and no vault entry, the local configuration of the host names them
 - 20261206-04 Nestor a1242eebce93 voice_code has its own vault with only the secrets of the voice client; it shares no entry with another system; the login of the Agent Broker is a copy
-- 20261206-05 Nestor a1242eebce93 The deployment follows the rule docker-deployment with the service name voice_code and the service user gustaw; the container has no GPU device
+- 20261206-05 Nestor a1242eebce93 The deployment follows the rule docker-deployment with the service name voice_code and the service user gustav; the container has no GPU device
 - 20261206-06 Nestor a1242eebce93 QAS-001 allows 3 s for 30 s of speech and keeps 2 s for 10 s
 - 20261206-07 Opus-5.5 a1242eebce93 With no vault configured, the voice client gets its secrets from environment variables through secrets_proxy
-- 20261206-08 Nestor a1242eebce93 Voice Code becomes the project gustaw_voice_code of the group gustaw and follows the rules of the gustaw projects; the repository, the service, the image and the container are gustaw_voice_code, and the vault is vault-gustaw_voice_code; this replaces the service name of 20261206-05
+- 20261206-08 Nestor a1242eebce93 Voice Code becomes the project gustav_voice_code of the group gustav and follows the rules of the gustav projects; the repository, the service, the image and the container are gustav_voice_code, and the vault is vault-gustav_voice_code; this replaces the service name of 20261206-05
 - 20261206-09 Nestor a1242eebce93 The project has the components voice_client and discord_bot in one container and one process; discord_bot depends on voice_client and voice_client does not depend on discord_bot
 - 20261206-10 Nestor a1242eebce93 voice_client has an API with no Discord dependency for each of its functions; discord_bot connects Discord to this API and holds no function of the voice client
 - 20261206-11 Nestor a1242eebce93 The component common is removed; config, logs, gitinfo, jsontypes, dependencies and the secrets code move into voice_client; the client library of the Agent Broker replaces messages, sse and tls
 - 20261206-12 Nestor a1242eebce93 voice_client takes a finished utterance as 16 kHz mono PCM and gives the speech and the sounds as mono PCM with their sample rate; the front end converts its own audio formats
 - 20261206-13 Nestor a1242eebce93 The front end ends each utterance; the segmenter of voice_client is a helper that the front end calls; discord_bot ends an utterance at the end of the segmenter or at the end of the Discord frames and plays sound 2
 - 20261206-14 Nestor a1242eebce93 The voice client has no denoiser; a removal of noise belongs to the audio service; this replaces 20261115-06 and 20261115-07
-- 20261206-15 Nestor a1242eebce93 The copy of the login of the Agent Broker in the vault of gustaw_voice_code has the entry name of the copies of the other clients; the TLS key of the old Claude server is deleted
+- 20261206-15 Nestor a1242eebce93 The copy of the login of the Agent Broker in the vault of gustav_voice_code has the entry name of the copies of the other clients; the TLS key of the old Claude server is deleted
 - 20261206-16 Nestor a1242eebce93 Each component has a committed default configuration file with its own sections; one local file of the host holds the local values of both components
 - 20261206-17 Opus-5.5 d3a7732464b8 The voice client speaks a notice of the broker stream only for the current agent; the state and the status events of another agent do not change the bot
 - 20261206-18 Opus-5.5 d3a7732464b8 After a change of agent, the old session client waits for the reply of a running command for at most 600 s, then closes
@@ -310,8 +310,8 @@
 - 20261208-08 Nestor a8e87ee8e0ee SPEECH_TO_COMMAND_MAX of QAS-001 is 1 s and SPEECH_TO_COMMAND_LONG_MAX is 2 s
 - 20261208-09 Nestor a8e87ee8e0ee QAS-015 (start time) is removed
 - 20261211-01 Nestor 7d12a696a66a The process gets its secrets from the credential store of maya-auth: one store with CredentialStoreFactory.default and credentials.socket, one preload of each configured secret at the start, reads by vault, system and key; a missing secret stops the start; this replaces secrets_proxy and vaultkeeper
-- 20261211-02 Nestor 7d12a696a66a The client library of the Agent Broker is the release wheel gustaw-agent-broker-client pinned by URL; the schema comes from the installed package; the project looks up no other repository
-- 20261211-03 Nestor 7d12a696a66a A tag gustaw_voice_code-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustaw_voice_code:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh
+- 20261211-02 Nestor 7d12a696a66a The client library of the Agent Broker is the release wheel gustav-agent-broker-client pinned by URL; the schema comes from the installed package; the project looks up no other repository
+- 20261211-03 Nestor 7d12a696a66a A tag gustav_voice_code-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustav_voice_code:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh
 - 20261211-04 Nestor f9b323a29cb0 The tests that need the Agent Broker use the fake of the testing extra of the client wheel; CI runs them and does not skip them
 - 20261212-01 Nestor 7aef0ffd17bc The voice client and the Discord bot use maya-auth 0.0.5 and need a credential daemon with its socket protocol: the result of secrets.get is {url, authority_info, secrets}
 - 20261213-01 Nestor dfa0aa5d31f6 Each language has a list of voices; each sentence language names its multilingual method and its voice for each language; only the named voices load
@@ -330,7 +330,7 @@
 - 20261214-11 Opus-5.5 c49634a32708 A front end gives its user to the voice client as a parameter at the creation of VoiceClient
 - 20261214-12 Opus-5.5 fc9dfe90ce5a The voice client reads the current chat with a read of the session at each connect of the session stream, and when the setting of the instructions of a stored session fails
 - 20261214-13 Opus-5.5 fc9dfe90ce5a New chat without an open session and without a stored session ID creates one session with its new chat and selects no second chat
-- 20261214-14 Nestor c718619be270 A second front end livekit_bot, package gustaw_voice_code_livekit_bot, connects an Android app over WebRTC through a self-hosted LiveKit server; discord_bot and livekit_bot run at the same time
+- 20261214-14 Nestor c718619be270 A second front end livekit_bot, package gustav_voice_code_livekit_bot, connects an Android app over WebRTC through a self-hosted LiveKit server; discord_bot and livekit_bot run at the same time
 - 20261214-15 Nestor c718619be270 One process serves both front ends and loads the models one time; the start of the process moves out of discord_bot into a neutral place; the configuration turns each front end on or off
 - 20261214-16 Nestor c718619be270 The voice client serves several conversations at the same time; a conversation belongs to one front end and one user, stays when its connection ends, and keeps its commands and their outputs; nothing is mirrored between conversations
 - 20261214-17 Nestor c718619be270 A new connection of the same user through livekit_bot replaces the earlier connection
@@ -356,7 +356,7 @@
 - 20261214-37 Nestor c718619be270 livekit_bot has its own reconnect loop to the LiveKit server and attaches the streams again after each reconnect
 - 20261214-38 Nestor c718619be270 The media path of the rooms is UDP only; the TCP media port is not published
 - 20261214-39 Nestor c718619be270 Caddy gives two new public host names: one for the signalling of the LiveKit server and one for the login endpoint of livekit_bot
-- 20261214-40 Nestor c718619be270 The boundary between users is voice code; the Agent Broker trusts its clients for the user, and nothing separates the users at the agents until gustaw_agent_broker issue 16
+- 20261214-40 Nestor c718619be270 The boundary between users is voice code; the Agent Broker trusts its clients for the user, and nothing separates the users at the agents until gustav_agent_broker issue 16
 - 20261214-41 Nestor 1d7583ef9538 The commands of a conversation are a structured catalog of the component commands of voice_client, with choices and values; discord_bot shows it as numbered text and the app as buttons
 - 20261214-42 Nestor 1d7583ef9538 The history keeps the text of replies and notices as the Agent Broker gives it, the transcription before the guard of a spoken command, and the text of each model of a command that was not sent
 - 20261214-43 Nestor 1d7583ef9538 With the speech side app, livekit_bot sends the audio of sounds 1 to 3 one time at the connect, and a speech item names each later sound

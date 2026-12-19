@@ -11,15 +11,15 @@ from broker_fake import Script
 from secrets_rig import CREDENTIALS, LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
 from voice_rig import Rig, make_rig, reply_script
 
-from gustaw_voice_code_livekit_bot import messages
-from gustaw_voice_code_livekit_bot.frontend import LivekitBot
-from gustaw_voice_code_livekit_bot.sdk import RoomError, RoomEvents
-from gustaw_voice_code_livekit_bot.users import User, UserStoreError
-from gustaw_voice_code_livekit_bot import settings as bot_settings
-from gustaw_voice_code_voice_client import settings as voice_settings
-from gustaw_voice_code_voice_client.config import ConfigFile
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_livekit_bot import messages
+from gustav_voice_code_livekit_bot.frontend import LivekitBot
+from gustav_voice_code_livekit_bot.sdk import RoomError, RoomEvents
+from gustav_voice_code_livekit_bot.users import User, UserStoreError
+from gustav_voice_code_livekit_bot import settings as bot_settings
+from gustav_voice_code_voice_client import settings as voice_settings
+from gustav_voice_code_voice_client.config import ConfigFile
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.pcm import Pcm
 
 API_KEY, API_SECRET = LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
 

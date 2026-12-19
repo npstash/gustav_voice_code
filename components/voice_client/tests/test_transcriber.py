@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 import pytest
 from aiohttp import web
 
-from gustaw_voice_code_voice_client.jsontypes import JsonValue
-from gustaw_voice_code_voice_client.transcriber import (PATH, AudioServiceTranscriber, ModelText, Transcript,
+from gustav_voice_code_voice_client.jsontypes import JsonValue
+from gustav_voice_code_voice_client.transcriber import (PATH, AudioServiceTranscriber, ModelText, Transcript,
                                                         TranscriptionError,
                                                        wav)
 

@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_voice_code_voice_client import config as cfg
-from gustaw_voice_code_voice_client.jsontypes import JsonValue
+from gustav_voice_code_voice_client import config as cfg
+from gustav_voice_code_voice_client.jsontypes import JsonValue
 from maya_auth import CredentialStore
 from secrets_rig import SECRET_VALUES, VAULT
 
-from gustaw_voice_code_voice_client import credentials, gitinfo, logs, settings, tls
-from gustaw_voice_code_voice_client.credentials import SecretRef
+from gustav_voice_code_voice_client import credentials, gitinfo, logs, settings, tls
+from gustav_voice_code_voice_client.credentials import SecretRef
 
 
 # --- configuration -----------------------------------------------------------
@@ -156,10 +156,10 @@ def test_credentials_from_the_local_file(tmp_path: Path) -> None:
     assert creds.vault == "vault-example"
     assert creds.socket == "/run/example/maya-auth-vaultkeeper-daemon.sock"
     assert creds.broker_username == SecretRef(system="Example Broker 01", key="username",
-                                              env="GUSTAW_VOICE_CODE_BROKER_USERNAME")
+                                              env="GUSTAV_VOICE_CODE_BROKER_USERNAME")
     assert creds.broker_password == SecretRef(system="Example Broker 01", key="password",
-                                              env="GUSTAW_VOICE_CODE_BROKER_PASSWORD")
-    assert creds.hf_token == SecretRef(system="Example HF 01", key="token", env="GUSTAW_VOICE_CODE_HF_TOKEN")
+                                              env="GUSTAV_VOICE_CODE_BROKER_PASSWORD")
+    assert creds.hf_token == SecretRef(system="Example HF 01", key="token", env="GUSTAV_VOICE_CODE_HF_TOKEN")
 
 
 def test_socket_must_be_an_absolute_path(tmp_path: Path) -> None:
@@ -245,14 +245,14 @@ def test_git_commit_and_memory() -> None:
 
 
 def test_version_from_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GUSTAW_VOICE_CODE_COMMIT", "0123456789abcdef")
-    monkeypatch.setenv("GUSTAW_VOICE_CODE_COMMIT_DATE", "2026-10-28T10:00:00+01:00")
-    monkeypatch.setenv("GUSTAW_VOICE_CODE_COMMIT_SUBJECT", "x" * 100)
+    monkeypatch.setenv("GUSTAV_VOICE_CODE_COMMIT", "0123456789abcdef")
+    monkeypatch.setenv("GUSTAV_VOICE_CODE_COMMIT_DATE", "2026-10-28T10:00:00+01:00")
+    monkeypatch.setenv("GUSTAV_VOICE_CODE_COMMIT_SUBJECT", "x" * 100)
     assert gitinfo.version(Path(__file__).parent) == f"0123456789ab 2026-10-28T10:00:00+01:00 {'x' * 80}"
 
 
 def test_version_from_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("GUSTAW_VOICE_CODE_COMMIT", "GUSTAW_VOICE_CODE_COMMIT_DATE", "GUSTAW_VOICE_CODE_COMMIT_SUBJECT"):
+    for name in ("GUSTAV_VOICE_CODE_COMMIT", "GUSTAV_VOICE_CODE_COMMIT_DATE", "GUSTAV_VOICE_CODE_COMMIT_SUBJECT"):
         monkeypatch.delenv(name, raising=False)
     text = gitinfo.version(Path(__file__).parent)
     assert text == "unknown unknown" or len(text.split(" ", 2)[0]) == 12

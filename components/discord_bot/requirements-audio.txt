@@ -1,5 +1,5 @@
 # Discord and the audio and model libraries. Only the image installs this file.
-# Pycord is not here: src/gustaw_voice_code_discord_bot/install_pycord.py installs the pinned archive.
+# Pycord is not here: src/gustav_voice_code_discord_bot/install_pycord.py installs the pinned archive.
 -r ../voice_client/requirements-audio.txt
 davey==0.1.6
 PyNaCl==1.6.2

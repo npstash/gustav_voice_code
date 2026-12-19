@@ -6,22 +6,22 @@ from pathlib import Path
 
 import pytest
 from fake_livekit import BotRig, make_bot_rig
-from gustaw_agent_broker_client import LogEvent, LogLevel
+from gustav_agent_broker_client import LogEvent, LogLevel
 from maya_auth import CredentialStore
 from voice_rig import SPEECH_FRAME, spoken_utterance, until, wait_listening
 
-from gustaw_voice_code_livekit_bot import connection as connection_module
-from gustaw_voice_code_livekit_bot import messages
-from gustaw_voice_code_livekit_bot.connection import JOIN_EVENT_WAIT_S
-from gustaw_voice_code_livekit_bot.messages import RpcRefused
-from gustaw_voice_code_livekit_bot.sdk import RoomError
-from gustaw_voice_code_livekit_bot.users import User
-from gustaw_voice_code_voice_client import logs
-from gustaw_voice_code_voice_client.agent_client import AgentClient
-from gustaw_voice_code_voice_client.client import Conversation
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, EntryKey, Output, OutputKind
-from gustaw_voice_code_voice_client.segmenter import FRAME_BYTES
+from gustav_voice_code_livekit_bot import connection as connection_module
+from gustav_voice_code_livekit_bot import messages
+from gustav_voice_code_livekit_bot.connection import JOIN_EVENT_WAIT_S
+from gustav_voice_code_livekit_bot.messages import RpcRefused
+from gustav_voice_code_livekit_bot.sdk import RoomError
+from gustav_voice_code_livekit_bot.users import User
+from gustav_voice_code_voice_client import logs
+from gustav_voice_code_voice_client.agent_client import AgentClient
+from gustav_voice_code_voice_client.client import Conversation
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, EntryKey, Output, OutputKind
+from gustav_voice_code_voice_client.segmenter import FRAME_BYTES
 
 OWNER, GUEST = "user-1", "user-2"
 SPEECH = SPEECH_FRAME * FRAME_BYTES

@@ -7,8 +7,8 @@ import pytest
 from maya_auth import CredentialStore
 from voice_rig import Rig, make_rig
 
-from gustaw_voice_code_voice_client import commands
-from gustaw_voice_code_voice_client.commands import NotAllowed, UnknownChoice, UnknownCommand
+from gustav_voice_code_voice_client import commands
+from gustav_voice_code_voice_client.commands import NotAllowed, UnknownChoice, UnknownCommand
 
 OWNER, GUEST = "user-1", "user-2"
 

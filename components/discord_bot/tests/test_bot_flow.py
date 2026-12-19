@@ -17,20 +17,20 @@ pytest.importorskip("discord")
 pytest.importorskip("soxr")
 
 from broker_fake import ScriptedBroker  # noqa: E402
-from gustaw_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
-from gustaw_agent_broker_client.testing import make_tls_files  # noqa: E402
+from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
+from gustav_agent_broker_client.testing import make_tls_files  # noqa: E402
 from maya_auth import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
-from gustaw_voice_code_discord_bot import bot as bot_module  # noqa: E402
-from gustaw_voice_code_discord_bot import settings as bot_settings  # noqa: E402
-from gustaw_voice_code_voice_client import client as client_module  # noqa: E402
-from gustaw_voice_code_voice_client import logs, settings, sounds  # noqa: E402
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
-from gustaw_voice_code_voice_client.multilingual import Span  # noqa: E402
-from gustaw_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind  # noqa: E402
-from gustaw_voice_code_voice_client.pcm import Pcm  # noqa: E402
-from gustaw_voice_code_voice_client.segmenter import Utterance  # noqa: E402
-from gustaw_voice_code_voice_client.transcriber import Transcript  # noqa: E402
+from gustav_voice_code_discord_bot import bot as bot_module  # noqa: E402
+from gustav_voice_code_discord_bot import settings as bot_settings  # noqa: E402
+from gustav_voice_code_voice_client import client as client_module  # noqa: E402
+from gustav_voice_code_voice_client import logs, settings, sounds  # noqa: E402
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
+from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind  # noqa: E402
+from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
+from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
+from gustav_voice_code_voice_client.transcriber import Transcript  # noqa: E402
 
 RIG_STORE: list[CredentialStore] = []
 
@@ -284,7 +284,7 @@ def test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices(t
 def test_audio_conversion() -> None:
     import numpy as np
 
-    from gustaw_voice_code_discord_bot import audio
+    from gustav_voice_code_discord_bot import audio
 
     t = np.arange(48000) / 48000
     tone = (np.sin(2 * np.pi * 440 * t) * 8000).astype(np.int16)
@@ -302,7 +302,7 @@ def test_audio_conversion() -> None:
 
 
 def test_stream_source_gives_frames_silence_while_it_waits_and_the_padded_rest_at_the_end() -> None:
-    from gustaw_voice_code_discord_bot.capture import StreamSource
+    from gustav_voice_code_discord_bot.capture import StreamSource
 
     source = StreamSource()
     source.write(b"\x01" * 5000)
@@ -458,7 +458,7 @@ def test_agent_log_lines_go_to_the_log_channel_with_the_name_of_the_agent(tmp_pa
 
 
 def _segmenter_records(frames: list[bytes], min_ms: int) -> list[logging.LogRecord]:
-    from gustaw_voice_code_voice_client.segmenter import Segmenter
+    from gustav_voice_code_voice_client.segmenter import Segmenter
 
     records: list[logging.LogRecord] = []
     handler = _Collector(records)

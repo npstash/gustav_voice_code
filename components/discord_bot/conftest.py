@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice_client" /
 from maya_auth import CredentialStore, CredentialStoreFactory  # noqa: E402
 from secrets_rig import FAKE_SECRETS, SECRET_VALUES, VAULT  # noqa: E402
 
-from gustaw_voice_code_voice_client import credentials  # noqa: E402
+from gustav_voice_code_voice_client import credentials  # noqa: E402
 
 BASETEMP: Path = Path(__file__).resolve().parent / ".local_assets" / "pytest"
 

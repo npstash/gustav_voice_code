@@ -16,17 +16,17 @@ import pytest
 from fake_livekit import API_KEY, API_SECRET
 from fake_rtc import AudioSource, Participant, Room, fake_sdk
 
-from gustaw_voice_code_livekit_bot import messages
-from gustaw_voice_code_livekit_bot import settings as bot_settings
-from gustaw_voice_code_livekit_bot.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
-from gustaw_voice_code_livekit_bot.login import LimitStart, LoginLimit
-from gustaw_voice_code_livekit_bot.messages import MessageError
-from gustaw_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
-from gustaw_voice_code_livekit_bot.sdk import RoomError
-from gustaw_voice_code_livekit_bot.users import FileUserStore, User, UserStoreError, make_store
-from gustaw_voice_code_voice_client.config import ConfigError
-from gustaw_voice_code_voice_client.jsontypes import JsonObject, JsonValue
-from gustaw_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_livekit_bot import messages
+from gustav_voice_code_livekit_bot import settings as bot_settings
+from gustav_voice_code_livekit_bot.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
+from gustav_voice_code_livekit_bot.login import LimitStart, LoginLimit
+from gustav_voice_code_livekit_bot.messages import MessageError
+from gustav_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
+from gustav_voice_code_livekit_bot.sdk import RoomError
+from gustav_voice_code_livekit_bot.users import FileUserStore, User, UserStoreError, make_store
+from gustav_voice_code_voice_client.config import ConfigError
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.pcm import Pcm
 
 USERS = """users:
   owner:
@@ -460,7 +460,7 @@ def test_a_failed_registration_leaves_the_room_before_the_join_fails() -> None:
     """livekit_bot must not stay in a room that it cannot serve."""
     events = SilentEvents()
     with fake_sdk():
-        server = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk").LivekitServer()
+        server = importlib.import_module("gustav_voice_code_livekit_bot.livekit_sdk").LivekitServer()
         with pytest.raises(RoomError, match="no registration"):
             asyncio.run(server.join("ws://example.org", "token", events))
     assert Room.left == 1 and events.ended == 1
@@ -468,7 +468,7 @@ def test_a_failed_registration_leaves_the_room_before_the_join_fails() -> None:
 
 def test_a_publish_of_the_track_speech_that_does_not_end_fails_after_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
     async def scenario() -> None:
-        module = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk")
+        module = importlib.import_module("gustav_voice_code_livekit_bot.livekit_sdk")
         monkeypatch.setattr(module, "PUBLISH_TIMEOUT_S", 0.2)
         Participant.publish_never_ends = True
         session = module.LivekitSession(room=Room(), events=SilentEvents())
@@ -497,7 +497,7 @@ def largest_step(data: bytes) -> int:
 def test_the_audio_track_gets_each_sample_rate_as_the_one_rate_of_its_source() -> None:
     """The source of the SDK refuses a frame with another rate. The voices have different rates."""
     async def scenario() -> None:
-        session = importlib.import_module("gustaw_voice_code_livekit_bot.livekit_sdk").LivekitSession(
+        session = importlib.import_module("gustav_voice_code_livekit_bot.livekit_sdk").LivekitSession(
             room=Room(), events=SilentEvents())
         await session.play(sine(rate=22050, seconds=0.1))                    # no track yet: nothing plays
         await session.start_speech()

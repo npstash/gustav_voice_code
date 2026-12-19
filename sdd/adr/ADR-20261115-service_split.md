@@ -1,11 +1,11 @@
-# ADR-20261115-service_split: Use an agent broker and an audio service; move the Claude server to its own project; move Voice Code into the group gustaw
+# ADR-20261115-service_split: Use an agent broker and an audio service; move the Claude server to its own project; move Voice Code into the group gustav
 
 - ADL entry: `20261115-01` to `20261115-27`, `20261117-09`, `20261117-12`, `20261117-13`, `20261206-01` to `20261206-16` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: 40d86ef1d4e4
 - Status: Accepted
 - Changed: 2026-11-17. The Claude server leaves voice_code (ADL `20261117-09`, `20261117-12`, `20261117-13`).
-- Changed: 2026-12-06. The dependencies changed. The voice client selects a configuration of the audio service and the model of a new session. It gets its secrets from vaultkeeper. The deployment follows the rule docker-deployment. The agent selection follows ADL `20261115-33`. The certificate of the Agent Broker comes from the host. Voice Code becomes the project gustaw_voice_code with the components voice_client and discord_bot.
+- Changed: 2026-12-06. The dependencies changed. The voice client selects a configuration of the audio service and the model of a new session. It gets its secrets from vaultkeeper. The deployment follows the rule docker-deployment. The agent selection follows ADL `20261115-33`. The certificate of the Agent Broker comes from the host. Voice Code becomes the project gustav_voice_code with the components voice_client and discord_bot.
 
 ## Context
 
@@ -36,7 +36,7 @@ Separate projects give these functions through their APIs: the Agent Broker give
 flowchart TD
     U[Owner<br/><i>Discord app</i>] -->|voice, text| D[Discord]
     D --> DB
-    subgraph VCS[gustaw_voice_code: one container, one process]
+    subgraph VCS[gustav_voice_code: one container, one process]
         DB[discord_bot] -->|API of voice_client| VC[voice_client]
     end
     VC -->|clips, HTTP on 127.0.0.1| AS[Audio service<br/><i>other project</i>]
@@ -45,13 +45,13 @@ flowchart TD
 
 ### Project and components
 
-- Voice Code becomes the project gustaw_voice_code in the group gustaw. It follows the rules of the gustaw projects.
-- The repository, the service, the image and the container have the name gustaw_voice_code. The vault is `vault-gustaw_voice_code`.
+- Voice Code becomes the project gustav_voice_code in the group gustav. It follows the rules of the gustav projects.
+- The repository, the service, the image and the container have the name gustav_voice_code. The vault is `vault-gustav_voice_code`.
 - The project has two components in one container and one process:
   - voice_client: the voice client with an API that has no Discord dependency. Another program can use each function of the voice client through this API.
   - discord_bot: the Discord front end. It connects Discord to the API of voice_client. It holds no function of the voice client.
 - discord_bot depends on voice_client. voice_client does not depend on discord_bot.
-- The packages are `gustaw_voice_code_voice_client` and `gustaw_voice_code_discord_bot`.
+- The packages are `gustav_voice_code_voice_client` and `gustav_voice_code_discord_bot`.
 - The component `common` is removed. Its modules `config`, `logs`, `gitinfo`, `jsontypes` and `dependencies` move into voice_client. `secrets_proxy` replaces `vault`. The client library of the Agent Broker replaces `messages`, `sse` and `tls`.
 
 | Part | Component |
@@ -101,7 +101,7 @@ The voice client keeps: Discord, the segmenter, text to speech, the command hand
 
 **Agent client.** The voice client uses the client library of the Agent Broker.
 
-- One broker client with CLIENT_ID (`voice_code`). CLIENT_ID and WORKSPACE keep their values after the move into the group gustaw.
+- One broker client with CLIENT_ID (`voice_code`). CLIENT_ID and WORKSPACE keep their values after the move into the group gustav.
 - AGENT (`claude`) gives the default agent. A numbered command in the command channel changes the current agent. The state folder holds the current agent.
 - The state folder holds one session ID for each agent.
 - For the current agent, the voice client takes the stored session ID. If it has none, or the session is gone, it creates a session and stores the new ID.
@@ -114,13 +114,13 @@ The voice client keeps: Discord, the segmenter, text to speech, the command hand
 
 ### Claude server
 
-The Claude server leaves voice_code. It becomes the separate project gustaw_claude_server behind the Agent Broker. Voice Code knows it only as an agent of the broker.
+The Claude server leaves voice_code. It becomes the separate project gustav_claude_server behind the Agent Broker. Voice Code knows it only as an agent of the broker.
 
 ### Deployment
 
 - The launcher loop is removed. The Docker Compose file of voice_code defines the voice client, with the restart policy `unless-stopped`.
-- The deployment follows the rule docker-deployment of the workspace. The service name is `gustaw_voice_code`. It is the name of the image, the container, the Compose project and the app folder.
-- The process runs as the service user `gustaw`. The data is in the XDG folders of the service user, with the container layout of the rule.
+- The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`. It is the name of the image, the container, the Compose project and the app folder.
+- The process runs as the service user `gustav`. The data is in the XDG folders of the service user, with the container layout of the rule.
 - The project holds `Dockerfile`, `compose.yaml`, `prepare.sh` and `update.sh`. The compose file has `image:` and no `build:`.
 - The deployment project of the host holds `deploy.sh`, the configuration files and the grants files of the voice client.
 - The image holds the code. A restart of the container does not update the code.
@@ -130,12 +130,12 @@ The Claude server leaves voice_code. It becomes the separate project gustaw_clau
 
 ### Secrets
 
-gustaw_voice_code uses no vault directly. vaultkeeper reads the vault `vault-gustaw_voice_code` for it. The vault holds only the secrets of gustaw_voice_code and shares no entry with another system. The login of the Agent Broker is a copy.
+gustav_voice_code uses no vault directly. vaultkeeper reads the vault `vault-gustav_voice_code` for it. The vault holds only the secrets of gustav_voice_code and shares no entry with another system. The login of the Agent Broker is a copy.
 
 - The copy of the login of the Agent Broker has the entry name of the copies of the other clients of the Agent Broker.
 - The TLS key of the old Claude server is deleted from the vault.
 - The voice client gets each secret from the daemon vaultkeeper of the host, with `credentials.vaultkeeper`.
-- The container mounts `/run/gustaw` read-only. It has no vault and no vault tool.
+- The container mounts `/run/gustav` read-only. It has no vault and no vault tool.
 - The project names no vault and no vault entry. The local configuration of the host names the vault and the entry of each secret.
 - `vaultkeeper-grants.override.yaml` of the deployment project grants each pair of vault and entry.
 - A host with no vault gives the secrets in environment variables.
@@ -204,7 +204,7 @@ The steps of voice_code. Other projects use the same step numbers for their own 
 1. No work in voice_code: the Agent Broker.
 2. The agent API of the Claude server, before its move.
 3. The removal of the Claude server from voice_code.
-3b. The move into the group gustaw: the names of the repository and of the vault on GitHub, the workspace path `projects/gustaw/gustaw_voice_code`, the components voice_client and discord_bot, the removal of `common`, the packages, the environment variables, the vault entries. The names on the host change in step 6. The API of voice_client, the audio conversion in discord_bot and the split of the configuration file come with step 4.
+3b. The move into the group gustav: the names of the repository and of the vault on GitHub, the workspace path `projects/gustav/gustav_voice_code`, the components voice_client and discord_bot, the removal of `common`, the packages, the environment variables, the vault entries. The names on the host change in step 6. The API of voice_client, the audio conversion in discord_bot and the split of the configuration file come with step 4.
 4. Voice client: the agent client. The system works again with one agent.
 5. Voice client: the transcriber provider of the audio service. Deploy it together with the selection change of the audio service: the audio service has no model `auto`.
 6. Deployment with Compose and the rule docker-deployment; secrets from vaultkeeper; removal of the launcher.
