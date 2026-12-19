@@ -549,3 +549,6 @@
 - 20261219-31 Nestor a78978437b74 The echo check of the vocabulary prompt applies only when the audio service gives two or more model texts and the models give different words
 - 20261219-32 Nestor f58dfe36d97c The guard phrase is a regular expression; a match anywhere in the transcription passes the guard, and the matched words are removed
 - 20261219-33 Nestor f58dfe36d97c The guard ignores case, punctuation and fillers; the default guard phrase matches at the start or at the end of the transcription
+- 20261219-34 Nestor 82e777297a72 The default guard phrase needs Gustav or Gustaw at the start and check it at the end
+- 20261219-35 Nestor 82e777297a72 The guard ignores the filler words of all languages of the language settings
+- 20261219-36 Opus-5.5 82e777297a72 If the guard phrase has the group command, the words of this group are the command

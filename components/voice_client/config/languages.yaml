@@ -33,7 +33,7 @@ hallucinations:                # HALLUCINATION_PHRASES: made-up texts of the det
   en: [thank you, thanks, thank you for watching, thank you very much, okay, bye, you, so, mm-hmm]
   pl: [dziękuję, dzięki]
 
-fillers:                       # FILLER_WORDS: words of the detected language that do not count in the comparison of the models
+fillers:                       # FILLER_WORDS: words of the detected language that do not count in the comparison of the models; the guard ignores the words of all languages
   en: [uh, um, mm, hmm, eh, ah]
   pl: [yyy, eee, mhm, hmm, uh, um]
 

@@ -109,29 +109,30 @@ def test_reset_resets_the_vad_state() -> None:
 
 # --- guard ---------------------------------------------------------------------------------
 
-GUARD = r"^do it\b|\bdo it$"
+GUARD = r"^gusta(v|w)(?P<command>.*)check it$"
+FILLERS = ("uh", "um", "mm", "hmm", "eh", "ah", "yyy", "eee", "mhm")
 
 
 @pytest.mark.parametrize("raw,phrase,expected", [
-    ("Fix the build, do it.", GUARD, "Fix the build"),
-    ("fix the build do it", GUARD, "fix the build"),
-    ("Fix the build. Do it!", GUARD, "Fix the build"),
-    ("Fix the build", GUARD, None),
-    ("Do it: fix the build.", GUARD, "fix the build"),
-    ("do it now", GUARD, "now"),
-    ("DO IT, fix the build", GUARD, "fix the build"),
-    ("Fix the build, um, do it.", GUARD, "Fix the build"),
-    ("Äh, do it, fix the build", GUARD, "fix the build"),
-    ("Fix the build, do, uh, it.", GUARD, "Fix the build"),
-    ("Fix the build, do it, hmm.", GUARD, "Fix the build"),
-    ("Fix the bill, do its", GUARD, None),
-    ("Can you do it differently", GUARD, None),
-    ("Fix the build, do it.", "do it", "Fix the build"),
+    ("Gustav, fix the build, check it.", GUARD, "fix the build"),
+    ("gustaw napraw build check it", GUARD, "napraw build"),
+    ("GUSTAV. Fix the build. Check it!", GUARD, "Fix the build"),
+    ("Um, Gustav, uh, fix the build, hmm, check it, yyy.", GUARD, "fix the build"),
+    ("Gustav, fix the build, check, uh, it.", GUARD, "fix the build"),
+    ("Gustav, check it.", GUARD, ""),
+    ("Fix the build, check it.", GUARD, None),
+    ("Gustav, fix the build", GUARD, None),
+    ("Gustav, check it and fix the build", GUARD, None),
+    ("Fix the build, do it.", r"^do it\b|\bdo it$", "Fix the build"),
+    ("Do it: fix the build.", r"^do it\b|\bdo it$", "fix the build"),
+    ("Fix the build, um, do it.", r"^do it\b|\bdo it$", "Fix the build"),
+    ("Can you do it differently", r"^do it\b|\bdo it$", None),
+    ("Fix the bill, do its", r"^do it\b|\bdo it$", None),
     ("Napraw build, zrób to.", "zrób to$", "Napraw build"),
     ("Fix the build", "", "Fix the build"),
 ])
 def test_guard(raw: str, phrase: str, expected: str | None) -> None:
-    assert guard.apply(raw, phrase) == expected
+    assert guard.apply(raw=raw, phrase=phrase, fillers=FILLERS) == expected
 
 
 # --- sentences ------------------------------------------------------------------------------

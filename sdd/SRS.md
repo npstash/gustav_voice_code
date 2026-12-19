@@ -130,8 +130,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Pre-condition:** GUARD_ENABLED (false) is true.
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^do it\b|\bdo it$`) in the transcription. It shall remove the matched words before it sends the command. Case, spaces, punctuation and fillers, e.g. "um" or "äh", do not count. The default matches the phrase at the start or at the end of the transcription.
-- **Exception Flow:** GUARD_PHRASE (`^do it\b|\bdo it$`) has no match in the transcription → the voice client discards the input, speaks the message "incomplete" and listens again.
+- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) in the transcription. Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start and "check it" at the end.
+- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) has no match in the transcription → the voice client discards the input, speaks the message "incomplete" and listens again.
 
 #### REQ-025 — Send a spoken command
 
@@ -806,7 +806,7 @@ Principles:
 | AGREE_BELOW | 1300 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
 | AGREE_MIN_RATIO | 0.5 | — | client `transcription.agree_min_ratio` | Minimum share of common words in the texts of the models |
 | HALLUCINATION_PHRASES | en: `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`; pl: `dziękuję`, `dzięki` | — | languages `hallucinations` | Texts that the models make up from noise, for each language |
-| FILLER_WORDS | en: `uh`, `um`, `mm`, `hmm`, `eh`, `ah`; pl: `yyy`, `eee`, `mhm`, `hmm`, `uh`, `um` | — | languages `fillers` | Words that one model writes and the other does not, for each language |
+| FILLER_WORDS | en: `uh`, `um`, `mm`, `hmm`, `eh`, `ah`; pl: `yyy`, `eee`, `mhm`, `hmm`, `uh`, `um` | — | languages `fillers` | Words without content, for each language. They do not count in the comparison of the models and in the guard. |
 | NUMBER_WORDS | en: `zero` to `thousand`; pl: `zero` to `milion` | — | languages `numbers` | Number words, for each language; one model writes digits, the other words |
 | SHORT_SPEECH_MIN | 0.78 | — | client `transcription.short_speech_min` | Minimum mean speech probability of the speech frames of an utterance with less speech than AGREE_BELOW |
 | REPEAT_MAX | 4 | — | client `transcription.repeat_max` | Count of a word group in a row that makes a text made up |
@@ -814,7 +814,7 @@ Principles:
 | PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
-| GUARD_PHRASE | `^do it\b\|\bdo it$` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |
+| GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)check it$` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |

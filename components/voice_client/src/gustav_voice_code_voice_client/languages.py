@@ -70,6 +70,10 @@ class LanguageSettings:
         return " ".join(text.strip() for text in (self.vocabulary_prompt[lang] for lang in self.languages)
                         if text.strip())
 
+    def all_fillers(self) -> frozenset[str]:
+        """The filler words of all languages."""
+        return frozenset(word for language in self.languages for word in self.fillers[language])
+
     def prompt_terms(self) -> list[str]:
         """The terms of the prompts of all languages. A comma separates the terms of the prompt of a language."""
         return [term.strip() for language in self.languages for term in self.vocabulary_prompt[language].split(",")

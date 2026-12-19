@@ -342,7 +342,7 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # the guard discards it
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "git push the branch, do it."
+        rig.transcriber.raw_text = "Gustav, git push the branch, check it."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         noise = rig.voice.segmenter("7").on_noise           # an utterance with too little speech
@@ -375,7 +375,7 @@ def test_guard_discards_incomplete_input(tmp_path: Path) -> None:
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "delete the branch, do it."
+        rig.transcriber.raw_text = "Gustav, delete the branch, check it."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert said(rig.front.spoken, "The input was incomplete. Say it again.")

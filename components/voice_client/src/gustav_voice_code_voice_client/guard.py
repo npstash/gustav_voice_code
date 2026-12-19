@@ -2,21 +2,19 @@
 
 The guard phrase is a regular expression. It applies to the words of the raw text: in lowercase,
 without punctuation and without fillers, with one space between two words. The match ignores
-case. The words of the match and the fillers next to them are removed from the raw text.
+case. If the expression has the group "command", the words of this group are the command.
+Else the words of the match and the fillers next to them are removed from the raw text.
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 
 _WORD = re.compile(r"[\w']+")
 _EDGE = re.compile(r"^[\s.,;:!?…\"'”“»«-]+|[\s.,;:!?…\"'”“»«-]+$")
 
-# Words without content that speakers put between other words, in English and German.
-FILLERS: frozenset[str] = frozenset({
-    "um", "umm", "uh", "uhm", "uhh", "erm", "hm", "hmm", "mhm", "mm",
-    "äh", "ähm", "öh", "öhm", "ehm",
-})
+COMMAND_GROUP = "command"
 
 
 @dataclass(frozen=True)
@@ -31,16 +29,22 @@ def compile_phrase(phrase: str) -> re.Pattern[str]:
     return re.compile(phrase, flags=re.IGNORECASE)
 
 
-def apply(raw: str, phrase: str) -> str | None:
-    """Return the text without the match of the phrase, or None if the phrase does not match."""
+def apply(raw: str, phrase: str, fillers: Collection[str]) -> str | None:
+    """Return the command in the raw text, or None if the phrase does not match.
+
+    ``fillers``: the words that do not count.
+    """
     if not phrase.strip():
         return raw.strip()
+    ignored = frozenset(f.lower() for f in fillers)
     words = [_Word(m.group(0).lower(), m.start(), m.end()) for m in _WORD.finditer(raw)]
-    kept = [w for w in words if w.text not in FILLERS]
+    kept = [w for w in words if w.text not in ignored]
     normal = " ".join(w.text for w in kept)
     match = compile_phrase(phrase).search(normal)
     if match is None:
         return None
+    if COMMAND_GROUP in match.re.groupindex:
+        return _group_text(raw=raw, kept=kept, start=match.start(COMMAND_GROUP), end=match.end(COMMAND_GROUP))
     first, last = _matched_words(kept=kept, start=match.start(), end=match.end())
     if first > last:
         return _clean(raw)
@@ -48,6 +52,16 @@ def apply(raw: str, phrase: str) -> str | None:
     after = raw[kept[last + 1].start:] if last + 1 < len(kept) else ""
     parts = [p for p in (_clean(before), _clean(after)) if p]
     return " ".join(parts)
+
+
+def _group_text(*, raw: str, kept: list[_Word], start: int, end: int) -> str:
+    """Return the raw text of the words that the span of the group touches."""
+    if start < 0:
+        return ""
+    first, last = _matched_words(kept=kept, start=start, end=end)
+    if first > last:
+        return ""
+    return _clean(raw[kept[first].start: kept[last].end])
 
 
 def _matched_words(*, kept: list[_Word], start: int, end: int) -> tuple[int, int]:

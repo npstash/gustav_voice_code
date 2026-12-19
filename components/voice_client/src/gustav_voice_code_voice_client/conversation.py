@@ -595,7 +595,8 @@ class Conversation:
         await self._start_sound(number=WORK_SOUND)
         text = raw
         if self.values.get_bool("guard.enabled"):
-            guarded = guard.apply(raw, self.values.get_str("guard.phrase"))
+            guarded = guard.apply(raw=raw, phrase=self.values.get_str("guard.phrase"),
+                                  fillers=self.shared.languages.all_fillers())
             if guarded is None:
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)
                 self._record_input("discarded", "", transcript.language, audio, raw, models)

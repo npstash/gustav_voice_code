@@ -618,7 +618,7 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
         session, sid, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
         for number in range(3):
-            assert conversation.utterance(OWNER, spoken_utterance(f"command {number}, do it"))
+            assert conversation.utterance(OWNER, spoken_utterance(f"Gustav, command {number}, check it"))
             await wait_listening(conversation)
         rig.server.app_leave(user=OWNER, sid=sid)
         sid = rig.server.app_join(user=OWNER)
@@ -637,7 +637,7 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
         got = [text for text, _ in texts[:end] + texts[end + 1:]]
         assert got == order[-len(got):]
         spoken = next(i for i in items if i.get("text") == "command 2")
-        assert (spoken["kind"], spoken["original"]) == ("spoken", "command 2, do it")   # the text before the guard
+        assert (spoken["kind"], spoken["original"]) == ("spoken", "Gustav, command 2, check it")   # the text before the guard
 
     run(tmp_path, store, scenario, changes={"history.load": 4, "guard.enabled": True})
 

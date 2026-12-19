@@ -105,14 +105,14 @@ def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
 
 
 def test_the_guard_phrase_must_be_a_regular_expression(tmp_path: Path) -> None:
-    settings.VALIDATORS["guard.phrase"](r"^do it\b|\bdo it$")
+    settings.VALIDATORS["guard.phrase"](r"^gusta(v|w)(?P<command>.*)check it$")
     with pytest.raises(cfg.ConfigError, match="regular expression"):
         settings.VALIDATORS["guard.phrase"]("(do it")
     with pytest.raises(cfg.ConfigError, match="text"):
         settings.VALIDATORS["guard.phrase"](3)
     path = tmp_path / "config.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "phrase: '^do it\\b|\\bdo it$'", "phrase: '(do it'"), encoding="utf-8")
+        "phrase: '^gusta(v|w)(?P<command>.*)check it$'", "phrase: '(do it'"), encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="guard.phrase"):
         settings.load(path, None)
 
