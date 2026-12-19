@@ -54,7 +54,7 @@ class Output:
     """One item for the user.
 
     ``mode``: the mode of an INPUT. ``original``: for a spoken input, the transcription before the guard.
-    ``not_sent``: a spoken input that did not go to the agent. ``notice_kind``: the kind of a NOTICE of an agent.
+    ``notice_kind``: the kind of a NOTICE of an agent.
     ``entry`` gives the key of the history entry of the output, or None when the history store failed; it is
     None for an output without a history entry.
     """
@@ -64,19 +64,10 @@ class Output:
     pcm: Pcm | None = None   # only for SOUND
     mode: str = ""
     original: str | None = None
-    not_sent: bool = False
     notice_kind: str | None = None
     command_id: str | None = None
     agent: str = ""
     entry: asyncio.Future[EntryKey | None] | None = None
-
-
-NOT_SENT = "(not sent)"         # the mark of a spoken command that did not go to the agent
-
-
-def shown_text(output: Output) -> str:
-    """The text of an output for a channel that shows it as plain text: a command that was not sent gets a mark."""
-    return f"{NOT_SENT} {output.text}" if output.not_sent else output.text
 
 
 class OutputChannel(Protocol):

@@ -26,7 +26,7 @@ CLEANUP_INTERVAL_S = 24 * 3600        # HISTORY_CLEANUP_INTERVAL
 FILE_MODE = 0o600
 SCHEMA_VERSION = "1"
 NO_FILE = -1                          # the inode of a file that does not exist
-SPOKEN, NOT_SENT, TYPED, REPLY, NOTICE = "spoken", "not_sent", "typed", "reply", "notice"
+SPOKEN, TYPED, REPLY, NOTICE = "spoken", "typed", "reply", "notice"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS entry (
@@ -53,7 +53,7 @@ _COLUMNS = "id, conversation, time, kind, text, original, language, notice_kind,
 class HistoryEntry:
     """One conversation entry. ``id`` is 0 for an entry that is not stored yet."""
     conversation: str
-    kind: str                       # spoken, not_sent, typed, reply or notice
+    kind: str                       # spoken, typed, reply or notice
     text: str
     agent: str
     original: str | None = None
@@ -74,8 +74,6 @@ class HistoryEntry:
 def entry_kind(output: Output) -> str:
     """The kind of the conversation entry of an output."""
     if output.kind is OutputKind.INPUT:
-        if output.not_sent:
-            return NOT_SENT
         return TYPED if output.mode == TEXT_MODE else SPOKEN
     return REPLY if output.kind is OutputKind.REPLY else NOTICE
 

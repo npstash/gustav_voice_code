@@ -190,12 +190,18 @@ class VadStream:
     def reset(self) -> None:
         self._state = np.zeros((2, 1, 128), np.float32)
         self._context = np.zeros((1, VAD_CONTEXT), np.float32)
+        self._last = 0.0
+
+    @property
+    def last_probability(self) -> float:
+        return self._last
 
     def probability(self, frame_pcm16: bytes) -> float:
         samples = np.frombuffer(frame_pcm16, dtype=np.int16).astype(np.float32)[None, :] / 32768.0
         x = np.concatenate([self._context, samples], axis=1)
         prob, self._state = self.vad.run(x, self._state)
         self._context = x[:, -VAD_CONTEXT:]
+        self._last = prob
         return prob
 
     def is_speech(self, frame_pcm16: bytes) -> bool:
@@ -206,7 +212,7 @@ def default_engines(threads: int, languages: Sequence[str], vad_model: Path, vad
     """The engines of the service: Piper, the word frequencies of wordfreq, Silero and the sounds."""
     return Engines(voices=PiperVoices(threads), words=WordfreqFrequency(languages),
                    vad=SileroVad(vad_model, vad_threshold),
-                   sounds={1: sounds.listen_sound(), 2: sounds.work_sound(), 3: sounds.sent_sound()})
+                   sounds={1: sounds.listen_sound(), 2: sounds.work_sound()})
 
 
 __all__ = ["Engines", "Part", "PiperVoices", "SileroVad", "VadStream", "VoiceSynthesizer", "default_engines",

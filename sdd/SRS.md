@@ -62,13 +62,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-014 — Recording state
 
-- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
+- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall stay in the Listening state while it transcribes an utterance, and record the speech after it. When it accepts the utterance, it shall discard that speech and stop the recording. A dropped utterance (REQ-161) shall not stop the recording. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
 
 #### REQ-015 — Utterances
 
 - **Basic Flow:**
   1. The voice client shall keep PRE_SPEECH_AUDIO (300 ms) of audio before the first speech of an utterance.
-  2. The voice client shall end the utterance at the first of these events: no speech for SILENCE_TIMEOUT (2000 ms), or a length of MAX_UTTERANCE (90000 ms). Time without audio packets counts as time without speech. The MAX_UTTERANCE (90000 ms) time starts at the first speech after a pause.
+  2. The voice client shall end the utterance at the first of these events: no speech for SILENCE_TIMEOUT (1500 ms), or a length of MAX_UTTERANCE (90000 ms). Time without audio packets counts as time without speech. The MAX_UTTERANCE (90000 ms) time starts at the first speech after a pause.
   3. The voice client shall cut the audio of the utterance POST_SPEECH_AUDIO (150 ms) after the last speech.
   4. The voice client shall start the next utterance with a new time.
 - **Alternative Flow:**
@@ -83,23 +83,32 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** The voice client shall get the text of each utterance from the audio service at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), on the local machine. It shall send the utterance as WAV, 16 kHz mono, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`). It shall load no speech recognition model.
 - **Alternative Flow:** The audio service answers `429` → the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
-- **Exception Flow:** The audio service is not reachable or answers with an error → the voice client speaks the message "error", drops the utterance and logs an ERROR.
+- **Exception Flow:** The audio service is not reachable or answers with an error → the voice client speaks the message "error", drops the utterance and logs an ERROR. The listening ends as for an accepted utterance: the conversation is in Working, and the speech after the utterance is discarded. The voice client plays no sound 2.
 
 #### REQ-022 — Vocabulary
 
-- **Basic Flow:** The voice client shall give VOCABULARY_PROMPT to the audio service as the prompt of each utterance, so that it writes development terms and product names correctly.
+- **Basic Flow:** The voice client shall give the VOCABULARY_PROMPT of all languages together to the audio service as the prompt of each utterance, so that it writes development terms and product names correctly.
 
 #### REQ-023 — Model of an utterance
 
 - **Basic Flow:** The voice client shall send each utterance with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), as a priority request, with the audio preprocessing of the audio service. It shall not select the model by the length of the utterance.
 
-#### REQ-161 — Short utterance with different texts
+#### REQ-161 — Made-up text
 
-- **Pre-condition:** The audio service gives the text of each model of TRANSCRIPTION_MODEL.
-- **Trigger:** An utterance has less than AGREE_BELOW (1000 ms) of speech.
-- **Basic Flow:** The voice client shall send the command to the agent only if each model gives the same words. Letter case and punctuation do not count.
-- **Exception Flow:** The models give different words → the voice client sends nothing to the agent and speaks the message "too short" (DESIGN, section 8.3).
-- The audio service gives the text of only one model → the voice client sends the command.
+- **Trigger:** The audio service gives the text of an utterance.
+- **Basic Flow:** The voice client shall drop the utterance in each of these cases. Letter case and punctuation do not count.
+  1. The text has no words.
+  2. One model of TRANSCRIPTION_MODEL gives no words.
+  3. The detected language is not in SUPPORTED_LANGUAGES.
+  4. A group of up to REPEAT_GROUP_MAX (4) words comes REPEAT_MAX (4) times in a row.
+  5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt, and the models give different words.
+  6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
+  7. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78).
+  8. The text of a model is a phrase of HALLUCINATION_PHRASES, and the models give different words.
+  9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Digits, FILLER_WORDS and NUMBER_WORDS do not count.
+- The lists of the cases 8 and 9 are the lists of the language that the audio service detects. They apply to the text of each model. Without a detected language, the lists of the current language of the conversation apply.
+- The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
+- **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4 and 7 apply.
 
 #### REQ-143 — Owner check
 
@@ -150,17 +159,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-030 — Sound at the end of an utterance
 
-- **Trigger:** The voice client ends an utterance and starts to process it.
+- **Trigger:** The voice client accepts an utterance: the filters of REQ-161 do not drop it.
 - **Basic Flow:** The voice client shall play sound 2.
-
-#### REQ-031 — Sound for an accepted command
-
-- **Trigger:** The current agent accepts a spoken command.
-- **Basic Flow:** The voice client shall play sound 3.
+- **Alternative Flow:** The filters drop the utterance → the voice client plays no sound.
 
 #### REQ-032 — Different sounds
 
-- **Basic Flow:** The voice client shall make sounds 1, 2 and 3 different from each other.
+- **Basic Flow:** The voice client shall make sounds 1 and 2 different from each other.
 
 #### REQ-033 — Speak replies and notices
 
@@ -187,10 +192,11 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - `split`: each part with the voice of its language.
   - `phonemes`: the voice of the language of the sentence, each part with the pronunciation rules of its language.
   - `none`: the voice of the language of the sentence, with its own pronunciation rules.
-- The configuration gives a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
+- The language settings give a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
 - Each voice of SENTENCE_VOICES shall be in VOICES of its language. The voice client shall download each voice of VOICES and load only the voices of SENTENCE_VOICES.
 - The language of the sentence is the language of the output (REQ-033, REQ-037, REQ-044). This applies to each spoken output: replies, notices, status cues and messages.
-- A change of MULTILINGUAL_METHOD applies at once.
+- A word is in another language only when it is FOREIGN_MARGIN (1.0) more frequent there, and less frequent than OWN_COMMON_MIN (4.5) in the language of the sentence. A code identifier has IDENTIFIER_LANGUAGE (`en`).
+- A change of the language settings applies after a restart.
 
 #### REQ-037 — Status cues
 
@@ -231,7 +237,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-052 — Spoken commands, replies and notices in the text channel
 
 - **Basic Flow:** The voice client shall write only spoken commands, replies and notices into the text channel. It shall not write its own messages, status cues or sounds there.
-- The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall also write a spoken command that it does not send because the models give different texts (REQ-161), with the mark "(not sent)" and the text of each model. It shall write no line for an utterance that the segmenter drops.
+- The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall write no line for an utterance that the segmenter drops or that REQ-161 drops.
 
 #### REQ-053 — Always on
 
@@ -421,7 +427,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** A conversation gets a voice connection: discord_bot joins the voice channel, or the app joins its room. The recording ends when the voice connection ends.
 - **Basic Flow:** The voice client shall make a recording of the conversation for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, short utterances for which the models give different texts (REQ-161), utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
 
 #### REQ-156 — Recording on and off
 
@@ -643,7 +649,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-173 — Audio from the app
 
-- **Basic Flow:** livekit_bot shall give the audio track of the app to the segmenter of the user, as 16 kHz mono. The user ID is the speaker. livekit_bot shall end the utterances and play sound 2 as REQ-015 and REQ-030 say. Time without audio frames counts as time without speech.
+- **Basic Flow:** livekit_bot shall give the audio track of the app to the segmenter of the user, as 16 kHz mono. The user ID is the speaker. livekit_bot shall end the utterances as REQ-015 says. Time without audio frames counts as time without speech.
 - **Alternative Flow:** The user speaks while the agent works → the voice client speaks the latest status (REQ-037).
 
 #### REQ-174 — Audio to the app
@@ -739,7 +745,7 @@ Principles:
   - In the app: hold the speech during a phone call; the app does this itself (REQ-191).
   - In the app: replay a conversation entry, and stop the replay (REQ-193).
   - Speak while the agent works → the latest status (REQ-037).
-- **Feedback:** Sounds 1 to 3 (REQ-029 to REQ-031), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
+- **Feedback:** Sounds 1 and 2 (REQ-029, REQ-030), the reactions 👍 and ⏳ (REQ-045), spoken messages (REQ-027, REQ-042 to REQ-044).
 - **Realization:** The Discord voice channel for speech, and a Discord text channel for typed commands and replies. The text chat of the voice channel is not used (REQ-139). In the app: the view Conversation, with the audio through the LiveKit room (REQ-173, REQ-174).
 
 ### UI-02 — Commands
@@ -787,18 +793,26 @@ Principles:
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| SUPPORTED_LANGUAGES | `en`, `pl` | — | — | Languages of the system |
-| DEFAULT_LANGUAGE | `en` | — | client `language.default` | Language at start |
+| SUPPORTED_LANGUAGES | `en`, `pl` | — | languages `languages` | Languages of the system |
+| DEFAULT_LANGUAGE | `en` | — | languages `default` | Language at start |
 | ALLOWED_USERS | the owner | Discord user IDs | client `discord.allowed_user_ids` | Users that the voice client accepts; `*` for all |
 | OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
-| SILENCE_TIMEOUT | 2000 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
+| SILENCE_TIMEOUT | 1500 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
 | MIN_UTTERANCE | 250 | ms | client `segmenter.min_utterance_ms` | Minimum speech in an utterance |
 | PRE_SPEECH_AUDIO | 300 | ms | — | Audio kept before the first speech |
 | POST_SPEECH_AUDIO | 150 | ms | client `segmenter.post_speech_ms` | Audio kept after the last speech |
 | TRANSCRIPTION_MODEL | `whisper-turbo-parakeet-combo` | — | client `transcription.model` | Configuration ID or alias of the audio service for each utterance |
-| AGREE_BELOW | 1000 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
-| VOCABULARY_PROMPT | `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.` | — | client `transcription.vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance |
+| AGREE_BELOW | 1300 | ms | client `transcription.agree_below_ms` | An utterance with less speech goes to the agent only if each model of the audio service gives the same words |
+| AGREE_MIN_RATIO | 0.5 | — | client `transcription.agree_min_ratio` | Minimum share of common words in the texts of the models |
+| HALLUCINATION_PHRASES | en: `thank you`, `thanks`, `thank you for watching`, `thank you very much`, `okay`, `bye`, `you`, `so`, `mm-hmm`; pl: `dziękuję`, `dzięki` | — | languages `hallucinations` | Texts that the models make up from noise, for each language |
+| FILLER_WORDS | en: `uh`, `um`, `mm`, `hmm`, `eh`, `ah`; pl: `yyy`, `eee`, `mhm`, `hmm`, `uh`, `um` | — | languages `fillers` | Words that one model writes and the other does not, for each language |
+| NUMBER_WORDS | en: `zero` to `thousand`; pl: `zero` to `milion` | — | languages `numbers` | Number words, for each language; one model writes digits, the other words |
+| SHORT_SPEECH_MIN | 0.78 | — | client `transcription.short_speech_min` | Minimum mean speech probability of the speech frames of an utterance with less speech than AGREE_BELOW |
+| REPEAT_MAX | 4 | — | client `transcription.repeat_max` | Count of a word group in a row that makes a text made up |
+| REPEAT_GROUP_MAX | 4 | words | client `transcription.repeat_group_max` | Longest word group of the check of REPEAT_MAX |
+| PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
+| VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `do it` | — | client `guard.phrase` | The phrase that must end a spoken command |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
@@ -809,12 +823,15 @@ Principles:
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
-| MULTILINGUAL_METHOD (en) | `split` | — | client `feedback.multilingual.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
-| MULTILINGUAL_METHOD (pl) | `phonemes` | — | client `feedback.multilingual.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
-| VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | client `feedback.voices.en` | English voices that exist: names of models |
-| VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | client `feedback.voices.pl` | Polish voices that exist: names of models |
-| SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | client `feedback.multilingual.en.voices` | Voice of each language in an English sentence |
-| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | client `feedback.multilingual.pl.voices` | Voice of each language in a Polish sentence |
+| MULTILINGUAL_METHOD (en) | `split` | — | languages `sentences.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
+| MULTILINGUAL_METHOD (pl) | `phonemes` | — | languages `sentences.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
+| VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | languages `voices.en` | English voices that exist: names of models |
+| VOICES (pl) | `piper_pl_gosia_medium`, `piper_pl_mc_speech_medium` | — | languages `voices.pl` | Polish voices that exist: names of models |
+| SENTENCE_VOICES (en) | en `piper_en_us_hfc_male_medium`, pl `piper_pl_mc_speech_medium` | — | languages `sentences.en.voices` | Voice of each language in an English sentence |
+| SENTENCE_VOICES (pl) | pl `piper_pl_gosia_medium`, en `piper_en_us_hfc_male_medium` | — | languages `sentences.pl.voices` | Voice of each language in a Polish sentence |
+| FOREIGN_MARGIN | 1.0 | Zipf | languages `foreign_margin` | Minimum difference of the word frequency that puts a word into another language |
+| OWN_COMMON_MIN | 4.5 | Zipf | languages `own_common_min` | A word with this frequency in the language of the sentence keeps that language |
+| IDENTIFIER_LANGUAGE | `en` | — | languages `identifier_language` | Language of a code identifier in a sentence |
 | TYPED_MODE | `text` | — | client `discord.typed_mode` | Mode of a typed command |
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |

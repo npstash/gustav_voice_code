@@ -117,8 +117,6 @@ def test_the_channel_history_stores_inputs_replies_and_notices_with_their_origin
         outputs = [
             Output(OutputKind.INPUT, "git push", "en", mode=VOICE_MODE, original="git push, do it", agent="claude",
                    entry=loop.create_future()),
-            Output(OutputKind.INPUT, "Yes. / Tak.", "en", mode=VOICE_MODE, original="Yes.", not_sent=True,
-                   agent="claude", entry=loop.create_future()),
             Output(OutputKind.INPUT, "run the tests", "en", mode=TEXT_MODE, agent="claude",
                    entry=loop.create_future()),
             Output(OutputKind.REPLY, "Pushed.\n\n```\nmain -> main\n```", "en", command_id="cmd_1", agent="claude",
@@ -133,7 +131,6 @@ def test_the_channel_history_stores_inputs_replies_and_notices_with_their_origin
         entries = await store.last(conversation=APP, count=50)
         assert [(e.kind, e.text, e.original, e.notice_kind, e.command_id) for e in entries] == [
             ("spoken", "git push", "git push, do it", None, None),
-            ("not_sent", "Yes. / Tak.", "Yes.", None, None),
             ("typed", "run the tests", None, None, None),
             ("reply", "Pushed.\n\n```\nmain -> main\n```", None, None, "cmd_1"),
             ("notice", "The agent stopped.", None, "lifecycle", None)]

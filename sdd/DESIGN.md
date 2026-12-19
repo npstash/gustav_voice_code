@@ -235,7 +235,7 @@ Shared part:
 | broker link (`agent_client`, class `BrokerLink`) | The one broker client of the process and the broker stream. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent (REQ-153, REQ-064, REQ-066). Gives the `log` events of the agents to the listeners of the shared part and to the conversations, and the `lifecycle` notices to the conversations of that agent. |
 | `state` | The state file of all conversations (section 8.1). Reads the entry of a conversation and writes only that entry. |
 | `history` | The history store: one SQLite file for all conversations (section 8.7). Adds an entry, reads the last entries of a conversation, deletes old entries (REQ-183 to REQ-185). Sets a damaged file aside. |
-| `sounds` | Makes sounds 1, 2 and 3 in code. |
+| `sounds` | Makes sounds 1 and 2 in code. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
 | `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Marks each completed download (REQ-077). |
 | `cli` | The command-line mode (UI-04). A front end with text only. It uses the agent selection with the state file entry of the conversation `cli/<DISCORD_USER>`; it makes no pipeline and loads no model. The entry point of the process gives it the configuration and the user. |
@@ -316,7 +316,6 @@ Recording (REQ-155 to REQ-158):
 History (REQ-183 to REQ-185):
 
 - The output channel `history` of a conversation with the history store writes each conversation entry: an input (spoken or typed), a reply and a notice. It writes no cue, no message and no sound.
-- A spoken command that does not go to the agent because the models give different words is an entry `not_sent` (REQ-161).
 - The channel writes also when the conversation has no connection (QAS-018).
 - A conversation reads its last HISTORY_LOAD (50) entries through the conversation API (section 6.2.1).
 - The cleanup of the shared part deletes the entries older than HISTORY_RETENTION (30 days), at the start and then each HISTORY_CLEANUP_INTERVAL (24 h).
@@ -325,8 +324,8 @@ History (REQ-183 to REQ-185):
 Parts in another language (REQ-154):
 
 - The pipeline gives each sentence and the language of its output to `multilingual`, unless the MULTILINGUAL_METHOD of the language is `none`.
-- `multilingual` gives each word a language. A word is in another language when its Zipf frequency there is at least FOREIGN_MARGIN (1.0) higher than in the language of the sentence. The frequencies come from `wordfreq`.
-- An identifier is English: a word with `_`, `/` or `.` inside, a CamelCase word, or a word with letters and digits. A word that no language knows, a number and a word of one letter keep the language of the sentence.
+- `multilingual` gives each word a language, as REQ-154 says, with FOREIGN_MARGIN (1.0) and OWN_COMMON_MIN (4.5). The frequencies come from `wordfreq`.
+- An identifier has IDENTIFIER_LANGUAGE (`en`): a word with `_`, `/` or `.` inside, a CamelCase word, or a word with letters and digits. A word that no language knows, a number and a word of one letter keep the language of the sentence.
 - Neighbouring words of one other language make one part. The punctuation stays in the language of the sentence.
 - A sentence with no part in another language is spoken as before.
 - SENTENCE_VOICES of the sentence language gives the voice of each language. A change of VOICES or SENTENCE_VOICES applies after a restart.
@@ -379,8 +378,8 @@ flowchart TD
 End of an utterance:
 
 - `bot` gives the audio of each speaker, as 16 kHz mono, to the segmenter of that speaker.
-- `bot` ends the utterance when the segmenter finds its end, or when Discord sends no more frames of the speaker for SILENCE_TIMEOUT (2000 ms).
-- Then `bot` plays sound 2 and gives the utterance to the conversation.
+- `bot` ends the utterance when the segmenter finds its end, or when Discord sends no more frames of the speaker for SILENCE_TIMEOUT (1500 ms).
+- Then `bot` gives the utterance to the conversation.
 
 ### 5.3 livekit_bot
 
@@ -446,7 +445,7 @@ flowchart TD
 | user store provider (`users`) | The interface of the user store: check a user ID and a password, find a user with its administrator flag. USER_STORE_PROVIDER (`file`) selects the provider. The provider `file` reads USERS_FILE (`users.yaml`) again when the file changed (section 8.8). It compares the passwords in constant time. No text of the file goes to the log. |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187, QAS-017). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
 | connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user>` with the history store at the first connect. Starts and ends the connection of the conversation. Reads the administrator flag from the user store, and ends the connection of a deleted user (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader and requests are in this module. |
-| audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (2000 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
+| audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (1500 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
 | audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
 | content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines; the status of a state item can be an ERROR line of the current agent (REQ-167). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
@@ -543,7 +542,7 @@ Use of the audio service:
 - Each request is a priority request. With `audio_preprocessing`, the audio service transcribes only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
 - The voice client always asks for `verbose_json`. It uses the `text` of the result. It writes the detected language to the log at DEBUG.
-- The voice client reads the field `transcriptions` of the result: the text of each model. For an utterance with less than AGREE_BELOW (1000 ms) of speech, by the count of its own segmenter, it compares the words of these texts (REQ-161). An audio service that gives no such field gives no check.
+- The voice client reads the field `transcriptions` of the result: the text of each model. It applies the filters of REQ-161 to the text, the language and these texts. The speech time of AGREE_BELOW (1300 ms) and the speech probability of SHORT_SPEECH_MIN (0.78) come from its own segmenter. An audio service that gives no such field gives only the filters of the text and the language.
 - The audio service is not reachable or answers with an error: the voice client speaks the message "error", drops the utterance and logs an ERROR (REQ-020).
 - The audio service answers `429`: the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
 
@@ -672,7 +671,7 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `feedback.multilingual.<language>.method`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
 
@@ -706,18 +705,17 @@ Shared part, one for the process:
 | Conversations | Gives the open conversations and their state, e.g. for the health line. |
 | Configuration | Reads and sets the keys of all components (section 8.4). |
 | Status | The status lines of the process. |
-| Sounds | The PCM of sounds 1, 2 and 3. |
+| Sounds | The PCM of sounds 1 and 2. |
 
 Conversation part, one for each conversation:
 
 | Function | Description |
 | --- | --- |
 | Segmenter | Makes a segmenter for a speaker of the conversation (section 5.1). The front end gives it 16 kHz mono PCM. |
-| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. Runs the transcriber, the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
+| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation stays in Listening during the transcription. A dropped utterance (REQ-161) changes nothing. An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). The command does not wait for the end of sound 2. An utterance whose conversation is no longer in Listening or has no voice connection when its turn comes, or before it is accepted, is discarded with no sound. A failed transcription also sets Working and discards the speech after the utterance (REQ-020). Then the conversation runs the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
 | Speech while working | Takes the audio of a speaker while the agent works. Speech gives the latest status at once (REQ-037). |
-| End sound | Plays sound 2: the front end ended an utterance (REQ-030). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
-| Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
+| Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
 | Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, and gives its text as a `reply` to the channel `voice` only. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
@@ -744,7 +742,6 @@ Conversation part, one for each conversation:
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
 - The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
 - The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7). It gives the key of the entry to the output: the generation of the history file and the ID. The content channel sends the ID with the entry.
-- A spoken `input` that did not go to the agent has a mark. Its text is the texts of the models. The text channel of discord_bot writes it with `(not sent)` before the text.
 - A channel that fails writes a WARNING to the log. The other channels continue.
 
 #### 6.2.2 Internal interfaces
@@ -763,7 +760,7 @@ Conversation part, one for each conversation:
 | `multilingual` | Sentence and its language in; parts with their languages out | pipeline, `feedback` |
 | `guard` | Apply the guard phrase to a text | pipeline |
 | `feedback` | Say a text as a stream of parts or as a message key; a sound; status cues | pipeline |
-| `sounds` | PCM of sounds 1, 2 and 3 | shared API, `feedback` |
+| `sounds` | PCM of sounds 1 and 2 | shared API, `feedback` |
 | `resample` | Convert the parts of one output to one sample rate | `audio` of discord_bot, `livekit_sdk` |
 | `recording` | Start and end a recording; record an input or an output; delete old recordings | pipeline, conversation API, shared API |
 | `speech` | Interfaces of the voices and of the voice activity detection; parts of a sentence | shared API, `engines`, `segmenter` |
@@ -810,17 +807,15 @@ sequenceDiagram
     U->>D: speaks
     D->>DB: audio packets
     DB->>DB: 16 kHz mono, segmenter of voice_client, end of the utterance
-    DB->>VC: end sound
-    VC->>DB: sound 2
-    DB->>D: sound 2
     DB->>VC: utterance (16 kHz mono PCM)
     VC->>AS: POST /v1/audio/transcriptions (WAV, TRANSCRIPTION_MODEL, priority, audio_preprocessing, prompt)
     AS-->>VC: result (text, language, and speakers if the owner check is on)
+    VC->>VC: filters of made-up texts; a dropped utterance ends here
+    VC->>DB: sound 2
+    DB->>D: sound 2
     VC->>VC: owner check, guard
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
-    VC->>DB: sound 3
-    DB->>D: sound 3
     loop while the agent works
         AB-->>VC: SSE status
         VC->>DB: status cue after NARRATION_FIRST, then every NARRATION_INTERVAL
@@ -1062,21 +1057,19 @@ sequenceDiagram
     APP->>LK: audio of the track microphone, Opus over UDP
     LK->>LB: audio of the track microphone
     LB->>LB: AudioStream 16 kHz mono, segmenter of the user, end of the utterance
-    LB->>VC: end sound, then the utterance
+    LB->>VC: the utterance
+    VC->>AS: POST /v1/audio/transcriptions
+    AS-->>VC: result
+    VC->>VC: filters of made-up texts; a dropped utterance ends here
     VC->>LB: sound 2, state Working
     LB->>LK: sound 2 on the track speech, content item state
     LK->>APP: sound 2, content item state
-    VC->>AS: POST /v1/audio/transcriptions
-    AS-->>VC: result
     VC->>VC: owner check, guard
     VC->>LB: output input (mode voice)
     LB->>LK: content item entry (spoken)
     LK->>APP: content item entry (spoken)
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
-    VC->>LB: sound 3
-    LB->>LK: sound 3 on the track speech
-    LK->>APP: sound 3
 ```
 
 From the reply to the speech:
@@ -1455,15 +1448,17 @@ Each notice has the `language` that the Agent Broker gives. A notice of the agen
 
 The event `chat` of the session stream gives the new current agent chat of the agent session (section 6.1). It goes to no output channel. livekit_bot sends a new state item (REQ-176).
 
-### 8.3 Spoken messages
+### 8.3 Language settings and spoken messages
 
-The voice client speaks a message of the table below in the current language of the conversation (REQ-101, REQ-102).
+The file `languages.yaml` of voice_client holds each setting that depends on a language (REQ-101, REQ-102): SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE, IDENTIFIER_LANGUAGE, VOICES, MULTILINGUAL_METHOD and SENTENCE_VOICES, FOREIGN_MARGIN, OWN_COMMON_MIN, VOCABULARY_PROMPT, HALLUCINATION_PHRASES, FILLER_WORDS, NUMBER_WORDS and the spoken messages.
 
-- The default file `messages.yaml` of voice_client holds a text in each language for each key. It is grouped by key, with the languages below each key. A new language needs only new texts in the file.
-- An optional file `messages.yaml` in the configuration folder of the host (section 8.6) changes single texts or adds a language. The voice client merges it over the default file by key and language.
-- The voice client reads both files only at the start. A change applies after a restart.
-- The start fails when a file is not valid YAML, when a text is not a text, when a language of the merged files has no text for a key, or when a language of the voices has no texts.
-- A key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` of the configuration file.
+- An optional file `languages.yaml` in the configuration folder of the host (section 8.6) changes single values. The voice client merges it over the default file: a mapping by key, each other value replaces the default.
+- The voice client reads both files only at the start. A change applies after a restart. The menus do not change them.
+- The start fails when a file is not valid YAML, when it has an unknown kind, when a value has a wrong form, when a language is two times in SUPPORTED_LANGUAGES, or when a kind has no entry for a language. FOREIGN_MARGIN and OWN_COMMON_MIN are 0 or more.
+- A message key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+
+The voice client speaks a message of the table below in the current language of the conversation.
 - A message for a language with no texts, e.g. the language of a reply, uses the current language of the conversation.
 
 The default texts:
@@ -1481,7 +1476,6 @@ The default texts:
 | `session_gone` | The session was gone. Say the command again. | Sesji już nie było. Powtórz polecenie. |
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
-| `too_short` | Cannot understand, utterance too short. | Nie rozumiem, wypowiedź za krótka. |
 
 The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustav_voice_code/issues/16)).
 
@@ -1498,12 +1492,11 @@ At start, the process merges the default files of all components. The local valu
 | --- | --- | --- |
 | `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (the owner), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token |
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
-| `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (2000 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
+| `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`do it`) |
-| `language` | voice_client | DEFAULT_LANGUAGE (`en`). SUPPORTED_LANGUAGES (`en`, `pl`) has no key. |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), VOCABULARY_PROMPT, AGREE_BELOW (1000 ms) |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
 | `vad` | voice_client | The Silero model |
-| `feedback` | voice_client | VOICES of each language, SPEECH_THREADS (4), MULTILINGUAL_METHOD and SENTENCE_VOICES of each sentence language, NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
+| `feedback` | voice_client | SPEECH_THREADS (4), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: RECORDING_ENABLED (true), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
 | `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
@@ -1552,7 +1545,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 | `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
 | The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
 | `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
-| `messages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Texts of the spoken messages that change the default texts (section 8.3). Not in the deployment project |
+| `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3). Not in the deployment project |
 | `users.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
 | `state/agents.json` | `${HOST_STATE_HOME}/gustav_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
 | `state/history.sqlite` | `${HOST_STATE_HOME}/gustav_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |
@@ -1571,7 +1564,7 @@ erDiagram
         integer id PK "increasing, the order of the entries"
         text conversation "the key of the conversation"
         text time "UTC, ISO 8601 with milliseconds"
-        text kind "spoken, not_sent, typed, reply or notice"
+        text kind "spoken, typed, reply or notice"
         text text "the text of the entry"
         text original "the transcription before the guard, the texts of the models, or null"
         text language "the language of the text, or null"
@@ -1693,8 +1686,8 @@ RPC errors of livekit_bot:
 | | `status` | string? | The text of the latest status while the agent works. For an administrator, it can be an ERROR log line of the current agent (REQ-167) |
 | | `status_language` | string? | The language of `status` |
 | `entry` | `id` | integer? | The ID of the history entry; `null` when the store failed |
-| | `kind` | string | `spoken`, `not_sent`, `typed`, `reply` or `notice` |
-| | `text` | string | The text; for `not_sent`, the texts of the models |
+| | `kind` | string | `spoken`, `typed`, `reply` or `notice` |
+| | `text` | string | The text |
 | | `original` | string? | As the column `original` of section 8.7 |
 | | `language` | string? | The language of the text |
 | | `notice_kind` | string? | `notice` only: the notice kind of section 8.2 |
@@ -1922,7 +1915,6 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
-| FOREIGN_MARGIN | 1.0 | Zipf | — | Minimum difference of the word frequency that puts a word into another language (REQ-154) |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
 | LIVEKIT_URL | `ws://127.0.0.1:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |

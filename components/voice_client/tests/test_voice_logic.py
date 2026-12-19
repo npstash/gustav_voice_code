@@ -22,7 +22,7 @@ SPEECH = b"\x01" * FRAME
 SILENCE = b"\x00" * FRAME
 
 
-def segmenter(*, silence_timeout_ms: int = 2000, max_utterance_ms: int = 90000) -> Segmenter:
+def segmenter(*, silence_timeout_ms: int = 1500, max_utterance_ms: int = 90000) -> Segmenter:
     return Segmenter(lambda frame: frame[0] == 1, silence_timeout_ms=silence_timeout_ms, post_speech_ms=150,
                      min_utterance_ms=500, max_utterance_ms=max_utterance_ms)
 
@@ -47,13 +47,13 @@ def test_speech_pause_ends_utterance_and_cuts_after_the_last_speech() -> None:
     assert utterance.speech_ms == 40 * 32
     post = 16000 * 150 // 1000 * 2
     assert len(utterance.audio) == (5 + 40) * FRAME + post   # pre-roll, speech, 150 ms after it
-    assert 0.0 <= t - (45 * STEP + 2.0) <= 2 * STEP          # the end comes SILENCE_TIMEOUT (2 s) after the last speech
+    assert 0.0 <= t - (45 * STEP + 1.5) <= 2 * STEP          # the end comes SILENCE_TIMEOUT (1.5 s) after the last speech
     assert not seg.active
 
 
 def test_pauses_shorter_than_the_silence_time_stay_inside() -> None:
     seg = segmenter()
-    pause = int(1.8 / STEP)                                    # SAMPLE_PAUSE (1.8 s)
+    pause = int(1.0 / STEP)                                    # SAMPLE_PAUSE (1.0 s)
     utterance, _ = feed(seg, [SPEECH] * 20 + [SILENCE] * pause + [SPEECH] * 20 + [SILENCE] * 100)
     assert utterance is not None
     assert utterance.speech_ms == 40 * 32                      # one utterance with both parts
@@ -63,8 +63,8 @@ def test_packet_gap_counts_as_silence() -> None:
     seg = segmenter()
     _, t = feed(seg, [SPEECH] * 30)
     last_speech = t - STEP
-    assert seg.check(last_speech + 1.99) is None              # just before SILENCE_TIMEOUT (2 s)
-    utterance = seg.check(last_speech + 2.6)
+    assert seg.check(last_speech + 1.49) is None              # just before SILENCE_TIMEOUT (1.5 s)
+    utterance = seg.check(last_speech + 2.1)
     assert utterance is not None
     assert utterance.reason == "pause" and utterance.speech_ms == 30 * 32
 
@@ -452,3 +452,12 @@ def test_playback_starts_after_the_prebuffer_and_plays_one_stream() -> None:
     assert long.index("make E") < long.index("close")
     short = asyncio.run(scenario("A. B."))                              # 0.8 s: the start when all parts are made
     assert short == ["make A", "make B", "open", "play A", "play B", "close"]
+
+
+def test_the_utterance_gets_the_mean_speech_probability_of_its_speech_frames() -> None:
+    scores = iter([0.6, 1.0] * 20)
+    seg = Segmenter(lambda frame: frame[0] == 1, silence_timeout_ms=1500, post_speech_ms=150, min_utterance_ms=500,
+                    max_utterance_ms=90000, score=lambda: next(scores))
+    utterance, _ = feed(seg, [SPEECH] * 40 + [SILENCE] * 100)
+    assert utterance is not None
+    assert abs(utterance.speech_score - 0.8) < 1e-9                  # only the speech frames count

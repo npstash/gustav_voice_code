@@ -87,23 +87,21 @@ def test_configuration_checks(tmp_path: Path) -> None:
         "service_url: http://127.0.0.1:38445", "service_url: 127.0.0.1:38445"), encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="transcription.service_url"):
         settings.load(path, None)
-    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "      method: phonemes", "      method: espeak"), encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match="feedback.multilingual.pl.method"):
-        settings.load(path, None)
-    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "        pl: piper_pl_mc_speech_medium\n", "        pl: piper_en_us_amy_medium\n"), encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match="is not in feedback.voices.pl"):
-        settings.load(path, None)
 
 
-def test_multilingual_methods_of_the_committed_configuration() -> None:
-    conf = settings.load(local_path=None)
-    assert (conf.get("feedback.multilingual.pl.method"), conf.get("feedback.multilingual.en.method")) == (
-        "phonemes", "split")
-    assert not settings.applies_at_restart("feedback.multilingual.pl.method")
-    assert settings.applies_at_restart("feedback.multilingual.pl.voices.en")
-    assert settings.applies_at_restart("feedback.voices.en")
+def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
+    keys = ("agree_below_ms", "repeat_max", "repeat_group_max", "prompt_echo_terms")
+    for key in keys:
+        with pytest.raises(cfg.ConfigError, match="integer"):
+            settings.VALIDATORS[f"transcription.{key}"](2.5)
+        settings.VALIDATORS[f"transcription.{key}"](3)
+    with pytest.raises(cfg.ConfigError, match="2 or more"):
+        settings.VALIDATORS["transcription.repeat_max"](1)
+    path = tmp_path / "config.yaml"
+    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
+        "repeat_max: 4", "repeat_max: 2.5"), encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match="transcription.repeat_max"):
+        settings.load(path, None)
 
 
 def test_keys_that_apply_at_once_and_after_a_restart() -> None:

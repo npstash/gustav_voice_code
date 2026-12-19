@@ -28,7 +28,10 @@ from gustav_voice_code_voice_client import settings  # noqa: E402
 from gustav_voice_code_voice_client.engines import PiperVoices, SileroVad, sentence_parts  # noqa: E402
 from gustav_voice_code_voice_client.feedback import PREBUFFER_S, duration_s, sentences  # noqa: E402
 from gustav_voice_code_voice_client.multilingual import WordfreqFrequency, spans  # noqa: E402
-from gustav_voice_code_voice_client.plan import LANGUAGES, ModelPlan  # noqa: E402
+from gustav_voice_code_voice_client.plan import ModelPlan  # noqa: E402
+
+LANGUAGE_SETTINGS = settings.load_languages()
+LANGUAGES = LANGUAGE_SETTINGS.languages
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcript  # noqa: E402
 
@@ -43,7 +46,7 @@ SAMPLE_SPEECH_SHORT = 10.0
 SAMPLE_SPEECH_LENGTH = 30.0
 REPLY_TO_SPEECH_MAX = 0.25
 NOISE_SPEECH_MAX = 0.01
-SAMPLE_PAUSE = 1.8
+SAMPLE_PAUSE = 1.0
 END_TOLERANCE = 0.5
 
 REPLY = {
@@ -118,13 +121,13 @@ class Engines:
 def engines() -> Engines:
     """Load all models as the bot does."""
     conf = settings.load()
-    plan = ModelPlan(conf.get, settings.MODELS_DIR)
+    plan = ModelPlan(conf_get=conf.get, models_dir=settings.MODELS_DIR, languages=LANGUAGE_SETTINGS)
     missing = [name for name in plan.names() if not plan.folder(name).is_dir()]
     if missing:
         pytest.skip(f"the model files are not downloaded: {', '.join(missing)}; start the bot one time")
     transcriber = AudioServiceTranscriber(conf.get_str("transcription.service_url"),
                                           conf.get_str("transcription.model"),
-                                          conf.get_str("transcription.vocabulary_prompt"))
+                                          LANGUAGE_SETTINGS.prompt())
     voices = PiperVoices(conf.get_int("feedback.speech_threads"))
     vad = SileroVad(plan.file(plan.vad_name(), ".onnx"), conf.get_float("segmenter.vad_threshold"))
     transcriber.load()
@@ -196,13 +199,14 @@ def test_qas_002_mixed_reply_to_speech(engines: Engines, language: str) -> None:
     voices = engines.voices
     words = WordfreqFrequency(LANGUAGES)
     words.load()
-    method = engines.conf.get_str(f"feedback.multilingual.{language}.method")
+    method = LANGUAGE_SETTINGS.sentences[language].method
     assert any(part.language != language
-               for part in spans(MIXED[language], language, voices.part_languages(language), words))
+               for part in spans(text=MIXED[language], language=language, languages=voices.part_languages(language),
+                                 words=words, rules=LANGUAGE_SETTINGS.split))
 
     def start_s() -> tuple[float, int]:
         started = time.monotonic()
-        parts = sentence_parts(voices, words, MIXED[language], language, method)
+        parts = sentence_parts(voices, words, MIXED[language], language, method, LANGUAGE_SETTINGS.split)
         buffered = 0.0
         for make in parts:
             buffered += duration_s(make())

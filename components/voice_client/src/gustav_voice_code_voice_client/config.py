@@ -439,6 +439,14 @@ def number_range(low: float | None = None, high: float | None = None) -> Validat
     return check
 
 
+def integer_range(low: int | None = None, high: int | None = None) -> Validator:
+    def check(value: JsonValue) -> None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigError("the value must be an integer")
+        number_range(low=low, high=high)(value)
+    return check
+
+
 LOG_LEVELS = ("ERROR", "WARNING", "INFO", "DEBUG")
 
 

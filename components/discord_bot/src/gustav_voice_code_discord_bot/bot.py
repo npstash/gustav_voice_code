@@ -19,7 +19,7 @@ from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, tls
 from gustav_voice_code_voice_client.client import LISTENING, VoiceClient
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
-from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
+from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
 
@@ -63,7 +63,7 @@ class TextOutput:
 
     async def prepare(self, output: Output) -> Delivery:
         if output.kind is OutputKind.INPUT:
-            quote = "\n".join(f"> {line}" for line in shown_text(output).splitlines())
+            quote = "\n".join(f"> {line}" for line in output.text.splitlines())
             return lambda: self._post(quote)
         return lambda: self._post(output.text)
 
@@ -212,10 +212,9 @@ class VoiceBot:
             self.voice.speech_while_working(speaker, mono)
 
     def _end(self, speaker: str, utterance: Utterance) -> None:
-        """End an utterance: sound 2, then the utterance goes to the voice client."""
+        """End an utterance: it goes to the voice client."""
         if self.voice.state != LISTENING:
             return
-        asyncio.get_running_loop().create_task(self.voice.end_sound())
         self.voice.utterance(speaker, utterance)
 
     async def _segment_timer(self) -> None:

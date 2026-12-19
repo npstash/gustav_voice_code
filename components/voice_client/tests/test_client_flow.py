@@ -25,12 +25,12 @@ from gustav_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: 
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
 from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustav_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
-                                                    OutputKind, shown_text)
+                                                    OutputKind)
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
-UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
+UTTERANCE = Utterance(audio=b"\x00" * 32000, speech_ms=1000, reason="pause")
 RIG_STORE: list[CredentialStore] = []
 USER = "user-1"          # the user of the conversation at the Agent Broker
 
@@ -84,11 +84,14 @@ class FakeTranscriber:
         self.raw_text = "git push the branch"
         self.fail = False
         self.guard_text: str | None = None      # the text of the second model, if it differs
+        self.gate: asyncio.Event | None = None  # if set: each transcription waits for it
 
     def load(self) -> None:
         pass
 
     async def transcribe(self, pcm16k: bytes) -> Transcript:
+        if self.gate is not None:
+            await self.gate.wait()
         if self.fail:
             raise TranscriptionError("the audio service answered 500")
         models = (ModelText("primary", self.raw_text), ModelText("guard", self.guard_text or self.raw_text))
@@ -122,8 +125,7 @@ class FakeFront:
     """The front end of the test: it records what the voice client gives it."""
 
     def __init__(self) -> None:
-        names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>",
-                 sounds.sent_sound().data: "<sent>"}
+        names = {sounds.listen_sound().data: "<listen>", sounds.work_sound().data: "<work>"}
         self.names = names
         self.spoken: list[str] = []
         self.rates: list[int] = []
@@ -142,7 +144,7 @@ class FakeFront:
     @property
     def shown(self) -> list[str]:
         """The spoken commands that the text channel got."""
-        return [shown_text(o) for o in self.text.posted if o.kind is OutputKind.INPUT]
+        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:
@@ -187,7 +189,7 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
     await broker.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
+    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
     settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
@@ -224,7 +226,7 @@ async def finish(rig: Rig) -> None:
 
 async def wait_listening(voice: client_module.Conversation, timeout: float = 5.0) -> None:
     for _ in range(int(timeout / 0.01)):
-        if voice.state == client_module.LISTENING and voice._jobs.empty() and not voice._pipeline_busy:
+        if voice.state == client_module.LISTENING and voice._jobs.empty() and voice._job is None and not voice._pipeline_busy:
             await asyncio.sleep(0.05)
             if voice.state == client_module.LISTENING:
                 return
@@ -248,13 +250,13 @@ def run(tmp_path: Path, scenario: Callable[[Rig], object], **changes: JsonValue)
 def test_spoken_command_is_sent_unchanged_and_the_reply_spoken(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         assert rig.voice.utterance("7", UTTERANCE)
-        assert rig.voice.state == client_module.WORKING
-        assert not rig.voice.utterance("7", UTTERANCE)       # not listening: the utterance is refused
+        assert rig.voice.state == client_module.LISTENING   # it listens while the utterance is transcribed
+        assert rig.voice.utterance("7", UTTERANCE)           # it waits; the accepted first one discards it
         await wait_listening(rig.voice)
         assert [(c["text"], c["mode"]) for c in rig.broker.commands] == [("git push the branch", "voice")]
         assert "en|reply to git push the branch" in rig.front.spoken
-        assert rig.front.spoken.count("<sent>") == 1 and rig.front.spoken[-1] == "<listen>"   # sound 3, then 1
-        assert "<work>" not in rig.front.spoken             # the front end plays sound 2
+        assert rig.front.spoken[0] == "<work>"              # sound 2 when the utterance is accepted
+        assert rig.front.spoken[-1] == "<listen>"                    # sound 1 after the reply
         assert rig.front.replies == ["reply to git push the branch"]
         assert set(rig.front.rates) <= {22050, 48000}       # each audio has the rate of its source
         assert rig.front.states[:1] == [client_module.WORKING] and rig.front.states[-1] == client_module.LISTENING
@@ -281,8 +283,15 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
         await wait_listening(rig.voice)
         spoken = [s for s in rig.front.spoken if s.startswith("pl|")]
         assert spoken == ["pl|phonemes|reply to zrób <en:push> po polsku"]
-        rig.client.conf.set("feedback.multilingual.pl.method", "split")     # applies at once
-        rig.client.conf.set("feedback.multilingual.en.method", "none")
+
+    run(tmp_path, scenario)
+
+
+def test_the_methods_come_from_the_language_settings_of_the_machine(tmp_path: Path) -> None:
+    (tmp_path / "languages.yaml").write_text("sentences:\n  pl:\n    method: split\n  en:\n    method: none\n",
+                                            encoding="utf-8")
+
+    async def scenario(rig: Rig) -> None:
         await rig.voice.feedback.say("Testy w GitHub Actions.", "pl")
         await rig.voice.feedback.say("Push to GitHub.", "en")
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
@@ -292,29 +301,34 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
     run(tmp_path, scenario)
 
 
-def test_a_short_utterance_goes_to_the_agent_only_if_the_models_agree(tmp_path: Path) -> None:
-    short = Utterance(b"\x00" * 32000, 736, "pause")
+def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) -> None:
+    short = Utterance(audio=b"\x00" * 32000, speech_ms=736, reason="pause")
+    long = Utterance(audio=b"\x00" * 64000, speech_ms=2000, reason="pause")
 
     async def scenario(rig: Rig) -> None:
         rig.voice.start_connection()
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
-        rig.voice.utterance("7", short)
+        rig.voice.utterance("7", short)                                     # short, and the models do not agree
+        await wait_listening(rig.voice)
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Dziękuję.", "Yeah, okay."
+        rig.voice.utterance("7", long)                                      # long, and the models do not agree
         await wait_listening(rig.voice)
         assert rig.broker.commands == []                                  # nothing goes to the agent
-        assert "en|Cannot understand, utterance too short." in rig.front.spoken
-        rig.voice.utterance("7", UTTERANCE)                                 # 1000 ms of speech: the rule does not apply
+        assert rig.front.shown == []                                      # no conversation entry
+        assert not any(line.startswith(("en|", "pl|")) for line in rig.front.spoken)   # no message
+        assert rig.front.spoken == [] and rig.front.states == []        # no sound 2, no sound 1, no Working
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Count from 1 to 20.", "Count from one to twenty."
+        rig.voice.utterance("7", long)                                      # long, and the words agree enough
         await wait_listening(rig.voice)
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Yes.", "yes"
         rig.voice.utterance("7", short)                                     # short, and the models agree
         await wait_listening(rig.voice)
-        assert [c["text"] for c in rig.broker.commands] == ["Thanks, bye boy.", "Yes."]
+        assert [c["text"] for c in rig.broker.commands] == ["Count from 1 to 20.", "Yes."]
         folder = next((tmp_path / "recordings").iterdir())
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
-        # The text channel of a front end gets each spoken command, also the one that was not sent.
-        assert rig.front.shown == ["(not sent) Thanks, bye boy. / Tak, spróbuj.", "Thanks, bye boy.", "Yes."]
-        assert not any(line.endswith(("|Yes.", "Tak, spróbuj.")) for line in rig.front.spoken)   # not spoken back
+        assert rig.front.shown == ["Count from 1 to 20.", "Yes."]
 
     run(tmp_path, scenario)
 
@@ -366,17 +380,17 @@ def test_guard_discards_incomplete_input(tmp_path: Path) -> None:
         await wait_listening(rig.voice)
         assert said(rig.front.spoken, "The input was incomplete. Say it again.")
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
-        assert rig.front.spoken.count("<sent>") == 1         # no sound 3 for discarded input
 
     run(tmp_path, scenario, guard__enabled=True)
 
 
-def test_empty_transcription_sends_nothing(tmp_path: Path) -> None:
+def test_empty_transcription_sends_nothing_and_says_nothing(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         rig.transcriber.raw_text = "  "
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        assert "en|I did not get a command." in rig.front.spoken and rig.broker.commands == []
+        assert rig.broker.commands == [] and rig.front.shown == []
+        assert not any(line.startswith("en|") for line in rig.front.spoken)
 
     run(tmp_path, scenario)
 
@@ -387,7 +401,6 @@ def test_failed_transcription_is_spoken_and_drops_the_utterance(tmp_path: Path) 
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert "en|Error." in rig.front.spoken and rig.broker.commands == []
-        assert "<sent>" not in rig.front.spoken
 
     run(tmp_path, scenario)
 
@@ -398,7 +411,7 @@ def test_restart_keys_keep_the_start_value(tmp_path: Path) -> None:
         rig.client.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
         rig.client.conf.set("guard.enabled", True, save=False)
         assert (rig.voice.values.get("segmenter.silence_timeout_ms"), rig.voice.values.get("guard.enabled"),
-                rig.client.conf.get("segmenter.silence_timeout_ms")) == (2000, True, 3000)
+                rig.client.conf.get("segmenter.silence_timeout_ms")) == (1500, True, 3000)
 
     run(tmp_path, scenario)
 
@@ -416,7 +429,6 @@ def test_typed_command_waits_in_the_queue_while_the_agent_is_busy(tmp_path: Path
                                                                        ("while working", "text")]
         assert queued == [True, False]
         assert rig.front.replies == ["reply to run the tests", "reply to while working"]
-        assert "<sent>" not in rig.front.spoken                      # sound 3 is only for speech
         assert not any("busy" in s.lower() for s in rig.front.spoken)   # no spoken notice in the queue
 
     run(tmp_path, scenario)
@@ -452,11 +464,11 @@ def test_unreachable_agent_is_spoken_once(tmp_path: Path) -> None:
 
 
 def test_a_message_of_the_machine_file_is_spoken_and_an_empty_one_is_not(tmp_path: Path) -> None:
-    """The file messages.yaml of the machine changes one text; an empty text is not spoken."""
+    """The file languages.yaml of the machine changes one text; an empty text is not spoken."""
     for folder, text, expected in (("changed", "No server here.", ["en|No server here."]), ("empty", "", [])):
         path = tmp_path / folder
         path.mkdir()
-        (path / "messages.yaml").write_text(f"unreachable:\n  en: \"{text}\"\n", encoding="utf-8")
+        (path / "languages.yaml").write_text(f"messages:\n  unreachable:\n    en: \"{text}\"\n", encoding="utf-8")
 
         async def scenario(rig: Rig) -> None:
             await rig.voice._agent_connection(False)
@@ -514,8 +526,8 @@ def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
 def test_sounds_are_mono_at_the_sound_rate() -> None:
     from gustav_voice_code_voice_client.pcm import SOUND_RATE
 
-    all_sounds = [sounds.listen_sound(), sounds.work_sound(), sounds.sent_sound()]
-    assert len({s.data for s in all_sounds}) == 3
+    all_sounds = [sounds.listen_sound(), sounds.work_sound()]
+    assert len({s.data for s in all_sounds}) == 2
     assert all(s.rate == SOUND_RATE and len(s.data) % 2 == 0 and s.data for s in all_sounds)
 
 
@@ -584,3 +596,55 @@ def test_the_voice_client_listens_only_after_sound_1(tmp_path: Path) -> None:
         assert client_module.LISTENING not in after[:after.index("<listen>")]
 
     run(tmp_path, scenario, outputs__voice__gap_s=0.2)
+
+
+def test_a_typed_command_during_a_dropped_utterance_keeps_working(tmp_path: Path) -> None:
+    """The typed command waits behind an utterance that the filters drop: no sound 1 and no Listening before
+    its reply."""
+    async def scenario(rig: Rig) -> None:
+        rig.transcriber.gate = asyncio.Event()
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
+        short = Utterance(audio=b"\x00" * 32000, speech_ms=736, reason="pause")
+        assert rig.voice.utterance("7", short)
+        await asyncio.sleep(0.05)                       # the utterance is in the transcription
+        typed = rig.voice.typed(speaker="7", text="run the tests", mode="text")
+        rig.transcriber.gate.set()
+        assert await asyncio.wait_for(typed, 5) is True
+        await wait_listening(rig.voice)
+        timeline = rig.front.timeline
+        reply = timeline.index("en|reply to run the tests")
+        assert "<listen>" not in timeline[:reply] and client_module.LISTENING not in timeline[:reply]
+        assert "<work>" not in timeline
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+
+    run(tmp_path, scenario)
+
+
+def test_an_utterance_after_the_end_of_the_listening_is_discarded(tmp_path: Path) -> None:
+    """An utterance that waits while the conversation stops to listen goes on with no sound and no command."""
+    async def scenario(rig: Rig) -> None:
+        rig.transcriber.gate = asyncio.Event()
+        assert rig.voice.utterance("7", UTTERANCE)
+        await asyncio.sleep(0.05)                       # the utterance is in the transcription
+        typed = rig.voice.typed(speaker="7", text="run the tests", mode="text")
+        rig.transcriber.gate.set()
+        assert await asyncio.wait_for(typed, 5) is True
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+        assert "<work>" not in rig.front.timeline
+        folder = next((tmp_path / "recordings").iterdir())
+        first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert (first["kind"], first["raw_text"]) == ("discarded", "git push the branch")
+
+        rig.transcriber.gate = asyncio.Event()
+        assert rig.voice.utterance("7", UTTERANCE)      # in the transcription
+        assert rig.voice.utterance("7", UTTERANCE)      # waits in the queue
+        await asyncio.sleep(0.05)
+        rig.voice.end_connection()
+        assert rig.voice._jobs.empty()                  # the waiting utterance is discarded
+        rig.transcriber.gate.set()
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
+        assert rig.front.timeline.count("<work>") == 0
+
+    run(tmp_path, scenario)

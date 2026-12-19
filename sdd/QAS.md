@@ -16,7 +16,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Environment:** Normal operation on the target machine. The audio service runs and its models are loaded. The owner check and the guard as in the configuration. The scenario applies also to the audio through livekit_bot, with the same limits.
 - **Artifact:** voice_client: segmenter, transcriber, pipeline and agent selection; the audio service
 - **Response:** The voice client sends the utterance to the audio service with TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) (REQ-023). It applies the owner check and the guard, and sends the command to the Agent Broker.
-- **Response measure:** Time from the detection of the end of the utterance to the send of the command ≤ SPEECH_TO_COMMAND_MAX (1 s) for SAMPLE_SPEECH_SHORT (10 s), and ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for SAMPLE_SPEECH_LENGTH (30 s). The time includes the call to the audio service. The silence before the detection, SILENCE_TIMEOUT (2000 ms), does not count.
+- **Response measure:** Time from the detection of the end of the utterance to the send of the command ≤ SPEECH_TO_COMMAND_MAX (1 s) for SAMPLE_SPEECH_SHORT (10 s), and ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for SAMPLE_SPEECH_LENGTH (30 s). The time includes the call to the audio service. The silence before the detection, SILENCE_TIMEOUT (1500 ms), does not count.
 - **Related ADR:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md), [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
 - **Verification (test):** `test_qas_001_speech_to_command` (target machine), with sample speech of SAMPLE_SPEECH_SHORT (10 s) and SAMPLE_SPEECH_LENGTH (30 s).
 
@@ -120,13 +120,13 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 
 - **Quality attribute:** Performance (correct end of an utterance)
 - **Source of stimulus:** The user, in a moving car
-- **Stimulus:** Speaks a command in car noise, with pauses of up to SAMPLE_PAUSE (1.8 s). Or only car noise comes.
-- **Environment:** The reference samples: car noise (Prius, 6 s), FLEURS speech in English and Polish, their mixes at a signal-to-noise ratio of 20, 10, 5 and 0 dB, and speech with pauses of 1.0, 1.5 and 1.8 s.
+- **Stimulus:** Speaks a command in car noise, with pauses of up to SAMPLE_PAUSE (1.0 s). Or only car noise comes.
+- **Environment:** The reference samples: car noise (Prius, 6 s), FLEURS speech in English and Polish, their mixes at a signal-to-noise ratio of 20, 10, 5 and 0 dB, and speech with a pause of SAMPLE_PAUSE (1.0 s).
 - **Artifact:** Voice client: segmenter with the provider `silero` and voice activity detection
-- **Response:** The voice client finds the speech, keeps the pauses inside the utterance, ends the utterance after SILENCE_TIMEOUT (2000 ms) and cuts the audio after the last speech.
+- **Response:** The voice client finds the speech, keeps the pauses inside the utterance, ends the utterance after SILENCE_TIMEOUT (1500 ms) and cuts the audio after the last speech.
 - **Response measure:**
   - Noise only (24 s): frames marked as speech ≤ NOISE_SPEECH_MAX (1%), and 0 utterances.
-  - A pause of up to SAMPLE_PAUSE (1.8 s) splits 0 utterances.
+  - A pause of up to SAMPLE_PAUSE (1.0 s) splits 0 utterances.
   - At a signal-to-noise ratio of 5 dB or more: the detected end of speech is within END_TOLERANCE of the reference end.
   - The audio of the utterance ends POST_SPEECH_AUDIO (150 ms) after the detected end of speech.
 - **Related ADR:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md)
@@ -199,6 +199,6 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | SAMPLE_SENTENCE_WORDS | 30 | words | — | Maximum length of the first sentence of the test reply of QAS-002 |
 | EVENT_PUSH_MAX | 0.5 | s | — | Maximum time from an event of the agent to the receipt by the client |
 | NOISE_SPEECH_MAX | 1 | % | — | Maximum share of noise frames marked as speech |
-| SAMPLE_PAUSE | 1.8 | s | — | Longest pause inside the test utterances of QAS-014. It is shorter than SILENCE_TIMEOUT (2000 ms) |
+| SAMPLE_PAUSE | 1.0 | s | — | Longest pause inside the test utterances of QAS-014. It is shorter than SILENCE_TIMEOUT (1500 ms) |
 | END_TOLERANCE | 500 | ms | — | Maximum error of the detected end of speech |
 | VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |

@@ -485,7 +485,6 @@ class Connection:
         if conversation.state == LISTENING:
             utterance = conversation.segmenter(self.user).feed(pcm16k, time.monotonic())
             if utterance is not None:
-                self._spawn(conversation.end_sound())
                 conversation.utterance(self.user, utterance)
         else:
             conversation.speech_while_working(self.user, pcm16k)
@@ -498,7 +497,6 @@ class Connection:
                 continue
             utterance = conversation.segmenter(self.user).check(time.monotonic())
             if utterance is not None and conversation.state == LISTENING:
-                self._spawn(conversation.end_sound())
                 conversation.utterance(self.user, utterance)
 
     def muted(self, identity: str, muted: bool) -> None:

@@ -13,7 +13,7 @@ from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustav_voice_code_voice_client import settings
-from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, WORKING, SpeechOff, UnknownEntry
+from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, SpeechOff, UnknownEntry
 from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.conversation import Conversation
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
@@ -73,7 +73,7 @@ def test_two_conversations_run_a_command_at_the_same_time_with_no_output_in_the_
         for round_number in range(3):
             assert discord.utterance("7", spoken_utterance(f"discord command {round_number}"))
             assert app.utterance(GUEST, spoken_utterance(f"app command {round_number}"))
-            assert (discord.state, app.state) == (WORKING, WORKING)
+            assert (discord.state, app.state) == (LISTENING, LISTENING)      # both listen during the transcription
             await asyncio.gather(wait_listening(discord), wait_listening(app))
         typed = app.typed(GUEST, "app typed", TEXT_MODE)
         assert await typed
@@ -437,7 +437,7 @@ def test_a_hold_drops_each_output_and_speaks_nothing_after_it(tmp_path: Path, st
         await until(lambda: len(front.text.posted) == 2)
         await asyncio.wait_for(conversation.feedback.say("A message."), 1)   # the sender does not wait for the hold
         await conversation.feedback.say("A cue.", kind=OutputKind.CUE)
-        await conversation.end_sound()
+        await conversation.listen_sound()
         await asyncio.sleep(0.1)
         assert front.spoken == [] and rig.voices.made == []      # nothing is played, and no speech is made
         assert SPEAKING not in front.states[states:] and conversation.state == LISTENING

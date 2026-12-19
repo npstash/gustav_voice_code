@@ -18,14 +18,14 @@ from gustav_voice_code_voice_client.client import LISTENING, Conversation, Voice
 from gustav_voice_code_voice_client.config import ConfigFile
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.multilingual import Span
-from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind, shown_text
+from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
 from gustav_voice_code_voice_client.speech import Engines
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
-SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000), 3: Pcm(b"<sent>", 48000)}
+SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000)}
 SPEECH_FRAME = b"\x01"         # a frame that starts with this byte is speech for the fake detector
 
 
@@ -82,6 +82,10 @@ class FakeWords:
 class FakeDetector:
     def is_speech(self, frame_pcm16: bytes) -> bool:
         return frame_pcm16[:1] == SPEECH_FRAME
+
+    @property
+    def last_probability(self) -> float:
+        return 1.0
 
     def reset(self) -> None:
         pass
@@ -177,7 +181,7 @@ class FakeFront:
 
     @property
     def shown(self) -> list[str]:
-        return [shown_text(o) for o in self.text.posted if o.kind is OutputKind.INPUT]
+        return [o.text for o in self.text.posted if o.kind is OutputKind.INPUT]
 
     @property
     def replies(self) -> list[str]:
@@ -218,7 +222,7 @@ class Rig:
 def point_settings_at(tmp_path: Path) -> None:
     """The state file, the history and the recordings of a test are not those of the machine."""
     settings.STATE_FILE = tmp_path / "state" / "agents.json"
-    settings.MESSAGES_FILE = tmp_path / "messages.yaml"          # not the messages of the machine
+    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     settings.RECORDINGS_DIR = tmp_path / "recordings"
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
@@ -253,7 +257,7 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
 async def wait_listening(conversation: Conversation, timeout: float = 5.0) -> None:
     """Wait until the conversation listens and has no job."""
     for _ in range(int(timeout / 0.01)):
-        if conversation.state == LISTENING and conversation._jobs.empty() and not conversation._pipeline_busy:
+        if conversation.state == LISTENING and conversation._jobs.empty() and conversation._job is None and not conversation._pipeline_busy:
             await asyncio.sleep(0.05)
             if conversation.state == LISTENING:
                 return

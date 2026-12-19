@@ -525,3 +525,25 @@
 - 20261219-07 Nestor a29436ad0172 A key in a messages file that is not a message key gives a WARNING and is ignored; a value that is not a text stops the start
 - 20261219-08 Nestor a29436ad0172 The menu does not change the spoken messages
 - 20261219-09 Nestor a29436ad0172 Version 0.2.4
+- 20261219-10 Nestor 1bb33033b1a6 SILENCE_TIMEOUT is 1500 ms; SAMPLE_PAUSE of QAS-014 is 1.0 s
+- 20261219-11 Nestor 1bb33033b1a6 An utterance that a filter of made-up texts drops gives no spoken message and no conversation entry; the log and the session recording keep it
+- 20261219-12 Nestor 1bb33033b1a6 A transcription with no words is dropped with no message, as a made-up text
+- 20261219-13 Nestor 1bb33033b1a6 An utterance is dropped when one model of the audio service gives no words, at each length
+- 20261219-14 Nestor 1bb33033b1a6 An utterance is dropped when its text is a phrase of the configuration list HALLUCINATION_PHRASES and the models give different words, at each length
+- 20261219-15 Nestor 1bb33033b1a6 An utterance is dropped when the detected language is not in SUPPORTED_LANGUAGES
+- 20261219-16 Nestor 1bb33033b1a6 An utterance is dropped when the texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common, at each length
+- 20261219-17 Nestor 1bb33033b1a6 An utterance is dropped when a word group repeats REPEAT_MAX times in a row, or when it holds PROMPT_ECHO_TERMS terms of VOCABULARY_PROMPT in a row
+- 20261219-18 Nestor 1bb33033b1a6 AGREE_BELOW is 1300 ms
+- 20261219-19 Nestor 1bb33033b1a6 An utterance with less speech than AGREE_BELOW is dropped when the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78)
+- 20261219-20 Nestor 1bb33033b1a6 Each value of the filters of made-up texts is a configuration value
+- 20261219-21 Nestor 1bb33033b1a6 The conversation entry not_sent is removed completely; a dropped utterance stays only in the log and the session recording
+- 20261219-22 Nestor 1bb33033b1a6 Sound 3 is removed completely; the voice client has two sounds: sound 1 at the start of listening and sound 2 at the end of an utterance
+- 20261219-23 Nestor 1bb33033b1a6 The conversation stays in Listening while an utterance is transcribed; a dropped utterance plays no sound and changes no state; an accepted utterance plays sound 2, sets Working and discards the speech recorded after it
+- 20261219-24 Nestor 1bb33033b1a6 The voice client plays sound 2; the front ends do not play it
+- 20261219-25 Nestor 1bb33033b1a6 Each language setting is in one file languages.yaml of voice_client, grouped by kind, with an entry for each language: languages, default language, identifier language, voices, sentence voices and methods, word split values, vocabulary prompts, made-up phrases, filler words, number words and spoken messages
+- 20261219-26 Nestor 1bb33033b1a6 An optional languages.yaml in the configuration folder of the host merges over the default file by key; the file messages.yaml is removed completely
+- 20261219-27 Nestor 1bb33033b1a6 The menus do not change the language settings; a change applies after a restart
+- 20261219-28 Nestor 1bb33033b1a6 The filter lists of the language that the audio service detects apply to the text of each model
+- 20261219-29 Nestor 1bb33033b1a6 Each language has its own vocabulary prompt; the audio service gets the prompts of all languages together
+- 20261219-30 Nestor 1bb33033b1a6 A word keeps the language of the sentence when its frequency there is at least OWN_COMMON_MIN (4.5); FOREIGN_MARGIN, OWN_COMMON_MIN and IDENTIFIER_LANGUAGE are language settings
+- 20261219-31 Nestor a78978437b74 The echo check of the vocabulary prompt applies only when the audio service gives two or more model texts and the models give different words
