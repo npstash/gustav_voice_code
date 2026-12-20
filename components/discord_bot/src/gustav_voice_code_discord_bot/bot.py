@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from gustav_agent_broker_client import LogEvent
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, tls
-from gustav_voice_code_voice_client.client import LISTENING, VoiceClient
+from gustav_voice_code_voice_client.client import RECORDING_STATES, VoiceClient
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
@@ -204,7 +204,7 @@ class VoiceBot:
         if speaker not in self._downmixers:
             self._downmixers[speaker] = self.audio.Downmixer()
         mono = self._downmixers[speaker].feed(pcm)
-        if self.voice.state == LISTENING:
+        if self.voice.state in RECORDING_STATES:
             utterance = self.voice.segmenter(speaker).feed(mono, now)
             if utterance is not None:
                 self._end(speaker, utterance)
@@ -213,7 +213,7 @@ class VoiceBot:
 
     def _end(self, speaker: str, utterance: Utterance) -> None:
         """End an utterance: it goes to the voice client."""
-        if self.voice.state != LISTENING:
+        if self.voice.state not in RECORDING_STATES:
             return
         self.voice.utterance(speaker, utterance)
 
@@ -221,7 +221,7 @@ class VoiceBot:
         """End an utterance when Discord sends no more frames of the speaker."""
         while True:
             await asyncio.sleep(0.05)
-            if self.voice.state != LISTENING:
+            if self.voice.state not in RECORDING_STATES:
                 continue
             now = time.monotonic()
             for speaker, segmenter in self.voice.segmenters().items():

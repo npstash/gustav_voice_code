@@ -1,6 +1,6 @@
 """The conversation part of the voice client: the work for one front end and one user.
 
-A conversation has three states: Listening, Working and Speaking. It has its own command queue, outputs,
+A conversation has four states: Listening, Transcribing, Working and Speaking. It has its own command queue, outputs,
 current language, agent selection, history and recordings. The front end gives it the audio of each speaker
 through the segmenter helper, the finished utterances, the typed commands and the commands of the command
 list. The conversation gives the front end the audio to play and its states. The front end gives its own
@@ -39,7 +39,8 @@ log_transcription = logs.get("transcription")
 log_feedback = logs.get("feedback")
 log_server = logs.get("server_client")
 
-LISTENING, WORKING, SPEAKING = "Listening", "Working", "Speaking"
+LISTENING, TRANSCRIBING, WORKING, SPEAKING = "Listening", "Transcribing", "Working", "Speaking"
+RECORDING_STATES = frozenset({LISTENING, TRANSCRIBING})    # the states in which the conversation records speech
 END_NOTICES = ("command_failed", "command_dropped", "lifecycle")
 
 
@@ -78,7 +79,7 @@ class FrontEnd(Protocol):
         """The output channels of the front end, e.g. a text channel. The conversation adds its own channels."""
 
     def on_state(self, state: str) -> None:
-        """The state changed: Listening, Working or Speaking."""
+        """The state changed: Listening, Transcribing, Working or Speaking."""
 
     def on_agent(self) -> None:
         """The current agent, its state, the current agent chat, the latest status, the hold or the
@@ -153,6 +154,7 @@ class Conversation:
         self._job: Job | None = None          # the job that the pipeline runs now
         self._pipeline_busy = False
         self._typed_waiting = 0               # typed commands in the queue
+        self._transcribing = 0                # utterances in the queue or in the transcription
         self._speaking = 0
         self._agent_working = False
         self.state = LISTENING
@@ -235,6 +237,7 @@ class Conversation:
                 self._record_input(kind="discarded", text="", language=None, audio=job.utterance.audio)
         self.recorder.end()
         log_capture.info("Connection of %s ends", self.key)
+        self._update_state()
 
     # --- hold ------------------------------------------------------------------------------
 
@@ -365,14 +368,18 @@ class Conversation:
             return SPEAKING
         if self._pipeline_busy or self._agent_working:
             return WORKING
+        if self._transcribing:
+            return TRANSCRIBING
         return LISTENING
 
     def _update_state(self) -> None:
         new = self._wanted_state()
         if new == self.state:
             return
-        if new == LISTENING and self._voice.held:
-            self._set_state(new)                # a hold drops sound 1: the state does not wait for it
+        if new == LISTENING and (self._voice.held or self.state == TRANSCRIBING):
+            # A hold drops sound 1: the state does not wait for it. After a transcription that gave no command,
+            # the recording goes on: no sound 1.
+            self._set_state(new)
             return
         if new == LISTENING:
             # Sound 1 plays first: the voice client listens only after it.
@@ -384,7 +391,7 @@ class Conversation:
     def _set_state(self, new: str) -> None:
         old, self.state = self.state, new
         log_feedback.debug("State of %s: %s -> %s", self.key, old, new)
-        if new == LISTENING:
+        if new == LISTENING and old != TRANSCRIBING:
             self.reset_segmenters()
         self.front.on_state(new)
 
@@ -509,18 +516,20 @@ class Conversation:
     def utterance(self, speaker: str, utterance: Utterance) -> bool:
         """A finished utterance. Return False if the conversation does not listen now.
 
-        The conversation keeps listening while the utterance is transcribed. An utterance that the filters
-        drop changes nothing. An accepted utterance plays sound 2, ends the listening and discards the audio
-        and the utterances that came after it.
+        The state is Transcribing while an utterance waits or is transcribed, and the conversation keeps
+        recording. An utterance that the filters drop changes nothing. An accepted utterance plays sound 2,
+        ends the listening and discards the audio and the utterances that came after it.
         """
-        if self.state != LISTENING or self._start_failed:
+        if self.state not in RECORDING_STATES or self._start_failed:
             return False
+        self._transcribing += 1
         self._jobs.put_nowait(Job(speaker=speaker, utterance=utterance))
+        self._update_state()
         return True
 
     def _listens(self) -> bool:
         """The conversation listens to its voice connection now: an utterance can go on."""
-        return self.connected and self.state == LISTENING
+        return self.connected and self.state in RECORDING_STATES
 
     def _accept_utterance(self) -> None:
         """An utterance goes on: the state is Working, and the speech after the utterance is discarded."""
@@ -534,7 +543,10 @@ class Conversation:
     def _drain_jobs(self) -> list[Job]:
         jobs: list[Job] = []
         while not self._jobs.empty():
-            jobs.append(self._jobs.get_nowait())
+            job = self._jobs.get_nowait()
+            if job.utterance is not None:
+                self._transcribing -= 1
+            jobs.append(job)
         return jobs
 
     # --- typed commands ----------------------------------------------------------------------
@@ -593,7 +605,13 @@ class Conversation:
     async def _voice_job(self, job: Job) -> None:
         if job.utterance is None:
             return
-        audio = job.utterance.audio
+        try:
+            await self._transcribe_job(utterance=job.utterance)
+        finally:
+            self._transcribing -= 1
+
+    async def _transcribe_job(self, utterance: Utterance) -> None:
+        audio = utterance.audio
         if not self._listens():
             self._discard_late(audio=audio)
             return
@@ -612,8 +630,8 @@ class Conversation:
         raw = transcript.text
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
         models = {item.model: item.text for item in transcript.models}
-        reason = filters.reject_reason(transcript=transcript, speech_ms=job.utterance.speech_ms,
-                                       speech_score=job.utterance.speech_score, values=self._filter_values())
+        reason = filters.reject_reason(transcript=transcript, speech_ms=utterance.speech_ms,
+                                       speech_score=utterance.speech_score, values=self._filter_values())
         if reason is not None:
             # A text that the models made up: it gives no message and no conversation entry.
             log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
@@ -819,5 +837,5 @@ class Conversation:
         return lines
 
 
-__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "ReplayRefused", "SPEAKING", "SpeechOff", "UnknownEntry",
-           "WORKING"]
+__all__ = ["Conversation", "FrontEnd", "Job", "LISTENING", "RECORDING_STATES", "ReplayRefused", "SPEAKING", "SpeechOff",
+           "TRANSCRIBING", "UnknownEntry", "WORKING"]

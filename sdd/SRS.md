@@ -62,7 +62,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-014 — Recording state
 
-- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall stay in the Listening state while it transcribes an utterance, and record the speech after it. When it accepts the utterance, it shall discard that speech and stop the recording. A dropped utterance (REQ-161) and an input that the guard drops (REQ-021, REQ-025) shall not stop the recording. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
+- **Basic Flow:** The voice client shall record speech only in the states Listening and Transcribing of the conversation. At the end of an utterance (REQ-015), the state shall change to Transcribing. The state stays Transcribing while a transcription of an utterance is open. The voice client shall record the speech after the utterance during this time. When it accepts an utterance, it shall discard that speech and stop the recording. The state changes to Working. A dropped utterance (REQ-161) and an input that the guard drops (REQ-021, REQ-025) shall not stop the recording. When no transcription is open after them, the state changes back to Listening, with no sound 1 (REQ-029). It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
+- **Alternative Flow:** The voice client speaks during Transcribing → the state is Speaking, and the voice client records no speech. A result that comes during the speech is discarded. After the speech, the state is Transcribing while a transcription is open. Else it is Listening.
 
 #### REQ-015 — Utterances
 
@@ -532,7 +533,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-162 — Several conversations
 
-- **Basic Flow:** The voice client shall serve several conversations at the same time. Each conversation shall have its own state (Listening, Working or Speaking), command queue, outputs, current language, current agent, agent sessions, history and recordings. The voice client shall give a command and its outputs only to the conversation that received the command. It shall mirror nothing between conversations.
+- **Basic Flow:** The voice client shall serve several conversations at the same time. Each conversation shall have its own state (Listening, Transcribing, Working or Speaking), command queue, outputs, current language, current agent, agent sessions, history and recordings. The voice client shall give a command and its outputs only to the conversation that received the command. It shall mirror nothing between conversations.
 
 #### REQ-163 — Open a conversation
 
@@ -665,7 +666,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
   - each conversation entry: a spoken command, a typed command, a reply and a notice;
-  - each change of the state: Listening, Working or Speaking, the mute, the hold of the speech (REQ-191), the entry of the replay (REQ-193), the current agent and its state, the current agent chat and the latest status;
+  - each change of the state: Listening, Transcribing, Working or Speaking, the mute, the hold of the speech (REQ-191), the entry of the replay (REQ-193), the current agent and its state, the current agent chat and the latest status;
   - the output of each command of the conversation (REQ-178).
 - **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
 

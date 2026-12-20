@@ -250,7 +250,7 @@ def run(tmp_path: Path, scenario: Callable[[Rig], object], **changes: JsonValue)
 def test_spoken_command_is_sent_unchanged_and_the_reply_spoken(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         assert rig.voice.utterance("7", UTTERANCE)
-        assert rig.voice.state == client_module.LISTENING   # it listens while the utterance is transcribed
+        assert rig.voice.state == client_module.TRANSCRIBING    # it records while the utterance is transcribed
         assert rig.voice.utterance("7", UTTERANCE)           # it waits; the accepted first one discards it
         await wait_listening(rig.voice)
         assert [(c["text"], c["mode"]) for c in rig.broker.commands] == [("git push the branch", "voice")]
@@ -259,7 +259,8 @@ def test_spoken_command_is_sent_unchanged_and_the_reply_spoken(tmp_path: Path) -
         assert rig.front.spoken[-1] == "<listen>"                    # sound 1 after the reply
         assert rig.front.replies == ["reply to git push the branch"]
         assert set(rig.front.rates) <= {22050, 48000}       # each audio has the rate of its source
-        assert rig.front.states[:1] == [client_module.WORKING] and rig.front.states[-1] == client_module.LISTENING
+        assert rig.front.states[:2] == [client_module.TRANSCRIBING, client_module.WORKING]
+        assert rig.front.states[-1] == client_module.LISTENING
 
     run(tmp_path, scenario)
 
@@ -316,7 +317,8 @@ def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) 
         assert rig.broker.commands == []                                  # nothing goes to the agent
         assert rig.front.shown == []                                      # no conversation entry
         assert not any(line.startswith(("en|", "pl|")) for line in rig.front.spoken)   # no message
-        assert rig.front.spoken == [] and rig.front.states == []        # no sound 2, no sound 1, no Working
+        assert rig.front.spoken == []                                     # no sound 2, no sound 1
+        assert rig.front.states == [client_module.TRANSCRIBING, client_module.LISTENING] * 2     # no Working
         rig.transcriber.raw_text, rig.transcriber.guard_text = "Count from 1 to 20.", "Count from one to twenty."
         rig.voice.utterance("7", long)                                      # long, and the words agree enough
         await wait_listening(rig.voice)
@@ -329,6 +331,59 @@ def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) 
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
         assert rig.front.shown == ["Count from 1 to 20.", "Yes."]
+
+    run(tmp_path, scenario)
+
+
+def test_the_state_is_transcribing_while_an_utterance_is_open(tmp_path: Path) -> None:
+    """A second utterance comes during the transcription; both are dropped: Listening again, with no sound 1."""
+    short = Utterance(audio=b"\x00" * 32000, speech_ms=736, reason="pause")
+
+    async def scenario(rig: Rig) -> None:
+        rig.voice.start_connection()
+        rig.transcriber.gate = asyncio.Event()
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "Thanks, bye boy.", "Tak, spróbuj."
+        assert rig.voice.utterance("7", short)
+        await asyncio.sleep(0.05)                       # the utterance is in the transcription
+        assert rig.voice.state == client_module.TRANSCRIBING
+        assert rig.voice.utterance("7", short)          # the recording goes on during the transcription
+        rig.transcriber.gate.set()
+        await wait_listening(rig.voice)
+        assert rig.front.states == [client_module.TRANSCRIBING, client_module.LISTENING]
+        assert "<listen>" not in rig.front.spoken and rig.broker.commands == []
+
+    run(tmp_path, scenario)
+
+
+def test_speech_during_the_transcription_discards_its_result(tmp_path: Path) -> None:
+    """A notice plays while the utterance is transcribed: Speaking, and the result is discarded."""
+    async def scenario(rig: Rig) -> None:
+        rig.voice.start_connection()
+        rig.transcriber.gate = asyncio.Event()
+        assert rig.voice.utterance("7", UTTERANCE)
+        await asyncio.sleep(0.05)
+        session = rig.voice.agents.session_id
+        assert session is not None
+        gate = rig.transcriber.gate
+        assert gate is not None
+        record = rig.voice.front.on_state
+
+        def on_state(state: str) -> None:
+            record(state)
+            if state == client_module.SPEAKING:
+                gate.set()                              # the transcription ends while the notice plays
+        rig.voice.front.on_state = on_state             # type: ignore[method-assign]
+        rig.broker.push(session, "notice", {"agent": rig.voice.agents.agent, "session": session,
+                                            "kind": "background_result", "command_id": None,
+                                            "text": "A background result.", "language": "en"})
+        await asyncio.wait_for(gate.wait(), 5)
+        assert not rig.voice.utterance("7", UTTERANCE)   # no recording during the speech
+        await wait_listening(rig.voice)
+        assert rig.broker.commands == [] and "<work>" not in rig.front.spoken
+        assert rig.front.states[:2] == [client_module.TRANSCRIBING, client_module.SPEAKING]
+        folder = next((tmp_path / "recordings").iterdir())
+        first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert (first["kind"], first["raw_text"]) == ("discarded", "git push the branch")
 
     run(tmp_path, scenario)
 
@@ -380,7 +435,8 @@ def test_guard_drops_input_without_the_phrase_or_without_a_command_silently(tmp_
         rig.voice.utterance("7", UTTERANCE)                  # the guard phrase with no command
         await wait_listening(rig.voice)
         assert rig.broker.commands == [] and rig.front.shown == []
-        assert rig.front.spoken == [] and rig.front.states == []        # no sound, no message, no Working
+        assert rig.front.spoken == []                                     # no sound, no message
+        assert rig.front.states == [client_module.TRANSCRIBING, client_module.LISTENING] * 2     # no Working
         rig.transcriber.raw_text = "Gustav, delete the branch."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)

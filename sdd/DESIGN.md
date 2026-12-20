@@ -253,7 +253,7 @@ Conversation part:
 | Component | Responsibility |
 | --- | --- |
 | conversation API (`conversation`) | The class of a conversation and the protocol `FrontEnd` (section 6.2.1). The only entry of a front end for the work of one conversation. |
-| pipeline (`conversation`) | The states Listening, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
+| pipeline (`conversation`) | The states Listening, Transcribing, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
 | `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). **MISSING:** the selection ([#61](https://github.com/npstash/gustav_voice_code/issues/61)). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
 | owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). **MISSING:** the implementation ([#16](https://github.com/npstash/gustav_voice_code/issues/16)). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
@@ -714,7 +714,7 @@ Conversation part, one for each conversation:
 | Function | Description |
 | --- | --- |
 | Segmenter | Makes a segmenter for a speaker of the conversation (section 5.1). The front end gives it 16 kHz mono PCM. |
-| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation stays in Listening during the transcription. A dropped utterance (REQ-161) changes nothing. Then the conversation runs the owner check and the guard. An input that the guard drops, or with no command, changes nothing (REQ-021, REQ-025). An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). The command does not wait for the end of sound 2. An utterance whose conversation is no longer in Listening or has no voice connection when its turn comes, or before it is accepted, is discarded with no sound. A failed transcription also sets Working and discards the speech after the utterance (REQ-020). Then the conversation sends the command with the mode `voice` (section 7.1). |
+| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation is in Transcribing while an utterance waits or is transcribed, and it records the speech after it. It takes a new utterance in Listening and in Transcribing. A dropped utterance (REQ-161) gives Listening again when no transcription is open, with no sound 1 and with the speech that was recorded after it. Then the conversation runs the owner check and the guard. An input that the guard drops, or with no command, is the same as a dropped utterance (REQ-021, REQ-025). An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). The command does not wait for the end of sound 2. An utterance whose conversation is no longer in Listening or Transcribing, e.g. it speaks, or has no voice connection when its turn comes, or before it is accepted, is discarded with no sound (REQ-014). A failed transcription also sets Working and discards the speech after the utterance (REQ-020). Then the conversation sends the command with the mode `voice` (section 7.1). |
 | Speech while working | Takes the audio of a speaker while the agent works. Speech gives the latest status at once (REQ-037). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
@@ -1061,10 +1061,13 @@ sequenceDiagram
     LK->>LB: audio of the track microphone
     LB->>LB: AudioStream 16 kHz mono, segmenter of the user, end of the utterance
     LB->>VC: the utterance
+    VC->>LB: state Transcribing
+    LB->>LK: content item state
+    LK->>APP: content item state
     VC->>AS: POST /v1/audio/transcriptions
     AS-->>VC: result
-    VC->>VC: filters of made-up texts (a dropped utterance ends here)
-    VC->>VC: owner check and guard (a dropped input ends here)
+    VC->>VC: filters of made-up texts (a dropped utterance ends here: state Listening)
+    VC->>VC: owner check and guard (a dropped input ends here: state Listening)
     VC->>LB: sound 2, state Working
     LB->>LK: sound 2 on the track speech, content item state
     LK->>APP: sound 2, content item state
@@ -1403,7 +1406,7 @@ State of each conversation:
 | Guard values | memory | The guard values of the connection: on, off or the configuration; a phrase or the configuration |
 | Replay | memory | The ID of the history entry that is replayed or waits for it, or none |
 | Connection | memory | No connection, or a voice connection |
-| Conversation state | memory | Listening, Working or Speaking |
+| Conversation state | memory | Listening, Transcribing, Working or Speaking |
 | Current language | memory | The language of the last reply, at start DEFAULT_LANGUAGE (`en`) |
 | Latest status | memory | The last `status` event of the agent session |
 | Current agent | state file | The name of the current agent of the conversation |
@@ -1685,7 +1688,7 @@ RPC errors of livekit_bot:
 | | `load` | integer | The load number of the Hello of the item (section 6.1) |
 | | `seq` | integer | 1 for the first item of a load, then +1 for each item, with no gap: the receiver puts the items in this order |
 | | `time` | string | UTC, ISO 8601 with milliseconds: the time of the event |
-| `state` | `state` | string | `Listening`, `Working` or `Speaking` |
+| `state` | `state` | string | `Listening`, `Transcribing`, `Working` or `Speaking` |
 | | `muted` | boolean | The track `microphone` of the app is muted |
 | | `hold` | boolean | A hold of the speech is active (REQ-191) |
 | | `replay` | integer? | The ID of the entry whose replay plays or waits; `null` without a replay (REQ-193) |

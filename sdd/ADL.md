@@ -561,3 +561,4 @@
 - 20261220-07 Nestor 4329f4df6507 The guard phrase of the app uses the Python syntax of regular expressions; the app checks it before it sends it
 - 20261220-08 Nestor 4329f4df6507 A guard phrase of the app that is not valid gives a WARNING, and the configuration applies; without guard values of the app, the configuration applies
 - 20261220-09 Nestor 4329f4df6507 The RPC call of the hold is removed completely; the room protocol stays at version 1
+- 20261220-10 Nestor f599d2bcb21e The conversation has the state Transcribing from the end of an utterance until its result, and records speech in Listening and Transcribing; speech of the voice client during Transcribing gives Speaking and discards a result that comes during it

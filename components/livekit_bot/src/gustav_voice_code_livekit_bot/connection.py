@@ -14,7 +14,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
 
 from gustav_voice_code_voice_client import logs
-from gustav_voice_code_voice_client.client import (LISTENING, SPEAKING, Conversation, SpeechOff, UnknownEntry,
+from gustav_voice_code_voice_client.client import (RECORDING_STATES, SPEAKING, Conversation, SpeechOff, UnknownEntry,
                                                    VoiceClient)
 from gustav_voice_code_voice_client.commands import (CommandError, CommandOutput, NotAllowed, UnknownChoice,
                                                      UnknownCommand)
@@ -481,7 +481,7 @@ class Connection:
         conversation = self.conversation
         if identity != self.user or conversation is None or not self._hello or self.is_muted:
             return
-        if conversation.state == LISTENING:
+        if conversation.state in RECORDING_STATES:
             utterance = conversation.segmenter(self.user).feed(pcm16k, time.monotonic())
             if utterance is not None:
                 conversation.utterance(self.user, utterance)
@@ -492,10 +492,10 @@ class Connection:
         """End an utterance when no audio frame comes: silence, a mute and a lost path all give no frames."""
         while True:
             await asyncio.sleep(SEGMENT_CHECK_S)
-            if conversation.state != LISTENING:
+            if conversation.state not in RECORDING_STATES:
                 continue
             utterance = conversation.segmenter(self.user).check(time.monotonic())
-            if utterance is not None and conversation.state == LISTENING:
+            if utterance is not None and conversation.state in RECORDING_STATES:
                 conversation.utterance(self.user, utterance)
 
     def attributes(self, identity: str, attributes: Mapping[str, str]) -> None:

@@ -16,8 +16,8 @@ from gustav_agent_broker_client import messages
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import downloader, history, logs, recording, settings
-from gustav_voice_code_voice_client.conversation import (LISTENING, SPEAKING, WORKING, Conversation, FrontEnd,
-                                                         SpeechOff, UnknownEntry)
+from gustav_voice_code_voice_client.conversation import (LISTENING, RECORDING_STATES, SPEAKING, TRANSCRIBING, WORKING,
+                                                         Conversation, FrontEnd, SpeechOff, UnknownEntry)
 from gustav_voice_code_voice_client.credentials import (CredentialStore, CredentialStoreError, Credentials, SecretRef,
                                                         from_config, open_store)
 from gustav_voice_code_voice_client.plan import ModelPlan
@@ -175,5 +175,6 @@ def prepare(load: Callable[[], cfg.ConfigFile] = settings.load,
     return conf, creds, store
 
 
-__all__ = ["Conversation", "FrontEnd", "LISTENING", "SPEAKING", "SpeechOff", "UnknownEntry", "VoiceClient", "WORKING",
+__all__ = ["Conversation", "FrontEnd", "LISTENING", "RECORDING_STATES", "SPEAKING", "SpeechOff", "TRANSCRIBING",
+           "UnknownEntry", "VoiceClient", "WORKING",
            "download_main", "fetch_models", "prepare"]
