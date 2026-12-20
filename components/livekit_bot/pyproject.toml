@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustav-voice-code-livekit-bot"
-version = "0.2.9"
+version = "0.2.10"
 description = "The front end of the app of gustav_voice_code, through a LiveKit server."
 requires-python = ">=3.12"
 # The pins are in requirements.txt and requirements-sdk.txt.

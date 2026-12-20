@@ -1,5 +1,10 @@
 # Releases
 
+## 0.2.10 — 2026-12-20 — ede7290752ce
+
+### Functional changes
+- The default guard phrase needs only "Gustav" or "Gustaw" at the start; the words after it are the command (REQ-021).
+
 ## 0.2.9 — 2026-12-20 — c8d8f55a8fd7
 
 ### Functional changes
