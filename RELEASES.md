@@ -1,5 +1,11 @@
 # Releases
 
+## 0.3.0 — 2026-12-20 — e1f2f4133582
+
+### Functional changes
+- The conversation has the new state Transcribing, from the end of an utterance until its result. The voice client records the speech after the utterance in this time. A dropped utterance gives Listening again, with no sound 1 (REQ-014, REQ-162, REQ-176).
+- The app gets the state Transcribing. An app before 0.4.0 shows it as an unknown state.
+
 ## 0.2.11 — 2026-12-20 — 2943743b4dcd
 
 ### Functional changes
