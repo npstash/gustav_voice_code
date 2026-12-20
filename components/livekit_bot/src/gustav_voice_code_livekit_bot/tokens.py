@@ -25,7 +25,8 @@ class TokenMaker:
 
     def _token(self, identity: str, room: str, ttl_s: float) -> str:
         grants = api.VideoGrants(room_join=True, room=room, can_publish=True, can_subscribe=True,
-                                 can_publish_data=True, can_publish_sources=["microphone"])
+                                 can_publish_data=True, can_publish_sources=["microphone"],
+                                 can_update_own_metadata=True)
         return (api.AccessToken(api_key=self._api_key, api_secret=self._api_secret)
                 .with_identity(identity)
                 .with_ttl(datetime.timedelta(seconds=ttl_s))

@@ -6,7 +6,7 @@ A message with a missing required field or a wrong type is refused with MessageE
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from gustav_agent_broker_client import Chat
@@ -17,8 +17,12 @@ from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clea
 PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
 HELLO, TYPED, RUN = "voice_code.hello", "voice_code.typed", "voice_code.run"
-HOLD, REPLAY = "voice_code.hold", "voice_code.replay"
-METHODS = (HELLO, TYPED, RUN, HOLD, REPLAY)
+REPLAY = "voice_code.replay"
+METHODS = (HELLO, TYPED, RUN, REPLAY)
+# The participant attributes of the app.
+HOLD_ATTRIBUTE = "voice_code.hold"
+GUARD_ENABLED_ATTRIBUTE = "voice_code.guard_enabled"
+GUARD_PHRASE_ATTRIBUTE = "voice_code.guard_phrase"
 REQUEST_MAX = 64                       # the most characters of a request ID
 ENTRY_ID_MAX = 2 ** 63 - 1             # the largest ID that the history store can hold
 ITEM_MAX = 1024 * 1024                 # the most bytes of one text stream
@@ -138,12 +142,26 @@ class CommandRun:
 
 
 @dataclass(frozen=True)
-class Hold:
-    active: bool
+class AppAttributes:
+    """The participant attributes of the app. ``hold``: a hold of the speech. ``guard_enabled`` and
+    ``guard_phrase``: the guard values of the connection; None: the configuration of the service.
+
+    A missing or empty attribute has no value. A flag that is not "true" or "false" has no value.
+    """
+    hold: bool
+    guard_enabled: bool | None
+    guard_phrase: str | None
 
     @classmethod
-    def of(cls, body: JsonObject) -> Hold:
-        return cls(active=_flag(body=body, key="active"))
+    def of(cls, attributes: Mapping[str, str]) -> AppAttributes:
+        phrase = attributes.get(GUARD_PHRASE_ATTRIBUTE, "")
+        return cls(hold=_attribute_flag(value=attributes.get(HOLD_ATTRIBUTE, "")) is True,
+                   guard_enabled=_attribute_flag(value=attributes.get(GUARD_ENABLED_ATTRIBUTE, "")),
+                   guard_phrase=phrase or None)
+
+
+def _attribute_flag(value: str) -> bool | None:
+    return {"true": True, "false": False}.get(value)
 
 
 @dataclass(frozen=True)

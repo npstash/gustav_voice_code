@@ -603,10 +603,10 @@ Owner check:
 
 | Participant | Identity | Publishes |
 | --- | --- | --- |
-| The app | The user ID | The audio track `microphone`: Opus, with DTX and redundant audio (RED) as the SDK defaults. RPC calls to livekit_bot. |
+| The app | The user ID | The audio track `microphone`: Opus, with DTX and redundant audio (RED) as the SDK defaults. RPC calls to livekit_bot. Its participant attributes. |
 | livekit_bot | LIVEKIT_IDENTITY (`voice_code.bot`) | The audio track `speech`. Text streams to the app. Answers to the RPC calls. |
 
-- The room of a user is `voice_code.<user ID>`. A token of the app allows only its room, with its user ID as identity: join, publish from the source `microphone`, publish data and subscribe.
+- The room of a user is `voice_code.<user ID>`. A token of the app allows only its room, with its user ID as identity: join, publish from the source `microphone`, publish data, subscribe and update its own participant attributes.
 - The token of livekit_bot allows the room that it joins: join, publish audio, publish data and subscribe. livekit_bot makes a new token for each join.
 - A join with an identity that is already in the room ends the earlier participant. Thus a new connection of the user replaces the earlier one (REQ-172, flow 7.9).
 - A `.` is not a character of a user ID. Thus no user ID is LIVEKIT_IDENTITY.
@@ -616,9 +616,9 @@ Owner check:
 | Hello | app → livekit_bot | RPC `voice_code.hello` | `Hello` → `Welcome` | The first call after each join. Gives the protocol version. The answer gives the conversation. Then livekit_bot sends the start items (flow 7.7). Before Hello, livekit_bot sends no item and plays no audio. |
 | Typed command | app → livekit_bot | RPC `voice_code.typed` | `TypedCommand` → `Accepted` | A typed command of the conversation (REQ-177). The answer comes at once. The content items `entry` and `delivery` follow. |
 | Command run | app → livekit_bot | RPC `voice_code.run` | `CommandRun` → `Accepted` | Runs a command of the list of the conversation, with its choice and its value (REQ-178). The content item `command_output` gives the output. |
-| Hold | app → livekit_bot | RPC `voice_code.hold` | `Hold` → `Accepted` | The start or the end of a hold of the speech, e.g. for a phone call of the user (REQ-191, flow 7.13). |
 | Replay | app → livekit_bot | RPC `voice_code.replay` | `Replay` → `Accepted` | The start or the stop of the replay of a conversation entry (REQ-193, flow 7.14). |
 | Content item | livekit_bot → app | Text stream, topic `voice_code.content` | `ContentItem` | One item in each text stream: `state`, `entry`, `history_end`, `delivery`, `catalog` or `command_output` (REQ-176, REQ-184). |
+| App attributes | app → livekit_bot | Participant attributes of the app | `AppAttributes` | The state that the app owns: the hold of the speech (REQ-191, flow 7.13) and the guard values (REQ-195). |
 
 - LiveKit keeps the order of the text streams of one sender, but an SDK can give two text streams, or two RPC calls, to its handlers at the same time. Thus no side depends on the arrival order of two streams or of two calls. The receiver puts the content items in the order of `seq`.
 - `seq` is 1 for the first content item of each load and increases by 1 for each sent item, with no gap and no reuse. An item that is not sent takes no number.
@@ -637,14 +637,16 @@ Owner check:
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent: livekit_bot writes a WARNING. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
 - The mute of the track `microphone` is a track event of LiveKit, not a message (REQ-175). The state item shows it.
-- A hold needs a Hello before it. The value that the hold has changes nothing. The answer comes at once; a state item with the new `hold` follows. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends `voice_code.hold` with `active` true again after each Welcome while its phone call is active.
+- The participant attributes of the app are state, not messages. livekit_bot reads them at each join of the app and at each change. It applies them at each Hello and at each change after it. A change before the first Hello applies at the Hello. A new participant of the app starts with its own attributes. The end of the connection ends the hold and the guard values.
+- A change of the hold gives a state item with the new `hold`. The value that the hold has changes nothing.
+- The guard values apply from the next utterance. A missing or empty attribute, or a flag that is not `true` or `false`, has no value: the configuration of the service applies (REQ-195).
 - At the start of a hold, livekit_bot clears the audio of the track `speech` that waits.
 - During a hold, livekit_bot plays no audio: no output waits for the room. Thus PLAY_MARGIN (10 s) does not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
-- The first outputs after a Hello wait for the first load. A hold that comes in this time drops them.
+- The first outputs after a Hello wait for the first load. A hold that the app set before the Hello drops them.
 - Sound 1 at the end of the first load comes only when the state is not Speaking.
 - A replay needs a Hello before it. The ID is the `id` of a content item `entry`: the ID of the history store. livekit_bot reads the entry from the history store before it answers. A state item with the new `replay` follows. The value `null` tells that the replay ended or was stopped.
 - The stop of a replay that does not play or wait changes nothing. At the stop of a replay that plays, livekit_bot clears the audio of the track `speech` that waits.
-- A livekit_bot before the version 0.1.3 does not know `voice_code.hold`, and one before 0.2.0 does not know `voice_code.replay`: it refuses the call with `bad_request`. Before 0.2.0, a hold keeps outputs and plays them after its end.
+- A livekit_bot before the version 0.2.0 does not know `voice_code.replay`: it refuses the call with `bad_request`.
 - Without a Hello in HELLO_WAIT (10 s) after the join, livekit_bot writes a WARNING and waits further. It sends nothing.
 
 **livekit_bot: LiveKit server.** livekit_bot is a participant of the LiveKit server through the LiveKit Python SDK. The deployment project of the target host holds the server (section 9.5).
@@ -717,6 +719,7 @@ Conversation part, one for each conversation:
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
+| Guard | Sets the guard values of the connection: the guard on or off and the guard phrase (REQ-195). A value that is not given is the value of the configuration. The values apply from the next utterance. A phrase that is not a valid regular expression gives a WARNING; then the phrase of the configuration applies. The end of the connection clears the values. livekit_bot uses it for the app; discord_bot does not use it. |
 | Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, and gives its text as a `reply` to the channel `voice` only. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
@@ -1300,15 +1303,15 @@ sequenceDiagram
     participant VC as Voice client, conversation
     participant AB as Agent Broker
     Note over APP,VC: a reply plays, the state is Speaking
-    APP->>LK: RPC voice_code.hold (active true)
-    LK->>LB: hold (active true)
+    APP->>LK: participant attribute voice_code.hold true
+    LK->>LB: attributes changed
     LB->>VC: hold of the conversation starts
     VC->>LB: cancel of the playback of the reply
     LB->>LK: clear the audio of the track speech
     VC->>VC: drop the reply, state Listening, no sound 1
     VC->>LB: state Listening, hold true
-    LB->>LK: Accepted, content item state
-    LK->>APP: Accepted, content item state
+    LB->>LK: content item state
+    LK->>APP: content item state
     AB-->>VC: SSE notice (background result)
     VC->>LB: output notice
     LB->>LK: content item entry (notice)
@@ -1324,17 +1327,17 @@ sequenceDiagram
     participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client, conversation
-    APP->>LK: RPC voice_code.hold (active false)
-    LK->>LB: hold (active false)
+    APP->>LK: participant attribute voice_code.hold false
+    LK->>LB: attributes changed
     LB->>VC: hold of the conversation ends
     VC->>LB: state Listening, hold false
-    LB->>LK: Accepted, content item state
-    LK->>APP: Accepted, content item state
+    LB->>LK: content item state
+    LK->>APP: content item state
 ```
 
 - The hold is the operation "Hold" of the conversation API (section 6.2.1). The channel `voice` of the conversation does the work (REQ-190).
 - The content items of the entries go to the app during the hold, as in flow 7.8. Only the speech is dropped.
-- A Hello or the end of the connection ends the hold. The app sends the hold again after each Welcome while the call is active. The speech waits for the first load (section 6.1): thus nothing is played before this hold.
+- Each Hello applies the hold attribute again. The end of the connection ends the hold. The app sets the attribute before its Hello. The speech waits for the first load (section 6.1): thus nothing is played before this hold.
 
 ### 7.14 Replay of an entry
 
@@ -1397,6 +1400,7 @@ State of each conversation:
 | Key and user | memory | `<front end ID>/<user ID>` and the user ID |
 | Options | memory | The history store on or off; the administrator flag |
 | Hold | memory | The hold of the speech of the connection, on or off |
+| Guard values | memory | The guard values of the connection: on, off or the configuration; a phrase or the configuration |
 | Replay | memory | The ID of the history entry that is replayed or waits for it, or none |
 | Connection | memory | No connection, or a voice connection |
 | Conversation state | memory | Listening, Working or Speaking |
@@ -1649,17 +1653,24 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | | `command` | string | The ID of a command of the catalog |
 | | `choice` | integer? | The number of a choice of the last output of this command |
 | | `value` | string? | The value of the choice, e.g. a log level or a configuration value |
-| `Hold` | `active` | boolean | `true` starts the hold of the speech, `false` ends it |
 | `Replay` | `entry` | integer | The `id` of a content item `entry`, at least 1 |
 | | `active` | boolean | `true` starts the replay, `false` stops it |
-| `Accepted` | `request` | string? | The ID of the call; `null` for a hold and a replay |
+| `Accepted` | `request` | string? | The ID of the call; `null` for a replay |
+
+**Participant attributes of the app** (`AppAttributes`). Each value is a text:
+
+| Attribute | Value | Content |
+| --- | --- | --- |
+| `voice_code.hold` | `true` or `false` | `true`: a hold of the speech (REQ-191). Another value or no value: no hold |
+| `voice_code.guard_enabled` | `true` or `false` | The guard on or off for this connection (REQ-195). Another value or no value: GUARD_ENABLED of the configuration |
+| `voice_code.guard_phrase` | text | The guard phrase for this connection, as a Python regular expression (REQ-195). Empty or no value: GUARD_PHRASE of the configuration |
 
 RPC errors of livekit_bot:
 
 | Code | Name | Meaning |
 | --- | --- | --- |
 | 2001 | `bad_request` | The payload does not agree with its schema, the caller is not the user of the room, or livekit_bot is not in the room |
-| 2002 | `no_hello` | A call other than Hello before Hello, e.g. a hold |
+| 2002 | `no_hello` | A call other than Hello before Hello, e.g. a typed command |
 | 2003 | `unsupported_protocol` | The protocol version of Hello is not `1` |
 | 2004 | `not_allowed` | A global command of a user that is not an administrator, or a call of a user that does not exist any more |
 | 2005 | `unknown_command` | The command ID or the choice is not in the catalog of the conversation |

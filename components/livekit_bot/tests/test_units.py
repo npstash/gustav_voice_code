@@ -233,7 +233,8 @@ def test_a_token_allows_only_the_room_of_its_user() -> None:
     claims = jwt.decode(maker.app_token(user="owner"), API_SECRET, algorithms=["HS256"])
     assert (claims["iss"], claims["sub"]) == (API_KEY, "owner")
     assert claims["video"] == {"roomJoin": True, "room": "voice_code.owner", "canPublish": True,
-                               "canSubscribe": True, "canPublishData": True, "canPublishSources": ["microphone"]}
+                               "canSubscribe": True, "canPublishData": True, "canPublishSources": ["microphone"],
+                               "canUpdateOwnMetadata": True}
     assert 55 <= claims["exp"] - claims["nbf"] <= 65              # TOKEN_TTL
     bot = jwt.decode(maker.bot_token(user="owner"), API_SECRET, algorithms=["HS256"])
     assert (bot["sub"], bot["video"]["room"]) == (BOT_IDENTITY, "voice_code.owner")
@@ -280,11 +281,15 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
                                 agent_state="working", chat=None, status=("editing a.py", "en"))
     assert state == {"type": "state", "state": "Working", "muted": True, "hold": True, "replay": 7,
                      "agent": "claude", "agent_state": "working", "chat": None, "status": "editing a.py", "status_language": "en"}
-    assert messages.Hold.of(body={"active": False, "later": 1}) == messages.Hold(active=False)
-    bad_holds: list[JsonObject] = [{}, {"active": 1}, {"active": "true"}, {"active": None}]
-    for bad in bad_holds:
-        with pytest.raises(MessageError):
-            messages.Hold.of(body=bad)
+    assert messages.AppAttributes.of(attributes={}) == messages.AppAttributes(
+        hold=False, guard_enabled=None, guard_phrase=None)
+    assert messages.AppAttributes.of(attributes={
+        "voice_code.hold": "true", "voice_code.guard_enabled": "false", "voice_code.guard_phrase": "^go",
+        "other": "x"}) == messages.AppAttributes(hold=True, guard_enabled=False, guard_phrase="^go")
+    assert messages.AppAttributes.of(attributes={
+        "voice_code.hold": "yes", "voice_code.guard_enabled": "True", "voice_code.guard_phrase": ""}) == \
+        messages.AppAttributes(hold=False, guard_enabled=None, guard_phrase=None)
+    assert messages.HOLD_ATTRIBUTE not in messages.METHODS
     assert messages.Replay.of(body={"entry": 7, "active": True, "later": 1}) == messages.Replay(entry=7, active=True)
     bad_replays: list[JsonObject] = [{}, {"entry": 7}, {"active": True}, {"entry": "7", "active": True},
                                      {"entry": True, "active": True}, {"entry": 0, "active": True},

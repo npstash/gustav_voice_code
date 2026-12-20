@@ -118,8 +118,14 @@ class FakeServer:
         """The app of a user joins its room. Return the ID of its presence."""
         self._sid += 1
         sid = f"PA_{self._sid}"
-        self.sessions[f"voice_code.{user}"].events.participant_joined(user, sid)
+        events = self.sessions[f"voice_code.{user}"].events
+        events.participant_joined(user, sid)
+        events.attributes(user, {})                 # as the SDK: the attributes of the new presence
         return sid
+
+    def app_attributes(self, user: str, attributes: dict[str, str]) -> None:
+        """The app of a user sets its participant attributes: all of them."""
+        self.sessions[f"voice_code.{user}"].events.attributes(user, attributes)
 
     def app_leave(self, user: str, sid: str) -> None:
         self.sessions[f"voice_code.{user}"].events.participant_left(user, sid)

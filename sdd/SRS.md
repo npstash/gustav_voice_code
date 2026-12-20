@@ -604,7 +604,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   1. livekit_bot shall check the user ID and the password with the user store.
   2. livekit_bot shall join the room of the user (REQ-171), if it is not in the room.
   3. livekit_bot shall answer with the address of the LiveKit server, the name of the room and a token.
-- The token allows only the room of the user, with the user ID as identity: publish audio, publish data and subscribe. A join with it is possible during TOKEN_TTL (60 s).
+- The token allows only the room of the user, with the user ID as identity: publish audio, publish data, subscribe and set its own participant attributes. A join with it is possible during TOKEN_TTL (60 s).
 - **Exception Flow:**
   - The user ID is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
   - The limit of failed logins refuses the login (REQ-170) → the answer tells the block and the time until its end.
@@ -681,10 +681,20 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-191 — Hold from the app
 
-- **Trigger:** The app tells livekit_bot the start or the end of a hold of the speech, e.g. at the start and at the end of a phone call.
-- **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. The hold belongs to the connection: each Hello and each end of the connection ends it. The app sends the hold again after each Hello while its phone call is active.
-- **Exception Flow:** The app sends the hold before Hello → livekit_bot refuses the call.
+- **Trigger:** The app sets or clears its hold of the speech, e.g. at the start and at the end of a phone call.
+- **Basic Flow:** livekit_bot shall start or end the hold of the conversation of the user (REQ-190). The state of the conversation (REQ-176) shall show the hold. livekit_bot shall apply the hold of the app at each Hello and at each change after it. The end of the connection ends the hold.
+- **Alternative Flow:** The app sets the hold before Hello → the hold starts at Hello.
 - During a hold, no output waits for the room. Thus the time limits of the audio end no output and no connection because of the hold.
+
+#### REQ-195 — Guard from the app
+
+- **Trigger:** The app sets or clears its guard values: the guard on or off, and the guard phrase.
+- **Basic Flow:** livekit_bot shall give the guard values of the app to the conversation of the user. A value of the app shall replace GUARD_ENABLED (false) or GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) for this connection, from the next utterance. livekit_bot shall apply the values at each Hello and at each change after it.
+- **Alternative Flow:**
+  - The app gives no value → the configuration of the service applies.
+  - The end of the connection → the configuration of the service applies until the next Hello.
+- **Exception Flow:** The guard phrase of the app is not a valid regular expression → GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) of the configuration applies, and the voice client logs a WARNING.
+- The guard values of the app do not change the configuration and the other conversations.
 
 #### REQ-193 — Replay from the app
 

@@ -6,6 +6,7 @@ A text goes to one participant as one text stream. An RPC call of a participant 
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol
 
 from gustav_voice_code_voice_client.pcm import Pcm
@@ -31,6 +32,10 @@ class RoomEvents(Protocol):
 
     def muted(self, identity: str, muted: bool) -> None:
         """The audio track of a participant is muted or not muted."""
+        ...
+
+    def attributes(self, identity: str, attributes: Mapping[str, str]) -> None:
+        """All participant attributes of a participant: at its join and after each change."""
         ...
 
     def disconnected(self) -> None:

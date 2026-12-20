@@ -262,7 +262,7 @@ def test_a_call_after_the_leave_event_of_its_app_makes_no_presence_that_stays(
         await until(lambda: not connection.present, timeout=2)
         assert not conversation.connected and session.sent[start:] == []         # no item went to a gone app
 
-        assert await code_of(rig.server.call(OWNER, messages.HOLD, {"active": True})) \
+        assert await code_of(rig.server.call(OWNER, messages.TYPED, {"request": "r9", "text": "x"})) \
             == messages.NO_HELLO                                                 # another call after the leave
         assert connection.present
         await until(lambda: not connection.present, timeout=2)
@@ -1006,13 +1006,11 @@ def test_a_hold_of_the_app_drops_the_speech(tmp_path: Path, store: CredentialSto
         logging.getLogger(logs.ROOT).addHandler(Collector(level=logging.INFO))
         session = await rig.login(user=OWNER)
         rig.server.app_join(user=OWNER)
-        assert await code_of(rig.server.call(OWNER, messages.HOLD, {"active": True})) == messages.NO_HELLO
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "yes"})       # no flag: no hold
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         conversation = conversation_of(rig, OWNER)
         await until(lambda: "<listen>" in session.played)
-        bad_holds: list[JsonObject] = [{}, {"active": "yes"}, {"active": 1}]
-        for bad in bad_holds:
-            assert await code_of(rig.server.call(OWNER, messages.HOLD, bad)) == messages.BAD_REQUEST
+
         def states(start: int) -> list[tuple[JsonValue, JsonValue]]:
             return [(i["state"], i["hold"]) for i in session.items()[start:] if i["type"] == "state"]
 
@@ -1020,8 +1018,8 @@ def test_a_hold_of_the_app_drops_the_speech(tmp_path: Path, store: CredentialSto
         session.played.clear()
 
         start = len(session.items())
-        assert await rig.server.call(OWNER, messages.HOLD, {"active": True}) == {"request": None}
-        assert await rig.server.call(OWNER, messages.HOLD, {"active": True}) == {"request": None}     # harmless
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "true"})
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "true"})      # harmless
         await until(lambda: states(start) == [("Listening", True)])
         assert await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"}) == {
             "request": "r1"}
@@ -1033,7 +1031,7 @@ def test_a_hold_of_the_app_drops_the_speech(tmp_path: Path, store: CredentialSto
         assert all(hold is True for _, hold in states(start))
 
         start = len(session.items())
-        assert await rig.server.call(OWNER, messages.HOLD, {"active": False}) == {"request": None}
+        rig.server.app_attributes(OWNER, {})                     # no attribute: no hold
         await until(lambda: states(start) == [("Listening", False)])
         await asyncio.sleep(0.2)
         assert session.played == [] and rig.rig.voices.made == []            # nothing is spoken later
@@ -1062,7 +1060,7 @@ def test_a_hold_cuts_the_audio_that_plays_and_no_limit_ends_the_connection(tmp_p
         await until(lambda: not conversation.agent_working)      # the state is Speaking only for the audio
         await asyncio.sleep(0.1)
         start = len(session.items())
-        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "true"})
         await wait_listening(conversation)
         assert session.cleared == cleared + 1                    # the audio that waits is not played
         assert [(i["state"], i["hold"]) for i in session.items()[start:] if i["type"] == "state"] == [
@@ -1071,38 +1069,42 @@ def test_a_hold_cuts_the_audio_that_plays_and_no_limit_ends_the_connection(tmp_p
         await asyncio.sleep(1.3)                                 # longer than the limit of the playback
         assert conversation.connected and connection.session is session and not session.left
         assert session.played == ["en|reply to run it"]
-        await rig.server.call(OWNER, messages.HOLD, {"active": False})
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "false"})
         await asyncio.sleep(0.2)
         assert session.played == ["en|reply to run it"]          # the cut output is not played again
 
     run(tmp_path, store, scenario)
 
 
-def test_a_new_hello_ends_the_hold_and_speaks_nothing_of_it(tmp_path: Path, store: CredentialStore) -> None:
+def test_the_hold_attribute_applies_at_each_hello_and_ends_with_the_connection(tmp_path: Path,
+                                                                             store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
-        session, sid, _ = await rig.connect(user=OWNER)
+        session = await rig.login(user=OWNER)
+        sid = rig.server.app_join(user=OWNER)
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "true"})      # before the Hello
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         conversation = conversation_of(rig, OWNER)
-        await until(lambda: "<listen>" in session.played)
-        session.played.clear()
-        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        assert conversation.held
         await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "run it"})
         await until(lambda: any(i.get("text") == "reply to run it" for i in session.items()))
         await wait_listening(conversation)
+        await asyncio.sleep(0.3)
+        assert session.played == []                              # also no sound 1 of the first load
 
-        # The app sends Hello again in the call, then the hold at once: nothing is played.
+        # The app sends Hello again in the call: the attribute keeps the hold, and nothing is played.
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
-        assert not conversation.held
-        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        assert conversation.held
         await until(lambda: session.types().count("history_end") == 2)
         await asyncio.sleep(0.3)
-        assert session.played == [] and conversation.held
+        assert session.played == []
         assert [i["hold"] for i in session.items() if i["type"] == "state"][-1] is True      # the state of this load
 
-        # The connection ends in the call. The call is over at the next connect: only new outputs are spoken.
+        # The connection ends in the call. A new presence has no attributes: only new outputs are spoken.
         rig.bot.connection_of(user=OWNER)._hello_at -= JOIN_EVENT_WAIT_S     # the Hello is not a new one
         rig.server.app_leave(user=OWNER, sid=sid)
         assert not conversation.held and not conversation.connected
         rig.server.app_join(user=OWNER)
+        rig.server.app_attributes(OWNER, {})
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         await until(lambda: "<listen>" in session.played)
         await wait_listening(conversation)
@@ -1110,6 +1112,71 @@ def test_a_new_hello_ends_the_hold_and_speaks_nothing_of_it(tmp_path: Path, stor
         assert session.played == ["<listen>"]                                # sound 1 comes one time
 
     run(tmp_path, store, scenario)
+
+
+# --- guard of the app ----------------------------------------------------------------------------------------------
+
+def test_the_guard_attributes_of_the_app_replace_the_guard_of_the_configuration(tmp_path: Path,
+                                                                              store: CredentialStore) -> None:
+    records: list[logging.LogRecord] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    async def scenario(rig: BotRig) -> None:
+        logging.getLogger(logs.ROOT).addHandler(Collector(level=logging.WARNING))
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+
+        async def say(text: str) -> None:
+            assert conversation.utterance(OWNER, spoken_utterance(text))
+            await wait_listening(conversation)
+            await asyncio.sleep(0.05)
+
+        def spoken() -> list[JsonValue]:
+            return [i["text"] for i in session.items() if i["type"] == "entry" and i["kind"] == "spoken"]
+
+        await say("command 1")                                   # the guard of the configuration is off
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true",
+                                          messages.GUARD_PHRASE_ATTRIBUTE: "^go(?P<command>.*)"})
+        await say("command 2")                                   # no guard phrase: dropped
+        await say("Go, command 3")
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true",
+                                          messages.GUARD_PHRASE_ATTRIBUTE: "(go"})
+        await say("Go, command 4")                               # the phrase of the configuration applies
+        await say("Gustav, command 5")
+        assert any("is not valid" in record.getMessage() for record in records)
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "false"})
+        await say("command 6")
+        rig.server.app_attributes(OWNER, {})                     # the configuration again: the guard is off
+        await say("command 7")
+        assert spoken() == ["command 1", "command 3", "command 5", "command 6", "command 7"]
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_end_of_the_connection_ends_the_guard_values_of_the_app(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "false"})
+        await until(lambda: "<listen>" in session.played)
+        assert conversation.utterance(OWNER, spoken_utterance("command 1"))      # the guard is off for the app
+        await wait_listening(conversation)
+        rig.bot.connection_of(user=OWNER)._hello_at -= JOIN_EVENT_WAIT_S
+        rig.server.app_leave(user=OWNER, sid=sid)
+        rig.server.app_join(user=OWNER)
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: session.types().count("history_end") == 2)
+        assert conversation.utterance(OWNER, spoken_utterance("command 2"))      # the configuration: guard on
+        await wait_listening(conversation)
+        await asyncio.sleep(0.1)
+        assert [i["text"] for i in session.items() if i["type"] == "entry" and i["kind"] == "spoken"
+                and i.get("history") is not True] == ["command 1"]
+
+    run(tmp_path, store, scenario, changes={"guard.enabled": True})
 
 
 # --- replay of an entry --------------------------------------------------------------------------------------------
@@ -1124,7 +1191,7 @@ def test_the_app_starts_and_stops_a_replay_of_a_reply_and_sees_it_in_the_state(t
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         conversation = conversation_of(rig, OWNER)
         await until(lambda: "history_end" in session.types())
-        await rig.server.call(OWNER, messages.HOLD, {"active": True})
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "true"})
         await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "push to github"})
         await until(lambda: any(i.get("kind") == "reply" for i in session.items()))
         await wait_listening(conversation)
@@ -1132,7 +1199,7 @@ def test_the_app_starts_and_stops_a_replay_of_a_reply_and_sees_it_in_the_state(t
         assert isinstance(entry, int)
         start = {"entry": entry, "active": True}
         assert await code_of(rig.server.call(OWNER, messages.REPLAY, start)) == messages.SPEECH_OFF
-        await rig.server.call(OWNER, messages.HOLD, {"active": False})
+        rig.server.app_attributes(OWNER, {messages.HOLD_ATTRIBUTE: "false"})
         unknown: JsonObject = {"entry": 9999, "active": True}
         assert await code_of(rig.server.call(OWNER, messages.REPLAY, unknown)) == messages.UNKNOWN_ENTRY
         assert await code_of(rig.server.call(OWNER, messages.REPLAY, {"entry": "1", "active": True})) == \

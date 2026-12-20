@@ -2,7 +2,7 @@
 
 One object exists for each user of the app. It opens the conversation ``livekit/<user>`` with the history
 store. It gives the audio of the app to the segmenter of the user, plays the speech of the conversation,
-sends the content items and answers the RPC calls of the app. A new participant
+sends the content items, answers the RPC calls of the app and applies its participant attributes. A new participant
 with the identity of the user replaces the earlier one.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import itertools
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.client import (LISTENING, SPEAKING, Conversation, SpeechOff, UnknownEntry,
@@ -105,6 +105,7 @@ class Connection:
         self._greeted = False                      # the known presence sent a Hello already
         self._seen_until = 0.0                     # the end of the wait of the start items for a join event
         self.is_muted = False
+        self._attributes = messages.AppAttributes.of(attributes={})    # the last participant attributes of the app
         self._seq = 0
         self._load = 0                             # the number of the last Hello
         self._send_lock = asyncio.Lock()
@@ -189,6 +190,7 @@ class Connection:
         log_capture.info("The app of %s left its room", self.user)
         self._end(reason="the app left")
         self._sid = None
+        self._attributes = messages.AppAttributes.of(attributes={})
         self._touch()
 
     async def _rejoin_wait(self, wait_s: float) -> None:
@@ -344,10 +346,6 @@ class Connection:
             if method == messages.REPLAY:
                 await self._replay(conversation=conversation, replay=messages.Replay.of(body=body))
                 return messages.encode(messages.accepted(request=None))
-            if method == messages.HOLD:
-                hold = messages.Hold.of(body=body)
-                conversation.hold(active=hold.active)
-                return messages.encode(messages.accepted(request=None))
         except messages.MessageError as exc:
             raise RpcRefused(messages.BAD_REQUEST, str(exc)) from None
         raise RpcRefused(messages.BAD_REQUEST, f"no method {method}")
@@ -391,6 +389,7 @@ class Connection:
             self._wait_join_event()             # the time for the join event starts again at each Hello
         self._start_conversation(conversation=conversation)
         conversation.start_connection()
+        self._apply_attributes()
         log_capture.info("Hello of %s: app version %s", self.user, hello.app_version or "unknown")
         self._timer = asyncio.get_running_loop().create_task(self._segment_timer(conversation=conversation))
         if self._user_timer is None:            # the check of the presence, or a new one after an earlier Hello
@@ -498,6 +497,21 @@ class Connection:
             utterance = conversation.segmenter(self.user).check(time.monotonic())
             if utterance is not None and conversation.state == LISTENING:
                 conversation.utterance(self.user, utterance)
+
+    def attributes(self, identity: str, attributes: Mapping[str, str]) -> None:
+        """The participant attributes of the app changed. They apply now, or at the next Hello."""
+        if identity != self.user:
+            return
+        self._attributes = messages.AppAttributes.of(attributes=attributes)
+        self._apply_attributes()
+
+    def _apply_attributes(self) -> None:
+        """Give the hold and the guard values of the attributes to the conversation of the connection."""
+        conversation = self.conversation
+        if not self._hello or conversation is None:
+            return
+        conversation.set_guard(enabled=self._attributes.guard_enabled, phrase=self._attributes.guard_phrase)
+        conversation.hold(active=self._attributes.hold)
 
     def muted(self, identity: str, muted: bool) -> None:
         if identity != self.user or muted == self.is_muted:

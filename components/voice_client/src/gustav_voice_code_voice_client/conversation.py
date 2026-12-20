@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -166,6 +167,8 @@ class Conversation:
         self._sounds: set[asyncio.Task[None]] = set()     # sounds that play while the pipeline goes on
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
+        self._guard_enabled: bool | None = None     # the guard values of the connection; None: the configuration
+        self._guard_phrase: str | None = None
 
     # --- lifecycle -----------------------------------------------------------------------
 
@@ -216,12 +219,13 @@ class Conversation:
         log_capture.info("Connection of %s starts", self.key)
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording, a hold and a replay end. The utterances that wait are
+        """The voice connection ends. The recording, a hold, the guard values and a replay end. The utterances that wait are
         discarded. The conversation stays."""
         if not self.connected:
             return
         self._drop_replay()
         self._voice.hold(active=False)
+        self._guard_enabled = self._guard_phrase = None
         self.connected = False
         self.reset_segmenters()
         for job in self._drain_jobs():
@@ -256,6 +260,33 @@ class Conversation:
         self._update_state()
         if self.state == state:
             self.front.on_agent()               # a new state tells the hold too
+
+    # --- guard -----------------------------------------------------------------------------
+
+    def set_guard(self, *, enabled: bool | None, phrase: str | None) -> None:
+        """Set the guard values of this connection. They apply from the next utterance.
+
+        None: the value of the configuration. A phrase that is not a valid regular expression gives a WARNING;
+        then the phrase of the configuration applies. The end of the connection clears the values.
+        """
+        if phrase is not None:
+            try:
+                guard.compile_phrase(phrase)
+            except re.error as exc:
+                log_transcription.warning("Guard phrase of %s is not valid, the configuration applies: %s",
+                                          self.key, exc)
+                phrase = None
+        if (enabled, phrase) != (self._guard_enabled, self._guard_phrase):
+            log_transcription.info("Guard of %s: enabled %s, phrase %s", self.key,
+                                   "from the configuration" if enabled is None else enabled,
+                                   "from the configuration" if phrase is None else repr(phrase))
+        self._guard_enabled, self._guard_phrase = enabled, phrase
+
+    def _guard_values(self) -> tuple[bool, str]:
+        """The guard values that apply now: enabled and phrase."""
+        enabled = self.values.get_bool("guard.enabled") if self._guard_enabled is None else self._guard_enabled
+        phrase = self.values.get_str("guard.phrase") if self._guard_phrase is None else self._guard_phrase
+        return enabled, phrase
 
     # --- replay ----------------------------------------------------------------------------
 
@@ -592,9 +623,9 @@ class Conversation:
             self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models)
             return
         text = raw
-        if self.values.get_bool("guard.enabled"):
-            guarded = guard.apply(raw=raw, phrase=self.values.get_str("guard.phrase"),
-                                  fillers=self.shared.languages.all_fillers())
+        guard_enabled, guard_phrase = self._guard_values()
+        if guard_enabled:
+            guarded = guard.apply(raw=raw, phrase=guard_phrase, fillers=self.shared.languages.all_fillers())
             if guarded is None:
                 # Like a dropped utterance: no sound, no message, no conversation entry.
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)

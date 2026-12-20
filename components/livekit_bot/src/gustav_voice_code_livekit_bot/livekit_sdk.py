@@ -41,6 +41,7 @@ class LivekitSession:
         room.on("track_unsubscribed", self._logged(self._unsubscribed))
         room.on("track_muted", self._logged(self._muted))
         room.on("track_unmuted", self._logged(self._unmuted))
+        room.on("participant_attributes_changed", self._logged(self._attributes_changed))
         room.on("disconnected", self._logged(self._disconnected))
         room.on("reconnecting", self._logged(self._broken))
 
@@ -78,6 +79,11 @@ class LivekitSession:
 
     def _joined(self, participant: rtc.RemoteParticipant) -> None:
         self._events.participant_joined(participant.identity, participant.sid)
+        self._events.attributes(participant.identity, participant.attributes)
+
+    def _attributes_changed(self, changed_attributes: dict[str, str], participant: rtc.Participant) -> None:
+        if participant.identity != self._room.local_participant.identity:
+            self._events.attributes(participant.identity, participant.attributes)
 
     def _left(self, participant: rtc.RemoteParticipant) -> None:
         self._events.participant_left(participant.identity, participant.sid)

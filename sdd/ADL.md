@@ -556,3 +556,8 @@
 - 20261220-02 Nestor e4bf5cb0f91c An input with no command after the guard is dropped in the same way
 - 20261220-03 Nestor e4bf5cb0f91c The spoken messages incomplete and no_command are removed; the other messages stay
 - 20261220-04 Nestor 339ba2fb9a70 The default guard phrase needs only Gustav or Gustaw at the start; the words after it are the command
+- 20261220-05 Nestor 4329f4df6507 The app gives its guard values to the service; they replace the guard configuration only for the conversation of the app, from the next utterance
+- 20261220-06 Nestor 4329f4df6507 The app gives its guard values and its hold of the speech as LiveKit participant attributes, not as messages
+- 20261220-07 Nestor 4329f4df6507 The guard phrase of the app uses the Python syntax of regular expressions; the app checks it before it sends it
+- 20261220-08 Nestor 4329f4df6507 A guard phrase of the app that is not valid gives a WARNING, and the configuration applies; without guard values of the app, the configuration applies
+- 20261220-09 Nestor 4329f4df6507 The RPC call of the hold is removed completely; the room protocol stays at version 1
