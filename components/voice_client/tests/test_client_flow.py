@@ -342,7 +342,7 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # the guard discards it
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "Gustav, git push the branch, check it."
+        rig.transcriber.raw_text = "Gustav, git push the branch."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         noise = rig.voice.segmenter("7").on_noise           # an utterance with too little speech
@@ -376,19 +376,19 @@ def test_guard_drops_input_without_the_phrase_or_without_a_command_silently(tmp_
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # no guard phrase
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "Gustav, um, check it."
+        rig.transcriber.raw_text = "Gustav, um."
         rig.voice.utterance("7", UTTERANCE)                  # the guard phrase with no command
         await wait_listening(rig.voice)
         assert rig.broker.commands == [] and rig.front.shown == []
         assert rig.front.spoken == [] and rig.front.states == []        # no sound, no message, no Working
-        rig.transcriber.raw_text = "Gustav, delete the branch, check it."
+        rig.transcriber.raw_text = "Gustav, delete the branch."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
         folder = next((tmp_path / "recordings").iterdir())
         entries = [json.loads(line) for line in (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         assert [(e["kind"], e["raw_text"]) for e in entries[:2]] == [("discarded", "delete the branch"),
-                                                                     ("discarded", "Gustav, um, check it.")]
+                                                                     ("discarded", "Gustav, um.")]
 
     run(tmp_path, scenario, guard__enabled=True)
 

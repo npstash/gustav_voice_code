@@ -130,8 +130,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Pre-condition:** GUARD_ENABLED (false) is true.
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) in the transcription. Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start and "check it" at the end.
-- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The log and the recording keep the input (REQ-155).
+- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) in the transcription. Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start; the words after it are the command.
+- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The log and the recording keep the input (REQ-155).
 
 #### REQ-025 — Send a spoken command
 
@@ -814,7 +814,7 @@ Principles:
 | PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
-| GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)check it$` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |
+| GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |

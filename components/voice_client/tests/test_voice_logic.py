@@ -109,20 +109,21 @@ def test_reset_resets_the_vad_state() -> None:
 
 # --- guard ---------------------------------------------------------------------------------
 
-GUARD = r"^gusta(v|w)(?P<command>.*)check it$"
+GUARD = r"^gusta(v|w)(?P<command>.*)"
 FILLERS = ("uh", "um", "mm", "hmm", "eh", "ah", "yyy", "eee", "mhm")
 
 
 @pytest.mark.parametrize("raw,phrase,expected", [
-    ("Gustav, fix the build, check it.", GUARD, "fix the build"),
-    ("gustaw napraw build check it", GUARD, "napraw build"),
-    ("GUSTAV. Fix the build. Check it!", GUARD, "Fix the build"),
-    ("Um, Gustav, uh, fix the build, hmm, check it, yyy.", GUARD, "fix the build"),
-    ("Gustav, fix the build, check, uh, it.", GUARD, "fix the build"),
-    ("Gustav, check it.", GUARD, ""),
-    ("Fix the build, check it.", GUARD, None),
-    ("Gustav, fix the build", GUARD, None),
-    ("Gustav, check it and fix the build", GUARD, None),
+    ("Gustav, fix the build.", GUARD, "fix the build"),
+    ("gustaw napraw build", GUARD, "napraw build"),
+    ("GUSTAV. Fix the build. Check it!", GUARD, "Fix the build. Check it"),
+    ("Um, Gustav, uh, fix the build, hmm.", GUARD, "fix the build"),
+    ("Gustav.", GUARD, ""),
+    ("Fix the build.", GUARD, None),
+    ("Fix the build, Gustav.", GUARD, None),
+    ("Gustav, fix the build, check it.", r"^gusta(v|w)(?P<command>.*)check it$", "fix the build"),
+    ("Gustav, fix the build, check, uh, it.", r"^gusta(v|w)(?P<command>.*)check it$", "fix the build"),
+    ("Gustav, check it and fix the build", r"^gusta(v|w)(?P<command>.*)check it$", None),
     ("Fix the build, do it.", r"^do it\b|\bdo it$", "Fix the build"),
     ("Do it: fix the build.", r"^do it\b|\bdo it$", "fix the build"),
     ("Fix the build, um, do it.", r"^do it\b|\bdo it$", "Fix the build"),

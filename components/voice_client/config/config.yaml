@@ -44,7 +44,7 @@ segmenter:
 
 guard:
   enabled: false
-  phrase: '^gusta(v|w)(?P<command>.*)check it$'  # GUARD_PHRASE: a regular expression; the group "command" is the command
+  phrase: '^gusta(v|w)(?P<command>.*)'  # GUARD_PHRASE: a regular expression; the group "command" is the command
 
 transcription:                 # the audio service
   service_url: http://127.0.0.1:38445   # AUDIO_SERVICE_URL

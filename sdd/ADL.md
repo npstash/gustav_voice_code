@@ -555,3 +555,4 @@
 - 20261220-01 Nestor e4bf5cb0f91c An input with no match of the guard phrase is dropped with no sound, no message and no conversation entry; the log and the recording keep it
 - 20261220-02 Nestor e4bf5cb0f91c An input with no command after the guard is dropped in the same way
 - 20261220-03 Nestor e4bf5cb0f91c The spoken messages incomplete and no_command are removed; the other messages stay
+- 20261220-04 Nestor 339ba2fb9a70 The default guard phrase needs only Gustav or Gustaw at the start; the words after it are the command
