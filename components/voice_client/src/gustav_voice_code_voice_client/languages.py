@@ -21,7 +21,7 @@ from gustav_voice_code_voice_client.multilingual import METHODS, SplitRules
 log = logs.get("feedback")
 
 # The keys of the messages that the voice client speaks.
-KEYS = ("incomplete", "no_command", "unreachable", "stopped", "busy", "refused", "retrying", "delivery_failed",
+KEYS = ("unreachable", "stopped", "busy", "refused", "retrying", "delivery_failed",
         "session_gone", "empty_reply", "error")
 # The kinds with an entry for each language.
 _BY_LANGUAGE = ("voices", "sentences", "vocabulary_prompt", "hallucinations", "fillers", "numbers")

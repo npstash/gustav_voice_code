@@ -591,22 +591,23 @@ class Conversation:
         if not self._listens():
             self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models)
             return
-        self._accept_utterance()
-        await self._start_sound(number=WORK_SOUND)
         text = raw
         if self.values.get_bool("guard.enabled"):
             guarded = guard.apply(raw=raw, phrase=self.values.get_str("guard.phrase"),
                                   fillers=self.shared.languages.all_fillers())
             if guarded is None:
+                # Like a dropped utterance: no sound, no message, no conversation entry.
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)
                 self._record_input("discarded", "", transcript.language, audio, raw, models)
-                await self.feedback.say(self._message("incomplete"))
                 return
             text = guarded
-        self._record_input("input", text, transcript.language, audio, raw, models)
         if not text.strip():
-            await self.feedback.say(self._message("no_command"))
+            log_transcription.debug("Discarded, no command: %s", raw)
+            self._record_input("discarded", "", transcript.language, audio, raw, models)
             return
+        self._accept_utterance()
+        await self._start_sound(number=WORK_SOUND)
+        self._record_input("input", text, transcript.language, audio, raw, models)
         # Each channel that shows the conversation gets the spoken command as text, e.g. a text channel.
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))

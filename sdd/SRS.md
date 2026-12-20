@@ -62,7 +62,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-014 — Recording state
 
-- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall stay in the Listening state while it transcribes an utterance, and record the speech after it. When it accepts the utterance, it shall discard that speech and stop the recording. A dropped utterance (REQ-161) shall not stop the recording. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
+- **Basic Flow:** The voice client shall record speech only in the Listening state of the conversation. It shall stay in the Listening state while it transcribes an utterance, and record the speech after it. When it accepts the utterance, it shall discard that speech and stop the recording. A dropped utterance (REQ-161) and an input that the guard drops (REQ-021, REQ-025) shall not stop the recording. It shall not record speech while the agent works on a command. The recording (REQ-155) keeps only this speech.
 
 #### REQ-015 — Utterances
 
@@ -131,13 +131,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Pre-condition:** GUARD_ENABLED (false) is true.
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
 - **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) in the transcription. Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start and "check it" at the end.
-- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) has no match in the transcription → the voice client discards the input, speaks the message "incomplete" and listens again.
+- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)check it$`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The log and the recording keep the input (REQ-155).
 
 #### REQ-025 — Send a spoken command
 
 - **Trigger:** The processing of an utterance ends.
 - **Basic Flow:** The voice client shall send the command text with the mode `voice`. It goes to the agent session of the current agent of the conversation (REQ-142).
-- **Exception Flow:** The text is empty after processing → the voice client speaks the message "no command" and listens again.
+- **Exception Flow:** The text is empty after the guard → the voice client drops the input as REQ-021 says for an input with no match.
 
 #### REQ-027 — Command delivery
 

@@ -552,3 +552,6 @@
 - 20261219-34 Nestor 82e777297a72 The default guard phrase needs Gustav or Gustaw at the start and check it at the end
 - 20261219-35 Nestor 82e777297a72 The guard ignores the filler words of all languages of the language settings
 - 20261219-36 Opus-5.5 82e777297a72 If the guard phrase has the group command, the words of this group are the command
+- 20261220-01 Nestor e4bf5cb0f91c An input with no match of the guard phrase is dropped with no sound, no message and no conversation entry; the log and the recording keep it
+- 20261220-02 Nestor e4bf5cb0f91c An input with no command after the guard is dropped in the same way
+- 20261220-03 Nestor e4bf5cb0f91c The spoken messages incomplete and no_command are removed; the other messages stay

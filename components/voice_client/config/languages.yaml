@@ -48,12 +48,6 @@ numbers:                       # NUMBER_WORDS: number words of the detected lang
        tysiąc, tysiące, tysięcy, milion]
 
 messages:                      # the messages that the voice client speaks: a text in each language for each key. An empty text is not spoken.
-  incomplete:
-    en: "The input was incomplete. Say it again."
-    pl: "Polecenie było niepełne. Powtórz je."
-  no_command:
-    en: "I did not get a command."
-    pl: "Nie rozpoznałem polecenia."
   unreachable:
     en: "Server not reachable."
     pl: "Serwer jest niedostępny."

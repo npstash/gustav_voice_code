@@ -357,7 +357,7 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         entries = [json.loads(line) for line in (folders[0] / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         kinds = [(e["kind"], e["text"]) for e in entries]
         assert kinds[0] == ("discarded", "")
-        assert ("message", "The input was incomplete. Say it again.") in kinds
+        assert not any(kind == "message" for kind, _ in kinds)
         assert ("input", "git push the branch") in kinds and ("reply", "reply to git push the branch") in kinds
         assert entries[0]["raw_text"] == "delete the branch" and entries[0]["audio"] == "0001.wav"
         assert sorted(p.name for p in folders[0].iterdir()) == ["0001.wav", "0002.wav", "0003.wav",
@@ -370,16 +370,25 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
     run(tmp_path, scenario, guard__enabled=True)
 
 
-def test_guard_discards_incomplete_input(tmp_path: Path) -> None:
+def test_guard_drops_input_without_the_phrase_or_without_a_command_silently(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
+        rig.voice.start_connection()
         rig.transcriber.raw_text = "delete the branch"
-        rig.voice.utterance("7", UTTERANCE)
+        rig.voice.utterance("7", UTTERANCE)                  # no guard phrase
         await wait_listening(rig.voice)
+        rig.transcriber.raw_text = "Gustav, um, check it."
+        rig.voice.utterance("7", UTTERANCE)                  # the guard phrase with no command
+        await wait_listening(rig.voice)
+        assert rig.broker.commands == [] and rig.front.shown == []
+        assert rig.front.spoken == [] and rig.front.states == []        # no sound, no message, no Working
         rig.transcriber.raw_text = "Gustav, delete the branch, check it."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        assert said(rig.front.spoken, "The input was incomplete. Say it again.")
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
+        folder = next((tmp_path / "recordings").iterdir())
+        entries = [json.loads(line) for line in (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert [(e["kind"], e["raw_text"]) for e in entries[:2]] == [("discarded", "delete the branch"),
+                                                                     ("discarded", "Gustav, um, check it.")]
 
     run(tmp_path, scenario, guard__enabled=True)
 

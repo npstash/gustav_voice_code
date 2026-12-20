@@ -70,7 +70,7 @@ def test_a_message_without_a_text_of_a_new_language_names_its_key(tmp_path: Path
                     "      pl: piper_pl_gosia_medium\n      de: piper_de_thorsten_medium\n"
                     "vocabulary_prompt:\n  de: \"\"\nhallucinations:\n  de: []\nfillers:\n  de: []\nnumbers:\n  de: []\n",
                     encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match=r"messages\.incomplete: no entry for de"):
+    with pytest.raises(cfg.ConfigError, match=r"messages\.unreachable: no entry for de"):
         load(host=host)
 
 

@@ -712,7 +712,7 @@ Conversation part, one for each conversation:
 | Function | Description |
 | --- | --- |
 | Segmenter | Makes a segmenter for a speaker of the conversation (section 5.1). The front end gives it 16 kHz mono PCM. |
-| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation stays in Listening during the transcription. A dropped utterance (REQ-161) changes nothing. An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). The command does not wait for the end of sound 2. An utterance whose conversation is no longer in Listening or has no voice connection when its turn comes, or before it is accepted, is discarded with no sound. A failed transcription also sets Working and discards the speech after the utterance (REQ-020). Then the conversation runs the owner check and the guard, and sends the command with the mode `voice` (section 7.1). |
+| Utterance | Takes a finished utterance of a speaker as 16 kHz mono PCM. The conversation stays in Listening during the transcription. A dropped utterance (REQ-161) changes nothing. Then the conversation runs the owner check and the guard. An input that the guard drops, or with no command, changes nothing (REQ-021, REQ-025). An accepted utterance plays sound 2, sets Working and discards the speech and the utterances after it (REQ-014, REQ-030). The command does not wait for the end of sound 2. An utterance whose conversation is no longer in Listening or has no voice connection when its turn comes, or before it is accepted, is discarded with no sound. A failed transcription also sets Working and discards the speech after the utterance (REQ-020). Then the conversation sends the command with the mode `voice` (section 7.1). |
 | Speech while working | Takes the audio of a speaker while the agent works. Speech gives the latest status at once (REQ-037). |
 | Typed command | Takes a text and its mode. Sends it as a command (section 7.2). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
@@ -810,10 +810,10 @@ sequenceDiagram
     DB->>VC: utterance (16 kHz mono PCM)
     VC->>AS: POST /v1/audio/transcriptions (WAV, TRANSCRIPTION_MODEL, priority, audio_preprocessing, prompt)
     AS-->>VC: result (text, language, and speakers if the owner check is on)
-    VC->>VC: filters of made-up texts; a dropped utterance ends here
+    VC->>VC: filters of made-up texts (a dropped utterance ends here)
+    VC->>VC: owner check and guard (a dropped input ends here)
     VC->>DB: sound 2
     DB->>D: sound 2
-    VC->>VC: owner check, guard
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
     AB-->>VC: 202 accepted
     loop while the agent works
@@ -1060,11 +1060,11 @@ sequenceDiagram
     LB->>VC: the utterance
     VC->>AS: POST /v1/audio/transcriptions
     AS-->>VC: result
-    VC->>VC: filters of made-up texts; a dropped utterance ends here
+    VC->>VC: filters of made-up texts (a dropped utterance ends here)
+    VC->>VC: owner check and guard (a dropped input ends here)
     VC->>LB: sound 2, state Working
     LB->>LK: sound 2 on the track speech, content item state
     LK->>APP: sound 2, content item state
-    VC->>VC: owner check, guard
     VC->>LB: output input (mode voice)
     LB->>LK: content item entry (spoken)
     LK->>APP: content item entry (spoken)
@@ -1465,8 +1465,6 @@ The default texts:
 
 | Key | English | Polish |
 | --- | --- | --- |
-| `incomplete` | The input was incomplete. Say it again. | Polecenie było niepełne. Powtórz je. |
-| `no_command` | I did not get a command. | Nie rozpoznałem polecenia. |
 | `unreachable` | Server not reachable. | Serwer jest niedostępny. |
 | `stopped` | The agent is stopped. | Agent jest zatrzymany. |
 | `busy` | The agent is busy. | Agent jest zajęty. |
