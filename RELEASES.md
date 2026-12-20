@@ -1,5 +1,11 @@
 # Releases
 
+## 0.2.11 — 2026-12-20 — 2943743b4dcd
+
+### Functional changes
+- The app can set the guard of its own conversation: on or off, and the guard phrase. Its values replace the configuration of the service for this conversation, from the next utterance (REQ-195).
+- The app gives its hold of the speech as a participant attribute. The RPC call `voice_code.hold` is removed: an app before 0.3.6 cannot hold the speech (REQ-191).
+
 ## 0.2.10 — 2026-12-20 — ede7290752ce
 
 ### Functional changes
