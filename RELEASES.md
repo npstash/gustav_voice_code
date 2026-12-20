@@ -1,5 +1,11 @@
 # Releases
 
+## 0.2.9 — 2026-12-20 — c8d8f55a8fd7
+
+### Functional changes
+- An input without the guard phrase, or with the guard phrase but no command, is dropped silently: no sound, no message and no conversation entry. The log and the recording keep it (REQ-021, REQ-025).
+- The messages "incomplete" and "no command" are removed.
+
 ## 0.2.8 — 2026-12-19 — 1ddf7993fbb7
 
 ### Functional changes
