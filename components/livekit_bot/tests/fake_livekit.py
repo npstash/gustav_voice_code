@@ -197,7 +197,8 @@ def load_with_bot(path: Path) -> ConfigFile:
 
 async def make_bot_rig(tmp_path: Path, store: CredentialStore, script: Script = reply_script,
                        changes: dict[str, JsonValue] | None = None) -> BotRig:
-    all_changes: dict[str, JsonValue] = {"livekit.public_url": "wss://livekit.example.org",
+    # The tests listen only on the loopback address of the test machine.
+    all_changes: dict[str, JsonValue] = {"login.listen": ["127.0.0.1"], "livekit.public_url": "wss://livekit.example.org",
                                          "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
                                          "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"},
                                          **(changes or {})}

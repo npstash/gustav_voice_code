@@ -80,18 +80,6 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Related ADR:** —
 - **Verification (test):** **MISSING:** no automatic test. `test_voice_presence_joins_for_allowed_users_and_leaves_when_empty` covers only the presence ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
 
-## QAS-010 — Identity of the Agent Broker
-
-- **Quality attribute:** Security
-- **Source of stimulus:** A program in the network
-- **Stimulus:** Answers a connection of the voice client with a certificate that is not the certificate of the Agent Broker.
-- **Environment:** Normal operation.
-- **Artifact:** voice_client: broker link and agent selection; the client library of the Agent Broker
-- **Response:** The client stops the connection and sends no credentials.
-- **Response measure:** Connections accepted with another certificate = 0
-- **Related ADR:** [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
-- **Verification (test):** **MISSING:** a test with another certificate ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).
-
 ## QAS-011 — Secrets
 
 - **Quality attribute:** Security
@@ -178,7 +166,6 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 | QAS-004 | Reliability | 1 run | ADR-20261003-server_client_split | partial |
 | QAS-007 | Availability | RECONNECT_INTERVAL (5 s), 1 replay | ADR-20261003-server_client_split | partial |
 | QAS-008 | Availability | VOICE_REJOIN (10 s) | — | **MISSING** ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
-| QAS-010 | Security | 0 accepted | ADR-20261115-service_split | **MISSING** ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
 | QAS-011 | Security | 0 secret values | — | partial ([#6](https://github.com/npstash/gustav_voice_code/issues/6)) |
 | QAS-013 | Testability | 0 such tests in CI | ADR-20261003-server_client_split | yes |
 | QAS-014 | Performance | NOISE_SPEECH_MAX (1%), 0 splits, END_TOLERANCE | ADR-20261027-move_to_nuc15 | target machine |

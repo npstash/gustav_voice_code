@@ -25,7 +25,7 @@ def _xdg(variable: str, default: str) -> Path:
     return Path(os.environ.get(variable) or Path.home() / default) / APP_FOLDER
 
 
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml and the certificate of the Agent Broker
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml
 STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the state file
 CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")          # the model files
 LOCAL_CONFIG = CONFIG_DIR / "local.yaml"
@@ -68,16 +68,6 @@ def applies_at_restart(key: str) -> bool:
 def _model_name(value: JsonValue) -> None:
     if not isinstance(value, str) or not value:
         raise cfg.ConfigError("give the name of a model in the section models")
-
-
-def _existing_file(value: JsonValue) -> None:
-    if not isinstance(value, str) or not resolve(value).is_file():
-        raise cfg.ConfigError(f"no such file: {value}")
-
-
-def _empty_or_existing_file(value: JsonValue) -> None:
-    if value != "":
-        _existing_file(value)
 
 
 def _text(value: JsonValue) -> None:
@@ -154,7 +144,6 @@ def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue
 
 VALIDATORS: dict[str, cfg.Validator] = {
     "server.url": lambda v: None,
-    "server.ca_file": _empty_or_existing_file,
     "server.reconnect_s": cfg.number_range(1),
     "server.client_id": _name,
     "agents.default": _name,
@@ -263,8 +252,3 @@ def resolve(value: str) -> Path:
     return resolve_path(CONFIG_DIR, value)
 
 
-def ca_file(value: str) -> Path:
-    """The certificate of the Agent Broker (server.ca_file). The repository holds none: each machine gives it."""
-    if not value:
-        raise cfg.ConfigError(f"server.ca_file is empty: give the certificate of the Agent Broker in {LOCAL_CONFIG}")
-    return resolve(value)

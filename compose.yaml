@@ -12,7 +12,6 @@ services:
   voice_code:
     container_name: gustav_voice_code
     image: ghcr.io/npstash/gustav_voice_code:<version>
-    network_mode: host
     restart: unless-stopped
     init: true
     stop_grace_period: 20s
@@ -33,7 +32,7 @@ services:
       - /home/gustav_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
-      # The configuration: local.yaml (the menus write it), the certificate of the Agent Broker and users.yaml.
+      # The configuration: local.yaml (the menus write it) and users.yaml.
       - type: bind
         source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code
         target: /home/gustav_voice_code/.config/gustav_voice_code
@@ -51,3 +50,12 @@ services:
         target: /home/gustav_voice_code/.cache/gustav_voice_code
         bind:
           create_host_path: false
+    networks:
+      - gustav
+
+# The network of the gustav services. The first project that starts makes it. The other projects use it; Compose
+# warns that they did not make it. `docker compose down` removes it only in that first project and only when no
+# container uses it.
+networks:
+  gustav:
+    name: gustav

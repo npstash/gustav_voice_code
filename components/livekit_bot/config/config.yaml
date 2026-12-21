@@ -4,7 +4,7 @@
 # The files hold no secrets. They hold the names of the systems in the vault. A change of each key applies
 # after a restart.
 livekit:
-  url: ws://127.0.0.1:7880     # LIVEKIT_URL: the signalling of the LiveKit server for livekit_bot
+  url: ws://livekit:7880       # LIVEKIT_URL: the signalling of the LiveKit server for livekit_bot
   public_url: ""               # LIVEKIT_PUBLIC_URL: the signalling for the app, a wss URL; local.yaml gives it
   token_ttl_s: 60.0              # TOKEN_TTL: the time in which a join with a new token is possible
   room_keep_s: 60.0              # ROOM_KEEP: the time that livekit_bot stays in a room with no connection of the user
@@ -15,7 +15,7 @@ livekit:
   api_secret: {system: "", key: api_secret, env: GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET}
 
 login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
-  listen: ["127.0.0.1"]        # LOGIN_LISTEN: the addresses of the endpoint
+  listen: ["0.0.0.0"]          # LOGIN_LISTEN: the addresses of the endpoint
   port: 38447                  # LOGIN_PORT
   attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
   block_min: 30.0                # LOGIN_BLOCK: the time of a block of an address and of a limit of a user ID

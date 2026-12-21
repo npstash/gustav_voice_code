@@ -51,7 +51,7 @@ Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
 Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
 
 - **Performance:** QAS-001, QAS-002, QAS-003, QAS-014
-- **Security:** QAS-010, QAS-011
+- **Security:** QAS-011
 - **Scalability:** A few users, each with own conversations: QAS-015
 - **Availability:** QAS-007, QAS-008, QAS-017
 - **Reliability:** QAS-004, QAS-015, QAS-018

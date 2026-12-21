@@ -18,7 +18,6 @@ pytest.importorskip("soxr")
 
 from broker_fake import ScriptedBroker  # noqa: E402
 from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
-from gustav_agent_broker_client.testing import make_tls_files  # noqa: E402
 from maya_auth import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from gustav_voice_code_discord_bot import bot as bot_module  # noqa: E402
@@ -102,7 +101,7 @@ def script(command_id: str, text: str, mode: str) -> list[tuple[str, JsonObject]
 
 async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBroker]:
     logs.setup({}, None, settings.COMPONENTS)
-    server = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
+    server = ScriptedBroker(script=script)
     await server.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
     settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
@@ -111,7 +110,6 @@ async def make(tmp_path: Path, **changes: JsonValue) -> tuple[RigBot, ScriptedBr
     settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     conf = bot_settings.load(local_path=tmp_path / "local.yaml")
     conf.set("server.url", server.url)
-    conf.set("server.ca_file", server.tls.cert.as_posix())
     conf.set("discord.voice_channel_id", VOICE_CHANNEL)
     conf.set("discord.text_channel_id", TEXT_CHANNEL)
     conf.set("discord.allowed_user_ids", ["7"])

@@ -82,7 +82,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-020 — Transcription by the audio service
 
-- **Basic Flow:** The voice client shall get the text of each utterance from the audio service at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), on the local machine. It shall send the utterance as WAV, 16 kHz mono, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`). It shall load no speech recognition model.
+- **Basic Flow:** The voice client shall get the text of each utterance from the audio service at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), on the same machine. It shall send the utterance as WAV, 16 kHz mono, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`). It shall load no speech recognition model.
 - **Alternative Flow:** The audio service answers `429` → the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
 - **Exception Flow:** The audio service is not reachable or answers with an error → the voice client speaks the message "error", drops the utterance and logs an ERROR. The listening ends as for an accepted utterance: the conversation is in Working, and the speech after the utterance is discarded. The voice client plays no sound 2.
 
@@ -392,7 +392,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-100 — Live Agent Broker
 
 - **Pre-condition:** The voice client is in the command-line mode.
-- **Basic Flow:** The voice client shall connect to a live Agent Broker with its own configuration and credentials. It shall use the certificate of the Agent Broker. It shall select the agent and the agent session as REQ-140 and REQ-142 say.
+- **Basic Flow:** The voice client shall connect to a live Agent Broker with its own configuration and credentials. It shall select the agent and the agent session as REQ-140 and REQ-142 say.
 
 ### 4.4 Configuration
 

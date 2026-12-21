@@ -20,7 +20,7 @@ from pathlib import Path
 
 from gustav_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
                                         ChatInUseError, CommandMode, ErrorCode, ExistingChat,
-                                        BrokerEvent, BrokerTlsError, BrokerUnreachableError, BusyError,
+                                        BrokerEvent, BrokerUnreachableError, BusyError,
                                         ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
                                         HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
                                         NoticeKind,
@@ -182,10 +182,9 @@ class BrokerLink:
         self._task: asyncio.Task[None] | None = None
 
     @classmethod
-    def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path,
+    def http(cls, url: str, username: str, password: str, client_id: str,
              reconnect_s: float = 5.0) -> BrokerLink:
-        return cls(broker=HttpBrokerClient(url, username, password, client_id, cert_file=cert_file,
-                                           reconnect_interval=reconnect_s))
+        return cls(broker=HttpBrokerClient(url, username, password, client_id, reconnect_interval=reconnect_s))
 
     def subscribe(self, handler: BrokerHandler) -> None:
         self._handlers.append(handler)
@@ -307,13 +306,13 @@ class AgentClient:
         self._verified = True
 
     @classmethod
-    def http(cls, url: str, username: str, password: str, client_id: str, cert_file: Path, state_path: Path,
+    def http(cls, url: str, username: str, password: str, client_id: str, state_path: Path,
              default_agent: str, settings: Callable[[], AgentSettings], *, user: str, conversation: str,
              reconnect_s: float = 5.0, on_event: EventHandler | None = None,
              on_connection: ConnectionHandler | None = None) -> AgentClient:
         """An agent selection with its own broker link, for a program with one conversation."""
         link = BrokerLink.http(url=url, username=username, password=password, client_id=client_id,
-                               cert_file=cert_file, reconnect_s=reconnect_s)
+                               reconnect_s=reconnect_s)
         return cls(link, StateFile(state_path).conversation(key=conversation), default_agent, settings, user=user,
                    on_event=on_event, on_connection=on_connection, owns_link=True)
 
@@ -675,7 +674,7 @@ class AgentClient:
             raise
         except SessionGoneError:
             await self._session_gone(session)
-        except (UnauthorizedError, BrokerTlsError) as exc:
+        except UnauthorizedError as exc:
             log.error("The session stream stops: %s", exc)
         except BrokerError as exc:
             log.error("The session stream stops: %s", exc)

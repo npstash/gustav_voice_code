@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 
 from broker_fake import Script, ScriptedBroker
-from gustav_agent_broker_client.testing import make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
@@ -234,14 +233,13 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
     """``load(path)`` loads the configuration with the copy ``path`` of the default file of voice_client, e.g.
     with the default file of a front end."""
     logs.setup({}, None, settings.COMPONENTS)
-    broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
+    broker = ScriptedBroker(script=script)
     await broker.start()
     point_settings_at(tmp_path=tmp_path)
     path = tmp_path / "config.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
     conf = load(path) if load is not None else settings.load(path, None)
     conf.set("server.url", broker.url)
-    conf.set("server.ca_file", broker.tls.cert.as_posix())
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
     conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
     for key, value in (changes or {}).items():
