@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from gustav_agent_broker_client.testing import make_tls_files
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, fake_engines, point_settings_at
@@ -93,8 +92,7 @@ def test_the_start_needs_a_front_end_and_the_discord_user(tmp_path: Path) -> Non
 def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_path: Path,
                                                                            monkeypatch: pytest.MonkeyPatch,
                                                                            capsys: pytest.CaptureFixture[str]) -> None:
-    cert = make_tls_files(tmp_path / "tls").cert
-    local = local_file(tmp_path, f"server:\n  ca_file: {cert.as_posix()}\nfrontends:\n  discord: false\n  livekit: false\n")
+    local = local_file(tmp_path, "frontends:\n  discord: false\n  livekit: false\n")
     monkeypatch.setattr(voice_settings, "LOG_FILE", tmp_path / "logs" / "gustav_voice_code.log")
     monkeypatch.setattr(settings, "load_for_start", lambda: _load_for_start(local))
     assert start.main() == 1
@@ -133,9 +131,8 @@ def test_the_process_loads_the_models_one_time_and_runs_each_front_end(tmp_path:
     async def scenario() -> tuple[int, list[str], VoiceClient]:
         logs.setup({}, None, voice_settings.COMPONENTS)
         point_settings_at(tmp_path=tmp_path)
-        cert = make_tls_files(tmp_path / "tls").cert
         conf = settings.load(local_path=local_file(
-            tmp_path, f"server:\n  ca_file: {cert.as_posix()}\n  url: https://127.0.0.1:9\ndiscord:\n  user: owner\n"))
+            tmp_path, "server:\n  url: http://127.0.0.1:9\ndiscord:\n  user: owner\n"))
         client = VoiceClient(conf, CREDENTIALS, store, settings.applies_at_restart, check=settings.check,
                              engines=fake_engines())
         client.transcriber = FakeTranscriber()
@@ -171,18 +168,16 @@ def test_a_front_end_knows_if_it_is_alone(tmp_path: Path, store: CredentialStore
         return alone
 
     point_settings_at(tmp_path=tmp_path)
-    cert = f"server:\n  ca_file: {make_tls_files(tmp_path / 'tls').cert.as_posix()}\n"
-    assert asyncio.run(scenario(cert + "frontends:\n  livekit: true\n")) == {"discord": False, "livekit": False}
-    assert asyncio.run(scenario(cert + "frontends:\n  discord: false\n  livekit: true\n")) == {"livekit": True}
+    assert asyncio.run(scenario("frontends:\n  livekit: true\n")) == {"discord": False, "livekit": False}
+    assert asyncio.run(scenario("frontends:\n  discord: false\n  livekit: true\n")) == {"livekit": True}
 
 
 def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> tuple[int, list[str]]:
         logs.setup({}, None, voice_settings.COMPONENTS)
         point_settings_at(tmp_path=tmp_path)
-        cert = make_tls_files(tmp_path / "tls").cert
         conf = settings.load(local_path=local_file(
-            tmp_path, f"server:\n  ca_file: {cert.as_posix()}\n  url: https://127.0.0.1:9\ndiscord:\n  user: owner\n"))
+            tmp_path, "server:\n  url: http://127.0.0.1:9\ndiscord:\n  user: owner\n"))
         client = VoiceClient(conf, CREDENTIALS, store, engines=fake_engines())
         client.transcriber = FakeTranscriber()
         events: list[str] = []
@@ -195,8 +190,7 @@ def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path
 
 
 def test_cli_stops_with_an_empty_discord_user(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    cert = make_tls_files(tmp_path / "tls").cert
-    local = local_file(tmp_path, f"server:\n  ca_file: {cert.as_posix()}\n")
+    local = local_file(tmp_path, "server:\n  client_id: voice_code\n")
     code = cli.main(load=lambda: settings.load(local_path=local), user=discord_settings.user)
     err = capsys.readouterr().err
     assert code == 1 and err.startswith("error ") and "discord.user is empty" in err

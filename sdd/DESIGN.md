@@ -21,7 +21,7 @@ Voice Code lets the owner speak to a coding agent while driving and hear the res
 - Functional requirements: [SRS.md](SRS.md). Main features: audio input and output (1), text interaction (2), lifecycle (3), administration (4), AI agent (5), conversations and front ends (6).
 - Quality attributes: [QAS.md](QAS.md). Main drivers:
   - time from speech to command (QAS-001), time from reply to speech (QAS-002), push of agent events (QAS-003);
-  - recovery (QAS-004, QAS-007, QAS-008, QAS-017), security (QAS-010, QAS-011);
+  - recovery (QAS-004, QAS-007, QAS-008, QAS-017), security (QAS-011);
   - silence detection in a car (QAS-014), separation of the conversations (QAS-015), history (QAS-018).
 - Constraints:
   - All components are free. Discord is the only remote service of Voice Code for the conversation. The clients of the LiveKit rooms use public STUN servers. GitHub and Hugging Face are used only for git and for model downloads.
@@ -62,7 +62,7 @@ flowchart TD
     APP -->|public address, STUN| ST
     S <-->|participant, WebSocket and UDP| LK
     LK -->|public address, STUN| ST
-    S -->|clips, HTTP on 127.0.0.1| AS
+    S -->|clips, HTTP in the network gustav| AS
     S -->|commands, events, HTTPS| AB
     S -->|downloads models, HTTPS| H
     S -->|gets secrets, Unix socket| K
@@ -104,11 +104,11 @@ flowchart TD
     D <-->|voice, text, Discord gateway| VC
     APP -->|login, HTTPS| CA
     CA -->|POST /v1/login, HTTP| VC
-    VC <-->|room participant, WebSocket on 127.0.0.1, UDP media| LK
+    VC <-->|room participant, WebSocket in the network gustav, UDP media| LK
     APP -->|signalling, WSS| CA
     CA -->|signalling, WebSocket| LK
     APP <-->|room participant: audio and room data, UDP| LK
-    VC -->|clips, HTTP on 127.0.0.1| AS
+    VC -->|clips, HTTP in the network gustav| AS
     VC -->|commands, HTTPS, basic auth| AB
     AB -->|events, SSE over HTTPS| VC
     VC -->|secrets, Unix socket| K
@@ -120,7 +120,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output, the history and the command-line mode. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
 
-- The container runs on the target machine with the host network.
+- The container runs on the target machine in the Docker network `gustav` of the gustav services.
 - It has its own Docker image, configuration files, state folder, log file and watchdog.
 - Docker Compose defines the container with the restart policy `unless-stopped` (section 9.2).
 
@@ -263,7 +263,7 @@ Conversation part:
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
-- The client library of the Agent Broker gives the TLS context, the event streams and the check of the messages. voice_client has no own code for them.
+- The client library of the Agent Broker gives the event streams and the check of the messages. voice_client has no own code for them.
 - The text after the guard goes to the agent. The voice client does not change the text. The command has the mode `voice`. The agent repairs the recognition errors, e.g. with the rule voice-mode of maya-agent-kit.
 - All models of the voice client stay in memory from the start (REQ-006). Nothing is loaded on demand.
 - The voice client removes no noise. The audio service transcribes only the speech parts of an utterance.
@@ -476,7 +476,7 @@ flowchart TD
 
 ### 6.1 Container interfaces
 
-**Voice client: Agent Broker.** The voice client uses the client library of the Agent Broker (API of the Agent Broker, sections 6.1.1 and 6.1.3). HTTPS to BROKER_URL (`https://localhost:38443`), with the login of the Agent Broker (section 8.5). The voice client trusts the certificate of the Agent Broker (section 9.2). It uses:
+**Voice client: Agent Broker.** The voice client uses the client library of the Agent Broker (API of the Agent Broker, sections 6.1.1 and 6.1.3). HTTP to BROKER_URL (`http://gustav_agent_broker:38443`), with the login of the Agent Broker (section 8.5). The connection has no TLS: it stays in the Docker network `gustav` (section 9.2). It uses:
 
 | Part | Use |
 | --- | --- |
@@ -522,7 +522,7 @@ Use of the Agent Broker:
 - One session client is open for each conversation at a time. After a change of agent, the old session client stays until it expects no more events, at most OLD_SESSION_WAIT (600 s). Then it closes (section 7.6).
 - A change to another agent session of the same agent is out of scope.
 
-**Voice client: audio service.** HTTP, `POST /v1/audio/transcriptions` at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`) (API of the audio service, section 6.1.1). Form fields:
+**Voice client: audio service.** HTTP, `POST /v1/audio/transcriptions` at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`) (API of the audio service, section 6.1.1). Form fields:
 
 | Field | Value |
 | --- | --- |
@@ -537,7 +537,7 @@ Use of the Agent Broker:
 Use of the audio service:
 
 - The audio service does the speech to text (API of the audio service, section 6.1.1). The voice client loads no speech recognition model.
-- The transcriber sends `POST /v1/audio/transcriptions` to AUDIO_SERVICE_URL (`http://127.0.0.1:38445`). Section 6.1 gives the fields.
+- The transcriber sends `POST /v1/audio/transcriptions` to AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`). Section 6.1 gives the fields.
 - TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) is the ID of a configuration or an alias of the audio service. The voice client sends it for each clip. It does not select the model by the length of the clip (REQ-023).
 - Each request is a priority request. With `audio_preprocessing`, the audio service transcribes only the speech parts of the clip.
 - The voice client sends no language. The audio service detects the language of each clip (REQ-007).
@@ -568,7 +568,7 @@ Owner check:
 | Command channel | Numbered commands in; answers and menus out (UI-02). |
 | Log channel | Log lines out (UI-03). |
 
-**livekit_bot: login endpoint.** HTTP/1.1 with JSON bodies, on each address of LOGIN_LISTEN (`127.0.0.1`), port LOGIN_PORT (38447). Caddy gives the public HTTPS with its certificate on a host name of the target host (section 9.5). livekit_bot has no other route. The schemas are in section 8.9.
+**livekit_bot: login endpoint.** HTTP/1.1 with JSON bodies, on each address of LOGIN_LISTEN (`0.0.0.0`), port LOGIN_PORT (38447). Caddy gives the public HTTPS with its certificate on a host name of the target host (section 9.5). livekit_bot has no other route. The schemas are in section 8.9.
 
 | Operation | Description |
 | --- | --- |
@@ -653,7 +653,7 @@ Owner check:
 
 | Use | Description |
 | --- | --- |
-| Signalling | WebSocket to LIVEKIT_URL (`ws://127.0.0.1:7880`), with a token of livekit_bot for each room. A join without an answer in JOIN_TIMEOUT (15 s) failed. |
+| Signalling | WebSocket to LIVEKIT_URL (`ws://livekit:7880`), with a token of livekit_bot for each room. A join without an answer in JOIN_TIMEOUT (15 s) failed. |
 | Media | UDP to the media port of the server. ICE over TCP is not used. |
 | Tokens | livekit_bot makes all tokens with the API key and the API secret of the server (section 8.5). It calls no server API. |
 | Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through Caddy. The local file of the host gives it. `LoginResult` gives it to the app. |
@@ -1499,7 +1499,7 @@ At start, the process merges the default files of all components. The local valu
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`^gusta(v\|w)(?P<command>.*)`) |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://127.0.0.1:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
@@ -1508,11 +1508,11 @@ At start, the process merges the default files of all components. The local valu
 | `logging` | voice_client | The level of each component of all components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |
 | `models` | voice_client | Each model: a Hugging Face repository with a fixed revision and an optional list of its files, or a list of file URLs with SHA-256 |
 | `credentials` | voice_client | VAULT, CREDENTIALS_SOCKET, and the system, the key and the environment variable of each secret of voice_client. The local file gives VAULT, CREDENTIALS_SOCKET and the systems. A front end keeps the references of its secrets in its own section. |
-| `server` | voice_client | BROKER_URL (`https://localhost:38443`), the certificate of the Agent Broker, the reconnect interval, CLIENT_ID (`voice_code`) |
+| `server` | voice_client | BROKER_URL (`http://gustav_agent_broker:38443`), the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT, AGENT_KITS and KIT_COMMAND; CHAT_LIST_MAX (20) |
 | `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
-| `livekit` | livekit_bot | LIVEKIT_URL (`ws://127.0.0.1:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
-| `login` | livekit_bot | LOGIN_LISTEN (`127.0.0.1`), a list, LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min), LOGIN_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start. |
+| `livekit` | livekit_bot | LIVEKIT_URL (`ws://livekit:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
+| `login` | livekit_bot | LOGIN_LISTEN (`0.0.0.0`), a list, LOGIN_PORT (38447), LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min), LOGIN_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start. |
 | `users` | livekit_bot | USER_STORE_PROVIDER (`file`), USERS_FILE (`users.yaml`) |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
 
@@ -1548,7 +1548,6 @@ The process keeps its files in the XDG folders of the process user, below the ap
 | --- | --- | --- |
 | `local.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The local configuration values (section 8.4) |
 | `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
-| The certificate of the Agent Broker | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The file of `server.ca_file`. The deployment project of the host gives it. |
 | `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
 | `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3). Not in the deployment project |
 | `users.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
@@ -1733,8 +1732,8 @@ RPC errors of livekit_bot:
 ## 9. Deployment
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`.
-- The deployment project of the host keeps the host files: `local.yaml`, the certificate of the Agent Broker, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
-- `local.yaml` of each host gives `server.ca_file` (the certificate of the Agent Broker in the configuration folder), `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL), `login.listen` (LOGIN_LISTEN) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
+- The deployment project of the host keeps the host files: `local.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
+- `local.yaml` of each host gives `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL), `login.listen` (LOGIN_LISTEN) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
 - The bot needs these permissions in the Discord server: View Channels, Send Messages, Add Reactions, Read Message History, Connect and Speak. If the channels are private, give the bot access to them.
 - At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model.
@@ -1757,22 +1756,22 @@ flowchart TD
         subgraph CL["deploy bundle of a release"]
             UP["prepare.sh, compose.yaml"]
         end
-        subgraph DK["Docker, host network, restart policy unless-stopped"]
+        subgraph DK["Docker network gustav, restart policy unless-stopped"]
             VC["gustav_voice_code container"]
             AB["Agent Broker container<br/><i>other project</i>"]
             AS["Audio service container<br/><i>other project</i>"]
-        end
-        subgraph BR["Docker, bridge networks of their Compose projects"]
             LK["LiveKit server container<br/><i>deployment project</i>"]
+        end
+        subgraph BR["Docker, network of the reverse proxy"]
             CA["Caddy container<br/><i>deployment project</i>"]
         end
         K["Credential daemon<br/><i>host daemon of maya-auth</i>"]
         DP -->|deploy-release.sh, sync-config.sh, up| UP
         UP -->|deploy folder, image from the registry| VC
-        VC -->|HTTPS| AB
+        VC -->|HTTP| AB
         VC -->|HTTP| AS
         VC -->|secrets, Unix socket| K
-        VC <-->|signalling on 127.0.0.1, UDP media| LK
+        VC <-->|signalling and UDP media in the network gustav| LK
         CA -->|login, HTTP to LOGIN_PORT| VC
         CA -->|signalling, WebSocket| LK
     end
@@ -1795,14 +1794,13 @@ flowchart TD
 
 - `compose.yaml` of gustav_voice_code defines the container `gustav_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
 - The image holds the code. A restart of the container does not update the code (section 7.4).
-- The container uses the network of the host. It has no GPU device and no CPU limit.
-- The voice client connects to the Agent Broker at BROKER_URL (`https://localhost:38443`). It connects to the audio service at AUDIO_SERVICE_URL (`http://127.0.0.1:38445`). The firewall of the host is off.
+- The container is in the Docker network `gustav` of the gustav services. It publishes no port. It has no GPU device and no CPU limit.
+- The voice client connects to the Agent Broker at BROKER_URL (`http://gustav_agent_broker:38443`), with no TLS. It connects to the audio service at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`). The names are the container names in the network `gustav`.
 - The container runs as the service user `gustav`: `SERVICE_USER` of `config/service.env` in the folder of gustav_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustav_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
-- The voice client trusts the certificate of the Agent Broker from `server.ca_file` of the local configuration. It checks the certificate and the host name.
 - Connections to public services (Discord, Hugging Face) use the certificate check of the OS through `truststore`.
-- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`127.0.0.1`). Caddy reaches it through the gateway of the default Docker bridge: the local file of the host adds that address. Caddy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
-- livekit_bot connects to the LiveKit server at LIVEKIT_URL (`ws://127.0.0.1:7880`) and to its UDP media port.
+- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`0.0.0.0`): each address of the container. The reverse proxy of the host reaches it through a Docker network that both containers are in. The reverse proxy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
+- livekit_bot connects to the LiveKit server at LIVEKIT_URL (`ws://livekit:7880`) and to its UDP media port.
 
 | Mount (host → container) | Access |
 | --- | --- |
@@ -1856,14 +1854,14 @@ The LiveKit server is an external image. The deployment project of the target ho
 
 | Need | Value |
 | --- | --- |
-| Signalling for livekit_bot | Port 7880/tcp of the LiveKit server on `127.0.0.1` of the host: LIVEKIT_URL (`ws://127.0.0.1:7880`) |
-| Signalling for the app | Port 7880/tcp of the LiveKit server on the gateway of the default Docker bridge, and a host name of Caddy with a WebSocket proxy to it. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
+| Signalling for livekit_bot | Port 7880/tcp of the container `livekit` in the network `gustav`: LIVEKIT_URL (`ws://livekit:7880`) |
+| Signalling for the app | Port 7880/tcp of the container `livekit`, and a host name of the reverse proxy with a WebSocket proxy to it. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
 | Login for the app | A second host name of Caddy with a proxy to LOGIN_PORT (38447) of livekit_bot |
 | Media | Port 7882/udp of the LiveKit server on each interface. The router forwards it. The TCP media port 7881 and the TURN ports are not published |
 | Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container |
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
-- Caddy reaches a port of the host through the gateway of the default Docker bridge (`host.docker.internal`). Thus LOGIN_LISTEN of the host has `127.0.0.1` and the address of that gateway. The signalling port 7880 is published there too.
+- The reverse proxy reaches LOGIN_PORT and the signalling port through a Docker network that it shares with the containers. No port of the host is published for them.
 - livekit_bot sees the address of the container of Caddy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host is the subnet of that Docker network, as one entry. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
 - The configuration of the host gives this subnet two times, with the same value: to the Docker network of Caddy, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again.
 - Caddy must give the address of its client in `X-Forwarded-For`. This is its default: it replaces the header of a client that is not in its own `trusted_proxies`. Do not put a public network into `trusted_proxies` of Caddy. Caddy must see the address of each client: its access log shows it.
@@ -1873,7 +1871,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 - The host names, the address of the gateway and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
-- Not verified until the first deploy: that voice code on the host reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
+- Not verified until the first deploy: that voice code in the network `gustav` reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
 
 ## 10. Architecture decisions
 
@@ -1912,7 +1910,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
 | SEGMENTER_PROVIDER | `silero` | — | client; the implementation selects it | Segmenter provider |
-| AUDIO_SERVICE_URL | `http://127.0.0.1:38445` | — | client `transcription.service_url` | Address of the audio service |
+| AUDIO_SERVICE_URL | `http://gustav_audio_service:38445` | — | client `transcription.service_url` | Address of the audio service |
 | OWNER_IDENTITY | empty | — | client; the implementation selects it | Speaker identity of the owner in the results of the audio service; empty means no check |
 | OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
 | AGENT | `claude` | — | client `agents.default` | Default agent |
@@ -1923,17 +1921,17 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
-| BROKER_URL | `https://localhost:38443` | — | client `server.url` | Address of the Agent Broker |
+| BROKER_URL | `http://gustav_agent_broker:38443` | — | client `server.url` | Address of the Agent Broker |
 | CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
 | SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after Restart bot |
-| LIVEKIT_URL | `ws://127.0.0.1:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
+| LIVEKIT_URL | `ws://livekit:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
 | LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through Caddy. The local configuration of the host gives it |
 | LIVEKIT_IDENTITY | `voice_code.bot` | — | — | Identity of livekit_bot in each room |
-| LOGIN_LISTEN | `127.0.0.1` | — | livekit_bot `login.listen` | Addresses of the login endpoint; a list |
+| LOGIN_LISTEN | `0.0.0.0` | — | livekit_bot `login.listen` | Addresses of the login endpoint; a list |
 | LOGIN_PORT | 38447 | — | livekit_bot `login.port` | Port of the login endpoint |
 | LOGIN_BODY_MAX | 4 | KiB | — | Maximum size of the body of a login |
 | LOGIN_BODY_TIMEOUT | 5 | s | — | Maximum time to get the body of a login |

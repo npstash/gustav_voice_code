@@ -14,7 +14,7 @@ from typing import cast
 
 import pytest
 from aiohttp import web
-from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
 
 from gustav_voice_code_voice_client import downloader, settings
 from gustav_voice_code_discord_bot import logchannel
@@ -49,7 +49,7 @@ KEY = f"discord/{USER}"  # the key of the Discord conversation
 
 
 async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
-    client = AgentClient.http(broker.url, USERNAME, PASSWORD, "voice_code", broker.tls.cert,
+    client = AgentClient.http(broker.url, USERNAME, PASSWORD, "voice_code",
                               tmp_path / "state" / "agents.json", "claude", AgentSettings, user=USER,
                               conversation=KEY, reconnect_s=0.2)
     await client.start()
@@ -59,7 +59,7 @@ async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
 
 def test_new_chat_command(tmp_path: Path) -> None:
     async def scenario() -> None:
-        broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        broker = FakeBroker()
         await broker.start()
         client = await started_client(tmp_path, broker)
         menu = CommandChannel(Commands(agents=client, conf=copy_config(tmp_path), status=lambda: [],
@@ -86,7 +86,7 @@ def test_new_chat_command(tmp_path: Path) -> None:
 
 def test_menus(tmp_path: Path) -> None:
     async def scenario() -> tuple[dict[str, str], list[int], ConfigFile, FakeBroker, str, str | None, str | None]:
-        broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        broker = FakeBroker()
         broker.config["claude"] = {"listen.port": 38443, "logging.levels.api": "INFO"}
         await broker.start()
         client = await started_client(tmp_path, broker)
@@ -188,11 +188,11 @@ def test_menus(tmp_path: Path) -> None:
 
 def test_status_when_the_broker_is_down(tmp_path: Path) -> None:
     async def scenario() -> tuple[str, str]:
-        broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        broker = FakeBroker()
         await broker.start()
-        url, cert = broker.url, broker.tls.cert
+        url = broker.url
         await broker.stop()
-        client = AgentClient.http(url, USERNAME, PASSWORD, "voice_code", cert, tmp_path / "state" / "agents.json",
+        client = AgentClient.http(url, USERNAME, PASSWORD, "voice_code", tmp_path / "state" / "agents.json",
                                   "claude", AgentSettings, user=USER, conversation=KEY, reconnect_s=5)
         await client.start()
         menu = CommandChannel(Commands(agents=client, conf=copy_config(tmp_path), status=lambda: [],

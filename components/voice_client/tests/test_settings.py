@@ -20,11 +20,10 @@ def test_cli_loads_no_discord_and_no_audio_library() -> None:
 
 def test_committed_configuration_loads() -> None:
     conf = settings.load(local_path=None)
-    assert conf.get_str("server.url") == "https://localhost:38443"
+    assert conf.get_str("server.url") == "http://gustav_agent_broker:38443"
+    assert conf.get_str("transcription.service_url") == "http://gustav_audio_service:38445"
     assert conf.get_str("server.client_id") == "voice_code"
-    assert conf.get_str("server.ca_file") == ""
-    with pytest.raises(cfg.ConfigError, match="server.ca_file is empty"):
-        settings.ca_file(conf.get_str("server.ca_file"))
+    assert "ca_file" not in conf.section("server")
     agents = settings.agent_settings(conf.get_str, conf.get)
     assert conf.get_str("agents.default") == "claude"
     assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
@@ -84,7 +83,7 @@ def test_configuration_checks(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError, match="no revision"):
         settings.load(path, None)
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "service_url: http://127.0.0.1:38445", "service_url: 127.0.0.1:38445"), encoding="utf-8")
+        "service_url: http://gustav_audio_service:38445", "service_url: gustav_audio_service:38445"), encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="transcription.service_url"):
         settings.load(path, None)
 

@@ -387,6 +387,6 @@ def test_livekit_bot_runs_without_its_login_address_and_opens_it_later(tmp_path:
         await rig.bot.stop()
         assert await running == 0
 
-    lines = run(tmp_path, store, scenario, changes={"login.port": 38996})
+    lines = run(tmp_path, store, scenario, changes={"login.port": 38996, "login.listen": ["127.0.0.1"]})
     assert sum("ERROR Login endpoint: no listen on 127.0.0.1:38996" in line for line in lines) == 1
     assert "INFO Login endpoint listens on 127.0.0.1:38996" in lines

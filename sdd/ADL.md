@@ -563,3 +563,7 @@
 - 20261220-09 Nestor 4329f4df6507 The RPC call of the hold is removed completely; the room protocol stays at version 1
 - 20261220-10 Nestor f599d2bcb21e The conversation has the state Transcribing from the end of an utterance until its result, and records speech in Listening and Transcribing; speech of the voice client during Transcribing gives Speaking and discards a result that comes during it
 - 20261221-01 Nestor 0cf6d9d0757e Each spoken text of the voice client gives the state Speaking while it plays or waits: a reply, a notice, a message, a status cue and a replay; a sound does not
+- 20261221-02 Nestor 529caece8dc3 The container joins the Docker network gustav of the gustav services and has no host network; it publishes no port; this replaces the host network of the container
+- 20261221-03 Nestor 529caece8dc3 The defaults address the Agent Broker, the audio service and the LiveKit server by their container names in the network gustav
+- 20261221-04 Nestor 529caece8dc3 The connection to the Agent Broker uses plain HTTP with no certificate; the voice client has no certificate of the Agent Broker and QAS-010 is removed
+- 20261221-05 Nestor 529caece8dc3 The login endpoint listens on each address of the container by default

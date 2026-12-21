@@ -96,7 +96,7 @@ def _retry_after(value: str | None) -> float:
 
 
 class AudioServiceTranscriber:
-    """The transcriber of the audio service at ``url``, e.g. AUDIO_SERVICE_URL (``http://127.0.0.1:38445``)."""
+    """The transcriber of the audio service at ``url``, e.g. AUDIO_SERVICE_URL (``http://gustav_audio_service:38445``)."""
 
     def __init__(self, url: str, model: str, prompt: str, *, timeout_s: float = TIMEOUT_S):
         self.url = url.rstrip("/")

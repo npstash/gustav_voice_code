@@ -75,7 +75,6 @@ class SharedPart:
             password=store.get_secret(vault=creds.vault, system=creds.broker_password.system,
                                       key=creds.broker_password.key),
             client_id=self.values.get_str("server.client_id"),
-            cert_file=settings.ca_file(self.values.get_str("server.ca_file")),
             reconnect_s=self.values.get_float("server.reconnect_s"))
         self.link.subscribe(self._broker_event)
         self.state_file = StateFile(settings.STATE_FILE)

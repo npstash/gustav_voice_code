@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustav-voice-code-discord-bot"
-version = "0.3.1"
+version = "0.3.2"
 description = "The Discord bot of gustav_voice_code."
 requires-python = ">=3.12"
 # The pins are in requirements.txt and requirements-audio.txt.

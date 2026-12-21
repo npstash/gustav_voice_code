@@ -6,8 +6,7 @@
 # The bot reads the files only at start. A menu change applies at once or after Restart bot.
 # The files hold no secrets. They hold the names of the systems in the vault.
 server:                        # the Agent Broker
-  url: https://localhost:38443 # BROKER_URL
-  ca_file: ""                  # the certificate of the Agent Broker; give it in local.yaml of each machine
+  url: http://gustav_agent_broker:38443   # BROKER_URL
   reconnect_s: 5
   client_id: voice_code        # CLIENT_ID
 
@@ -47,7 +46,7 @@ guard:
   phrase: '^gusta(v|w)(?P<command>.*)'  # GUARD_PHRASE: a regular expression; the group "command" is the command
 
 transcription:                 # the audio service
-  service_url: http://127.0.0.1:38445   # AUDIO_SERVICE_URL
+  service_url: http://gustav_audio_service:38445   # AUDIO_SERVICE_URL
   model: whisper-turbo-parakeet-combo   # TRANSCRIPTION_MODEL: a configuration ID or an alias of the audio service
   agree_below_ms: 1300         # AGREE_BELOW: an utterance with less speech goes to the agent only if each model gives the same words
   agree_min_ratio: 0.5         # AGREE_MIN_RATIO: an utterance goes to the agent only if the models agree in this share of the words

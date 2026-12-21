@@ -158,7 +158,6 @@ def prepare(load: Callable[[], cfg.ConfigFile] = settings.load,
     """
     try:
         conf = load()
-        settings.ca_file(conf.get_str("server.ca_file"))
     except cfg.ConfigError as exc:
         logs.setup({}, settings.LOG_FILE, settings.COMPONENTS)
         logs.get("watchdog").error("Configuration: %s", exc)

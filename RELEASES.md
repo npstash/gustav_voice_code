@@ -1,5 +1,14 @@
 # Releases
 
+## 0.3.2 — 2026-12-21 — 529caece8dc3
+
+### Functional changes
+- The container joins the Docker network `gustav` of the gustav services and has no host network. It publishes no port.
+- The defaults address the Agent Broker (`http://gustav_agent_broker:38443`), the audio service (`http://gustav_audio_service:38445`) and the LiveKit server (`ws://livekit:7880`) by their container names.
+- The connection to the Agent Broker uses HTTP with no TLS. The setting `server.ca_file` is removed. The client library of the Agent Broker is 0.1.2.
+- The login endpoint listens on each address of the container by default (LOGIN_LISTEN `0.0.0.0`).
+- The quality scenario QAS-010, the check of the certificate of the Agent Broker, is removed.
+
 ## 0.3.1 — 2026-12-21 — 92f749dd080e
 
 ### Bug fixes

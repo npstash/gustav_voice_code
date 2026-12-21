@@ -16,7 +16,6 @@ pytest.importorskip("numpy")
 
 from broker_fake import ScriptedBroker  # noqa: E402
 from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
-from gustav_agent_broker_client.testing import make_tls_files  # noqa: E402
 from maya_auth import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from gustav_voice_code_voice_client import client as client_module  # noqa: E402
@@ -186,7 +185,7 @@ def script(command_id: str, text: str, mode: str) -> list[tuple[str, JsonObject]
 
 async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     logs.setup({}, None, settings.COMPONENTS)
-    broker = ScriptedBroker(make_tls_files(tmp_path / "tls"), script=script)
+    broker = ScriptedBroker(script=script)
     await broker.start()
     settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
     settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
@@ -197,7 +196,6 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
     conf = settings.load(path, None)
     conf.set("server.url", broker.url)
-    conf.set("server.ca_file", broker.tls.cert.as_posix())
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
     conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
     for key, value in changes.items():

@@ -54,7 +54,7 @@ def make_client(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore
         conf.get_str("server.url"),
         store.get_secret(vault=creds.vault, system=creds.broker_username.system, key=creds.broker_username.key),
         store.get_secret(vault=creds.vault, system=creds.broker_password.system, key=creds.broker_password.key),
-        conf.get_str("server.client_id"), settings.ca_file(conf.get_str("server.ca_file")), settings.STATE_FILE,
+        conf.get_str("server.client_id"), settings.STATE_FILE,
         conf.get_str("agents.default"), lambda: settings.agent_settings(conf.get_str, conf.get), user=user,
         conversation=conversation_key(front_end=FRONT_END, user=user),
         reconnect_s=conf.get_float("server.reconnect_s"), on_event=on_event)
@@ -120,7 +120,6 @@ def main(load: Callable[[], cfg.ConfigFile], user: UserOf) -> int:
     logs.add_handler(logging.NullHandler())
     try:
         conf = load()
-        settings.ca_file(conf.get_str("server.ca_file"))
         user_id = user(conf=conf)
         creds = from_config(conf)
         store = open_store(creds)

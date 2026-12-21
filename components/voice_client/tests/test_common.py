@@ -19,7 +19,7 @@ from gustav_voice_code_voice_client.credentials import SecretRef
 SAMPLE = """\
 # top comment
 server:
-  url: https://127.0.0.1:38443   # the server
+  url: http://127.0.0.1:38443   # the server
   reconnect_s: 5
 guard:
   enabled: false

@@ -9,7 +9,7 @@ import pytest
 
 from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
-from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, make_tls_files
+from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
 from maya_auth import CredentialStore
 from secrets_rig import CREDENTIALS
 
@@ -34,7 +34,7 @@ def no_logs() -> Iterator[None]:
 class Setup:
     def __init__(self, tmp_path: Path, agent_settings: AgentSettings | None = None):
         self.tmp_path = tmp_path
-        self.broker = FakeBroker(make_tls_files(tmp_path / "tls"))
+        self.broker = FakeBroker()
         self.state_path = tmp_path / "state" / "agents.json"
         self.events: list[Event] = []
         self.connections: list[bool] = []
@@ -43,7 +43,7 @@ class Setup:
 
     def make_client(self) -> AgentClient:
         self.client = AgentClient.http(
-            self.broker.url, USERNAME, PASSWORD, "voice_code", self.broker.tls.cert, self.state_path, "claude",
+            self.broker.url, USERNAME, PASSWORD, "voice_code", self.state_path, "claude",
             lambda: self.agent_settings, user=USER, conversation=KEY, reconnect_s=0.2,
             on_event=self.events.append, on_connection=self.connections.append)
         return self.client
@@ -458,7 +458,7 @@ class HeldBroker(HttpBrokerClient):
 
 def test_an_older_read_of_the_session_does_not_overwrite_a_newer_chat(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
-        broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code", cert_file=setup.broker.tls.cert,
+        broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code",
                             reconnect_interval=0.2)
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
                              lambda: setup.agent_settings, user=USER, owns_link=True)
@@ -545,7 +545,7 @@ def test_a_session_of_another_user_is_replaced_also_when_the_broker_is_down_at_t
         session_id = setup.broker.add_session(agent="claude", client="voice_code", user="someone-else",
                                               workspace="voice_code_workspace")
         setup.store({"agent": "claude", "sessions": {"claude": session_id}})
-        broker = FailingReads(setup.broker.url, USERNAME, PASSWORD, "voice_code", cert_file=setup.broker.tls.cert,
+        broker = FailingReads(setup.broker.url, USERNAME, PASSWORD, "voice_code",
                               reconnect_interval=0.2)
         broker.failures = 3                                          # the open, the connect, the first check
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
