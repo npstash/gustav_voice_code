@@ -1,5 +1,10 @@
 # Releases
 
+## 0.3.1 — 2026-12-21 — 92f749dd080e
+
+### Bug fixes
+- Each spoken text gives the state Speaking while it plays or waits: also a status cue and a message, not only a reply, a notice and a replay. Sound 1 follows each such text (REQ-014).
+
 ## 0.3.0 — 2026-12-20 — e1f2f4133582
 
 ### Functional changes
