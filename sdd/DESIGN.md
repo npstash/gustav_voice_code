@@ -63,7 +63,7 @@ flowchart TD
     S <-->|participant, WebSocket and UDP| LK
     LK -->|public address, STUN| ST
     S -->|clips, HTTP in the network gustav| AS
-    S -->|commands, events, HTTPS| AB
+    S -->|commands, events, HTTP| AB
     S -->|downloads models, HTTPS| H
     S -->|gets secrets, Unix socket| K
     K -->|reads| V
@@ -109,8 +109,8 @@ flowchart TD
     CA -->|signalling, WebSocket| LK
     APP <-->|room participant: audio and room data, UDP| LK
     VC -->|clips, HTTP in the network gustav| AS
-    VC -->|commands, HTTPS, basic auth| AB
-    AB -->|events, SSE over HTTPS| VC
+    VC -->|commands, HTTP, basic auth| AB
+    AB -->|events, SSE over HTTP| VC
     VC -->|secrets, Unix socket| K
     VC -->|downloads models, HTTPS| H
     DK -->|starts, restarts| VC
@@ -203,7 +203,7 @@ flowchart TD
     CMD --> BL
     CMD -->|configuration, log levels| INF
     AGS --> BL
-    AGS -->|commands, session stream, HTTPS, SSE| AB
+    AGS -->|commands, session stream, HTTP, SSE| AB
     AGS --> STF
     FB --> OUT
     FB -->|sentences| API
@@ -214,7 +214,7 @@ flowchart TD
     SEG -->|voice activity| SPE
     OUT --> REC
     OUT --> HS
-    BL -->|HTTPS, SSE| AB
+    BL -->|HTTP, SSE| AB
     CLI -->|only the agent selection| AGS
     CLI --> INF
     DL --> INF
@@ -1733,7 +1733,7 @@ RPC errors of livekit_bot:
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`.
 - The deployment project of the host keeps the host files: `local.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
-- `local.yaml` of each host gives `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL), `login.listen` (LOGIN_LISTEN) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
+- `local.yaml` of each host gives `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
 - The bot needs these permissions in the Discord server: View Channels, Send Messages, Add Reactions, Read Message History, Connect and Speak. If the channels are private, give the bot access to them.
 - At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model.
@@ -1868,10 +1868,10 @@ The LiveKit server is an external image. The deployment project of the target ho
 - A check after a deploy: the INFO line of the start of the endpoint names the subnet, and a login through Caddy gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its subnet is the value for LOGIN_TRUSTED_PROXIES.
 - Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (section 11).
 - Not verified on the target host: the address of the sender that livekit_bot sees, and that Caddy sees the address of each client.
-- The host names, the address of the gateway and the subnet are host values. Only the deployment project holds them.
+- The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
-- Not verified until the first deploy: that voice code in the network `gustav` reaches the media port while the LiveKit server announces the public address. The fallback, the host network for the LiveKit server, needs a new confirmation.
+- Not verified until the first deploy: that voice code in the network `gustav` reaches the media port while the LiveKit server announces the public address.
 
 ## 10. Architecture decisions
 
@@ -1896,7 +1896,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voi
   - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
   - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the Docker network of Caddy, or a process of the host with an address of that network.
   - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
-  - A program on the host that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
+  - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists, and ends the block of an address early (section 6.1).
 - Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 

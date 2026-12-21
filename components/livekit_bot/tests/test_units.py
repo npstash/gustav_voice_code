@@ -18,6 +18,7 @@ from fake_rtc import AudioSource, Participant, Room, fake_sdk
 
 from gustav_voice_code_livekit_bot import messages
 from gustav_voice_code_livekit_bot import settings as bot_settings
+from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_livekit_bot.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
 from gustav_voice_code_livekit_bot.login import LimitStart, LoginLimit
 from gustav_voice_code_livekit_bot.messages import MessageError
@@ -226,6 +227,13 @@ def test_the_trusted_proxies_are_a_list_of_addresses_or_networks() -> None:
     for bad in not_valid:
         with pytest.raises(ConfigError, match="give a list of addresses or networks"):
             check(bad)
+
+
+def test_the_committed_configuration_addresses_livekit_by_container_name() -> None:
+    conf = voice_settings.load(path=voice_settings.CONFIG_FILE, local_path=None, extra_paths=[bot_settings.CONFIG_FILE],
+                               extra_validators=bot_settings.VALIDATORS)
+    assert conf.get_str("livekit.url") == "ws://livekit:7880"
+    assert conf.get("login.listen") == ["0.0.0.0"]
 
 
 def test_a_token_allows_only_the_room_of_its_user() -> None:

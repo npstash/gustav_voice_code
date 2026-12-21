@@ -25,7 +25,7 @@ def _xdg(variable: str, default: str) -> Path:
     return Path(os.environ.get(variable) or Path.home() / default) / APP_FOLDER
 
 
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml and the certificate of the Agent Broker
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml
 STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the state file
 CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")          # the model files
 LOCAL_CONFIG = CONFIG_DIR / "local.yaml"

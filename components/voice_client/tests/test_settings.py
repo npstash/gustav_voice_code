@@ -23,7 +23,6 @@ def test_committed_configuration_loads() -> None:
     assert conf.get_str("server.url") == "http://gustav_agent_broker:38443"
     assert conf.get_str("transcription.service_url") == "http://gustav_audio_service:38445"
     assert conf.get_str("server.client_id") == "voice_code"
-    assert "ca_file" not in conf.section("server")
     agents = settings.agent_settings(conf.get_str, conf.get)
     assert conf.get_str("agents.default") == "claude"
     assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
