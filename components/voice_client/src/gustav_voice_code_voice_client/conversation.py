@@ -126,8 +126,8 @@ class Conversation:
         self.recorder = Recorder(
             settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
-        self.outputs = Outputs(shared.gap_s)
         self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected)
+        self.outputs = Outputs(shared.gap_s, speech_channel=self._voice.id, on_speech=self._update_state)
         self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
         self.history = shared.history if history else None
@@ -155,7 +155,6 @@ class Conversation:
         self._pipeline_busy = False
         self._typed_waiting = 0               # typed commands in the queue
         self._transcribing = 0                # utterances in the queue or in the transcription
-        self._speaking = 0
         self._agent_working = False
         self.state = LISTENING
         self._current: tuple[str, str] | None = None     # (command ID, text)
@@ -326,7 +325,6 @@ class Conversation:
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
         output = Output(kind=OutputKind.REPLY, text=entry.text, language=entry.language or self.language,
                         agent=entry.agent)
-        self._speaking += 1
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
         task.add_done_callback(self._replay_ended)
@@ -350,7 +348,6 @@ class Conversation:
     def _replay_ended(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
             log_feedback.error("A replay of %s failed", self.key, exc_info=task.exception())
-        self._speaking -= 1
         if self._replay is not None and self._replay.task is task:
             self._replay = None
             self.front.on_agent()
@@ -364,7 +361,7 @@ class Conversation:
         return self.agents.state == SessionState.WORKING
 
     def _wanted_state(self) -> str:
-        if self._speaking and not self._voice.held:
+        if self.outputs.speaking and not self._voice.held:
             return SPEAKING
         if self._pipeline_busy or self._agent_working:
             return WORKING
@@ -790,7 +787,7 @@ class Conversation:
                     self.feedback.drop_cues()
                 if event.kind is NoticeKind.BACKGROUND_RESULT and event.language in self.shared.voices.languages():
                     self._set_language(event.language)      # like a reply
-                asyncio.get_running_loop().create_task(self._speak(self._entry_output(
+                asyncio.get_running_loop().create_task(self.feedback.send(self._entry_output(
                     OutputKind.NOTICE, event.text, event.language, notice_kind=event.kind.value,
                     command_id=event.command_id)))
             if self._current and event.command_id == self._current[0] and event.kind in END_NOTICES:
@@ -802,30 +799,14 @@ class Conversation:
             self.administrator = self._read_administrator()
         return self.administrator
 
-    async def _speak(self, output: Output) -> None:
-        self._speaking += 1
-        self._update_state()
-        try:
-            await self.feedback.send(output)
-        finally:
-            self._speaking -= 1
-            self._update_state()
-
     async def _speak_reply(self, event: ReplyEvent) -> None:
-        self._speaking += 1
-        self._update_state()
-        try:
-            language = event.language
-            if language in self.shared.voices.languages():
-                self._set_language(language)
-            text = event.message or self._message("empty_reply", language)
-            await self.feedback.send(self._entry_output(OutputKind.REPLY, text, language,
-                                                        command_id=event.command_id))
-            if self._current and event.command_id == self._current[0]:
-                self._current = None
-        finally:
-            self._speaking -= 1
-            self._update_state()
+        language = event.language
+        if language in self.shared.voices.languages():
+            self._set_language(language)
+        text = event.message or self._message("empty_reply", language)
+        await self.feedback.send(self._entry_output(OutputKind.REPLY, text, language, command_id=event.command_id))
+        if self._current and event.command_id == self._current[0]:
+            self._current = None
 
     # --- status ------------------------------------------------------------------------------
 

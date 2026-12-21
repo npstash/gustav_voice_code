@@ -562,3 +562,4 @@
 - 20261220-08 Nestor 4329f4df6507 A guard phrase of the app that is not valid gives a WARNING, and the configuration applies; without guard values of the app, the configuration applies
 - 20261220-09 Nestor 4329f4df6507 The RPC call of the hold is removed completely; the room protocol stays at version 1
 - 20261220-10 Nestor f599d2bcb21e The conversation has the state Transcribing from the end of an utterance until its result, and records speech in Listening and Transcribing; speech of the voice client during Transcribing gives Speaking and discards a result that comes during it
+- 20261221-01 Nestor 0cf6d9d0757e Each spoken text of the voice client gives the state Speaking while it plays or waits: a reply, a notice, a message, a status cue and a replay; a sound does not

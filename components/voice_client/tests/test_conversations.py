@@ -13,7 +13,7 @@ from maya_auth import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustav_voice_code_voice_client import settings
-from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, TRANSCRIBING, SpeechOff, UnknownEntry
+from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, TRANSCRIBING, WORKING, SpeechOff, UnknownEntry
 from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.conversation import Conversation
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
@@ -132,8 +132,11 @@ def test_one_speech_worker_makes_the_parts_of_two_conversations_in_turns(tmp_pat
         # its parts before the other one starts.
         assert made != ["A"] * 4 + ["B"] * 4 and made != ["B"] * 4 + ["A"] * 4
         assert max(len(run) for run in "".join(made).replace("AB", "A B").replace("BA", "B A").split()) <= 2
-        assert first_front.spoken == [f"en|A {n}." for n in ("one", "two", "three", "four")]
-        assert second_front.spoken == [f"en|B {n}." for n in ("one", "two", "three", "four")]
+        await wait_listening(first)
+        await wait_listening(second)
+        # Sound 1 follows the speech, as after each spoken output.
+        assert first_front.spoken == [f"en|A {n}." for n in ("one", "two", "three", "four")] + ["<listen>"]
+        assert second_front.spoken == [f"en|B {n}." for n in ("one", "two", "three", "four")] + ["<listen>"]
 
     run(tmp_path, store, scenario)
 
@@ -412,6 +415,27 @@ def test_only_a_notice_that_ends_the_work_drops_a_waiting_status_cue(tmp_path: P
                                             "feedback.status_cooldown_s": 0})
 
 
+def test_a_status_cue_and_a_message_are_speech_like_a_reply(tmp_path: Path, store: CredentialStore) -> None:
+    """Each spoken text sets the state Speaking while it plays or waits, not only a reply or a notice."""
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        agent = AgentOf(rig, conversation)
+        front.play_s = 0.1
+        await agent.works(status="Reading the file.")
+        front.states.clear()
+        assert await conversation.feedback.on_demand()
+        assert front.states == [SPEAKING, WORKING]
+        await agent.is_idle()
+        await wait_listening(conversation)
+        front.states.clear()
+        await conversation.feedback.say("A message.")
+        await wait_listening(conversation)
+        assert front.states == [SPEAKING, LISTENING]
+        assert front.spoken[-1] == "<listen>"                  # sound 1 after the speech, as after a reply
+
+    run(tmp_path, store, scenario, changes={"feedback.narration_first_s": 30, "feedback.status_cooldown_s": 0})
+
+
 # --- hold of the speech ------------------------------------------------------------------------------------------
 
 def test_a_hold_drops_each_output_and_speaks_nothing_after_it(tmp_path: Path, store: CredentialStore) -> None:
@@ -466,7 +490,7 @@ def test_a_hold_cuts_the_output_that_plays_and_drops_the_output_that_waits(
         conversation, front = await rig.open("livekit", OWNER)
         front.play_s = 0.3
         rig.voices.delay_s = 0.05
-        playing = asyncio.ensure_future(conversation._speak(
+        playing = asyncio.ensure_future(conversation.feedback.send(
             conversation._entry_output(OutputKind.REPLY, "One. Two. Three.", "en")))
         await until(lambda: front.spoken == ["en|One."])
         waiting = asyncio.ensure_future(conversation.feedback.say("Next. Last. And more. And the end."))
@@ -668,7 +692,9 @@ def test_outputs_that_are_sent_close_together_are_spoken_in_their_order(tmp_path
         await until(lambda: front.spoken == ["en|One."])
         await until(lambda: "en|Next." in rig.voices.made, timeout=0.3)      # made while the first output plays
         await asyncio.wait_for(asyncio.gather(*sends), 5)
-        assert front.spoken == ["en|One.", "en|Two.", "en|Three.", "en|Next.", "<listen>"]
+        await wait_listening(conversation)
+        # The second sound 1 follows the end of the speech.
+        assert front.spoken == ["en|One.", "en|Two.", "en|Three.", "en|Next.", "<listen>", "<listen>"]
 
     run(tmp_path, store, scenario)
 

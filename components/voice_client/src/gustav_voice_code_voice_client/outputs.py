@@ -100,12 +100,20 @@ class _Lane:
 
 
 class Outputs:
-    """The output channels. ``gap_s(channel ID, default)`` gives the gap of a channel."""
+    """The output channels. ``gap_s(channel ID, default)`` gives the gap of a channel.
 
-    def __init__(self, gap_s: Callable[[str, float], float], clock: Callable[[], float] = time.monotonic):
+    ``speech_channel``: the ID of the channel that speaks. A text output that this channel gets is speech from the
+    call of ``send`` until its end, also while it waits. ``on_speech()`` comes at each start and end of speech.
+    """
+
+    def __init__(self, gap_s: Callable[[str, float], float], clock: Callable[[], float] = time.monotonic, *,
+                 speech_channel: str | None = None, on_speech: Callable[[], None] = lambda: None):
         self._gap_s = gap_s
         self._clock = clock
         self._lanes: list[_Lane] = []
+        self._speech_channel = speech_channel
+        self._on_speech = on_speech
+        self._speech = 0
 
     def add(self, channel: OutputChannel) -> None:
         if any(lane.channel.id == channel.id for lane in self._lanes):
@@ -121,6 +129,11 @@ class Outputs:
         """A channel delivers an output now."""
         return any(lane.lock.locked() for lane in self._lanes)
 
+    @property
+    def speaking(self) -> bool:
+        """The speech channel has a text output that plays or waits."""
+        return self._speech > 0
+
     async def send(self, output: Output, wanted: Callable[[], bool] = lambda: True, *,
                    only: str | None = None) -> None:
         """Give the output to each channel that accepts it. Return when each of them delivered it.
@@ -130,8 +143,18 @@ class Outputs:
         """
         lanes = [lane for lane in self._lanes
                  if (only is None or lane.channel.id == only) and lane.channel.accepts(output)]
-        results = await asyncio.gather(*(self._deliver(lane, output, wanted) for lane in lanes),
-                                       return_exceptions=True)
+        speech = output.kind is not OutputKind.SOUND and any(lane.channel.id == self._speech_channel
+                                                             for lane in lanes)
+        if speech:
+            self._speech += 1
+            self._on_speech()
+        try:
+            results = await asyncio.gather(*(self._deliver(lane, output, wanted) for lane in lanes),
+                                           return_exceptions=True)
+        finally:
+            if speech:
+                self._speech -= 1
+                self._on_speech()
         for lane, result in zip(lanes, results, strict=True):
             if isinstance(result, asyncio.CancelledError):
                 raise result
