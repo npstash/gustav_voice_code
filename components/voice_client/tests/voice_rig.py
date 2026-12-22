@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
 
 from broker_fake import Script, ScriptedBroker
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustav_voice_code_voice_client import logs, settings

@@ -18,7 +18,7 @@ pytest.importorskip("soxr")
 
 from broker_fake import ScriptedBroker  # noqa: E402
 from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
-from maya_auth import CredentialStore  # noqa: E402
+from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from gustav_voice_code_discord_bot import bot as bot_module  # noqa: E402
 from gustav_voice_code_discord_bot import settings as bot_settings  # noqa: E402

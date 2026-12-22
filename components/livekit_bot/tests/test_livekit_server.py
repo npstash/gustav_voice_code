@@ -32,7 +32,7 @@ pytestmark = [pytest.mark.target, pytest.mark.target_livekit]
 rtc = pytest.importorskip("livekit.rtc")
 
 from fake_livekit import API_KEY, API_SECRET, FakeUsers, load_with_bot  # noqa: E402
-from maya_auth import CredentialStore  # noqa: E402
+from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from voice_rig import FakeVoices, make_rig, reply_script, until  # noqa: E402
 

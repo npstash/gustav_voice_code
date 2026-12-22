@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from gustav_agent_broker_client import SessionState
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from voice_rig import Rig, make_rig
 
 from gustav_voice_code_voice_client import commands

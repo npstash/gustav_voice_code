@@ -87,7 +87,7 @@ Tests on the target machine: tests that the owner runs on the target machine, in
 - **Stimulus:** Uses a secret: a token or a password.
 - **Environment:** Normal operation, all log levels.
 - **Artifact:** All components; voice_client: `credentials`
-- **Response:** The system gets the secret only from the credential store of maya-auth (REQ-104). Exception: the passwords of the user store come from its file (REQ-168). It does not write the secret to the repository, to a log, to Discord or to a LiveKit room.
+- **Response:** The system gets the secret only from the credential store of maya-creds (REQ-104). Exception: the passwords of the user store come from its file (REQ-168). It does not write the secret to the repository, to a log, to Discord or to a LiveKit room.
 - **Response measure:** Secret values in the repository, the logs, the Discord channels and the room messages = 0
 - **Related ADR:** —
 - **Verification (test):** `test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only` and `test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` check the log for the passwords of the users. **MISSING:** a test that checks the log lines for the other secret values ([#6](https://github.com/npstash/gustav_voice_code/issues/6)).

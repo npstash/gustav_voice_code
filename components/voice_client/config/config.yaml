@@ -129,7 +129,7 @@ models:
 # The system is required, also when the environment variable gives the value.
 credentials:
   vault: ""                    # the name of the vault; local.yaml gives it
-  socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/gustav/maya-auth-vaultkeeper-daemon.sock
+  socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/gustav/maya-creds-vaultkeeper-daemon.sock
   secrets:
     broker_username: {system: "", key: username, env: GUSTAV_VOICE_CODE_BROKER_USERNAME}
     broker_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_BROKER_PASSWORD}

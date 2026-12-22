@@ -1,5 +1,13 @@
 # Releases
 
+## 0.4.1 — 2026-12-22 — 503f192a1d11
+
+### Functional changes
+- The credential store is the wheel maya-creds 0.0.6. It replaces maya-auth. The process uses no name of maya-auth.
+- The credential daemon is maya-creds-vaultkeeper-daemon. Its socket is `/run/gustav/maya-creds-vaultkeeper-daemon.sock`. Set CREDENTIALS_SOCKET to this path.
+- The environment variable of the daemon socket is CREDS_TRANSPORT_SOCKET. It replaces AUTH_TRANSPORT_SOCKET.
+- The deploy bundle has the grants file `maya-creds-vaultkeeper-daemon-grants.yaml`. `prepare.sh` installs the grants of the daemon maya-creds-vaultkeeper-daemon.
+
 ## 0.4.0 — 2026-12-22 — 719d24e87549
 
 ### Functional changes

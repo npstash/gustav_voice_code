@@ -47,7 +47,7 @@ flowchart TD
     AS["Audio service<br/><i>external system</i>"]
     AB["Agent Broker<br/><i>external system</i>"]
     H["Hugging Face<br/><i>external system</i>"]
-    K["Credential daemon<br/><i>host daemon of maya-auth</i>"]
+    K["Credential daemon<br/><i>host daemon of maya-creds</i>"]
     V[("Vault<br/><i>repository tool</i>")]
     DK["Docker engine<br/><i>host</i>"]
 
@@ -80,8 +80,8 @@ flowchart TD
 - **Audio service:** Changes each clip to text. On request, it tells who spoke.
 - **Agent Broker:** Gives the agents by their names, with their sessions, chats, commands and events.
 - **Hugging Face:** The source of the voices and of the voice activity detection model.
-- **Credential daemon:** The vaultkeeper daemon of maya-auth on the host. It gives the granted secrets of the vault through the socket CREDENTIALS_SOCKET (section 8.5).
-- **Vault:** The secrets of the voice client, in the vault VAULT of maya-auth. The local configuration of the host names it.
+- **Credential daemon:** The vaultkeeper daemon of maya-creds on the host. It gives the granted secrets of the vault through the socket CREDENTIALS_SOCKET (section 8.5).
+- **Vault:** The secrets of the voice client, in the vault VAULT of maya-creds. The local configuration of the host names it.
 - **Docker engine:** Starts and restarts the container with the restart policy of the Compose file.
 
 ## 4. Containers (C4 level 2)
@@ -243,7 +243,7 @@ Shared part:
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `resample` | Converts the parts of one output to the one sample rate of a front end, with soxr. One resampler for each output. A part with another rate starts a new resampler after the rest of the one before. The front ends use it; the voice client does not. |
 | `config` | Reads the default values and the local values (YAML) and merges them. Writes changes only to the local file and keeps its comments. Checks the types and the validators. |
-| `credentials` | Makes the one credential store of maya-auth of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
+| `credentials` | Makes the one credential store of maya-creds of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
 | `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
 | `gitinfo` | Uptime, git commit and free memory for the status. The version for the start line. |
 | `tls` | The TLS context for the connections to public services: the downloader and discord_bot use it (section 9.2). |
@@ -1523,7 +1523,7 @@ At start, the process merges the default files of all components. The local valu
 
 ### 8.5 Secrets
 
-The process gets its secrets from the credential store of maya-auth. Each process has one store and one preload:
+The process gets its secrets from the credential store of maya-creds. Each process has one store and one preload:
 
 - At the start, the process makes the store with `CredentialStoreFactory.default` and CREDENTIALS_SOCKET.
 - The preload reads each secret of `credentials.secrets` one time, by VAULT, the system and the key. Each front end that is on adds its secrets: discord_bot the Discord bot token, livekit_bot the API key and the API secret of the LiveKit server.
@@ -1542,7 +1542,7 @@ The process gets its secrets from the credential store of maya-auth. Each proces
 - The vault holds only the secrets of gustav_voice_code. It shares no system with another service. The login of the Agent Broker is a copy of the login in the vault of the Agent Broker. The API key and the API secret are a copy of the keys of the LiveKit server: the owner makes them one time and puts them into both places (section 9.5).
 - The passwords of the user store are no secret of the vault. They are in USERS_FILE (`users.yaml`) as plain text (section 8.8). This is an accepted exception ([#44](https://github.com/npstash/gustav_voice_code/issues/44)).
 - The project names no vault and no system. The local file of the host gives them (section 8.4).
-- `maya-auth-vaultkeeper-daemon-grants.override.yaml` of the deployment project grants the vault to the container.
+- `maya-creds-vaultkeeper-daemon-grants.override.yaml` of the deployment project grants the vault to the container.
 - The container has no vault and no vault tool.
 
 ### 8.6 Local files
@@ -1770,7 +1770,7 @@ flowchart TD
         subgraph BR["Docker, network of the reverse proxy"]
             CA["Reverse proxy container<br/><i>deployment project</i>"]
         end
-        K["Credential daemon<br/><i>host daemon of maya-auth</i>"]
+        K["Credential daemon<br/><i>host daemon of maya-creds</i>"]
         DP -->|deploy-release.sh, sync-config.sh, up| UP
         UP -->|deploy folder, image from the registry| VC
         VC -->|HTTP| AB
@@ -1793,7 +1793,7 @@ flowchart TD
 | NPU | Intel AI Boost (NPU 3720). |
 | Memory | 32 GB (30 GB usable) |
 | OS | Ubuntu Server 26.04.1 LTS, kernel 7.0 |
-| Host software | Docker Engine with Compose, the vaultkeeper daemon of maya-auth. The NAS of the machine is not part of the system. |
+| Host software | Docker Engine with Compose, the vaultkeeper daemon of maya-creds. The NAS of the machine is not part of the system. |
 
 ### 9.2 Processes and network
 
@@ -1827,8 +1827,8 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | `onnxruntime` | Voice client | Silero VAD |
 | `soxr`, `numpy` | Voice client | Resampling |
 | `gustav-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.1.0 or later. |
-| `maya-auth` | Voice client | The credential store. A release wheel, pinned by URL. |
-| Credential daemon (maya-auth) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-auth 0.0.5. |
+| `maya-creds` | Voice client | The credential store. A release wheel, pinned by URL. |
+| Credential daemon (maya-creds) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-creds 0.0.6. |
 | `aiohttp` | Voice client | HTTP client and server, SSE; the login endpoint of livekit_bot |
 | `livekit` 1.3.0 | livekit_bot | The LiveKit Python SDK: rooms, audio tracks, text streams, RPC. The wheel does not depend on the Python version. `requirements-sdk.txt` of livekit_bot: only the image installs it |
 | `livekit-api` 2.0.1 | livekit_bot | Tokens of the LiveKit server. It needs no server: `requirements.txt` of livekit_bot and of process |
@@ -1925,7 +1925,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
 | BROKER_URL | `http://gustav_agent_broker:38443` | — | client `server.url` | Address of the Agent Broker |
-| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon |
+| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-creds-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
