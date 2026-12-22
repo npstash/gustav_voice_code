@@ -21,10 +21,12 @@ from gustav_voice_code_voice_client.jsontypes import JsonValue
 
 STATUS, START_AGENT, STOP_AGENT, RESTART_AGENT, RESTART_BOT = (
     "status", "start_agent", "stop_agent", "restart_agent", "restart_bot")
-AGENT, LOG_LEVELS, CONFIGURATION, SERVER_CONFIGURATION, NEW_CHAT, CHATS = (
-    "agent", "log_levels", "configuration", "server_configuration", "new_chat", "chats")
+AGENT, LOG_LEVELS, CONFIGURATION, SERVER_CONFIGURATION, NEW_CHAT, CHATS, DELETE_CHAT = (
+    "agent", "log_levels", "configuration", "server_configuration", "new_chat", "chats", "delete_chat")
 INPUT_NONE, INPUT_TEXT = "none", "text"
 BACK_NUMBER = 0
+DELETE_CHAT_NUMBER = 12
+CONFIRM_NUMBER = 1
 
 
 @dataclass(frozen=True)
@@ -87,9 +89,11 @@ CATALOG = (
     Command(id=SERVER_CONFIGURATION, number=9, title="Server configuration", is_global=True),
     Command(id=NEW_CHAT, number=10, title="New chat", is_global=False),
     Command(id=CHATS, number=11, title="Chats", is_global=False),
+    Command(id=DELETE_CHAT, number=DELETE_CHAT_NUMBER, title="Delete chat", is_global=False),
 )
 AGENT_ACTIONS = {START_AGENT: "start", STOP_AGENT: "stop", RESTART_AGENT: "restart"}
 BACK = Choice(number=BACK_NUMBER, label="Back")
+CONFIRM_DELETE = Choice(number=CONFIRM_NUMBER, label="Delete")
 
 
 def _pairs(values: list[ConfigValue]) -> list[tuple[str, JsonValue]]:
@@ -136,6 +140,9 @@ class Commands:
         self._server_keys: list[tuple[str, JsonValue]] = []
         self._server_levels: dict[str, str] | None = None   # None: the agent did not answer
         self._chat_list: list[Chat] = []
+        self._delete_list: list[Chat] = []
+        self._delete_target: Chat | None = None     # the agent chat that waits for the confirmation
+        self._delete_agent = ""                     # the agent of the list of Delete chat
 
     # --- the list -------------------------------------------------------------------------------
 
@@ -166,6 +173,8 @@ class Commands:
 
     async def _run(self, command: str, choice: int | None, value: str) -> tuple[list[str], list[Choice]]:
         if choice == BACK_NUMBER:
+            if command == DELETE_CHAT:
+                self._delete_target = None
             return [], []
         if command == STATUS:
             return await self._status(), []
@@ -185,6 +194,8 @@ class Commands:
             return await self._server_config(choice=choice, text=value)
         if command == NEW_CHAT:
             return await self._new_chat(), []
+        if command == DELETE_CHAT:
+            return await self._delete_chat(choice=choice)
         return await self._chats(choice=choice)
 
     # --- status -----------------------------------------------------------------------------------
@@ -351,9 +362,9 @@ class Commands:
                     "Send 10 again when it is done."]
         return [f"New chat of the agent {chat.agent}: {chat.id}, workspace {chat.workspace}"]
 
-    def _chat_choices(self) -> list[Choice]:
+    def _chat_choices(self, chats: list[Chat]) -> list[Choice]:
         choices = [BACK]
-        for number, chat in enumerate(self._chat_list, 1):
+        for number, chat in enumerate(chats, 1):
             current = " (current)" if chat.id == self._agents.chat_id else ""
             choices.append(Choice(number=number, label=f"{chat_title(chat=chat)}{current}: workspace {chat.workspace}, "
                                                        f"last change {chat.last_modified:%Y-%m-%d %H:%M} UTC"))
@@ -364,7 +375,7 @@ class Commands:
         if choice is None:
             self._chat_list = await agents.chats(limit=self._chat_list_max())
             lines = [] if self._chat_list else [f"The user {agents.user} has no agent chat at the agent {agents.agent}."]
-            return lines, self._chat_choices() if self._chat_list else []
+            return lines, self._chat_choices(chats=self._chat_list) if self._chat_list else []
         chat = self._chat_list[choice - 1]
         if chat.id == agents.chat_id:
             return [f"{chat_title(chat=chat)} is the current agent chat already."], []
@@ -372,13 +383,65 @@ class Commands:
             selected = await agents.select_chat(chat_id=chat.id)
         except AgentBusyError:
             return [f"The agent {agents.agent} works on a command: the agent chat does not change. "
-                    "Send the number again when it is done."], self._chat_choices()
+                    "Send the number again when it is done."], self._chat_choices(chats=self._chat_list)
         except AgentChatInUseError:
-            return ["Another conversation or client uses this agent chat."], self._chat_choices()
+            return ["Another conversation or client uses this agent chat."], self._chat_choices(chats=self._chat_list)
         except AgentChatGoneError:
-            return ["This agent chat is gone."], self._chat_choices()
+            return ["This agent chat is gone."], self._chat_choices(chats=self._chat_list)
         return [f"Current agent chat of the agent {selected.agent}: {chat_title(chat=selected)}, "
                 f"workspace {selected.workspace}"], []
+
+    async def _delete_chat(self, choice: int | None) -> tuple[list[str], list[Choice]]:
+        agents = self._agents
+        if choice is None:
+            self._delete_target = None
+            self._delete_agent = agents.agent
+            self._delete_list = await agents.chats(limit=self._chat_list_max())
+            if not self._delete_list:
+                return [f"The user {agents.user} has no agent chat at the agent {agents.agent}."], []
+            return [], self._chat_choices(chats=self._delete_list)
+        if agents.agent != self._delete_agent:
+            self._delete_target = None
+            return [f"The current agent changed to {agents.agent}: send {DELETE_CHAT_NUMBER} again."], []
+        chat = self._delete_target
+        if chat is None:
+            chat = self._delete_target = self._delete_list[choice - 1]
+            lines = [f"Delete the agent chat {chat_title(chat=chat)}, workspace {chat.workspace}?"]
+            if chat.id == agents.chat_id:
+                lines.append("It is the current agent chat: a new agent chat replaces it.")
+            return lines, [BACK, CONFIRM_DELETE]
+        before = agents.chat_id
+        try:
+            replaced = await agents.delete_chat(chat_id=chat.id)
+        except AgentChatInUseError:
+            self._delete_target = None
+            return self._replaced_lines(before=before, lines=[
+                "Another conversation or client uses this agent chat: it stays."]), []
+        except AgentChatGoneError:
+            self._delete_target = None
+            return self._replaced_lines(before=before, lines=["This agent chat is gone."]), []
+        except AgentBusyError:
+            return [f"The agent {agents.agent} works on a command: the agent chat stays. "
+                    f"Send {CONFIRM_NUMBER} again when it is done."], [BACK, CONFIRM_DELETE]
+        except AgentClientError as exc:
+            # A new current agent chat stays also when the deletion fails.
+            return self._replaced_lines(before=before, lines=[f"Agent Broker: {exc}"]), [BACK, CONFIRM_DELETE]
+        self._delete_target = None
+        lines = [f"The agent chat {chat_title(chat=chat)} is deleted."]
+        if replaced is not None:
+            lines.append(self._new_chat_line(chat=replaced))
+        return lines, []
+
+    @staticmethod
+    def _new_chat_line(chat: Chat) -> str:
+        return f"New current agent chat of the agent {chat.agent}: {chat.id}, workspace {chat.workspace}"
+
+    def _replaced_lines(self, before: str | None, lines: list[str]) -> list[str]:
+        """The lines of a failed deletion, and a line for a new current agent chat that it made."""
+        chat = self._agents.chat
+        if chat is not None and chat.id != before:
+            lines.append(self._new_chat_line(chat=chat))
+        return lines
 
 
 __all__ = ["BACK_NUMBER", "CATALOG", "Choice", "Command", "CommandError", "CommandOutput", "Commands", "NotAllowed",

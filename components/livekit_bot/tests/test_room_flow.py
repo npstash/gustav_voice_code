@@ -79,7 +79,7 @@ def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: 
         assert [item["type"] for item in items[:3]] == ["catalog", "state", "history_end"]
         assert [item["seq"] for item in items] == list(range(1, len(items) + 1))
         catalog = items[0]["commands"]
-        assert isinstance(catalog, list) and len(catalog) == 11
+        assert isinstance(catalog, list) and len(catalog) == 12
         assert catalog[0] == {"id": "status", "number": 1, "title": "Status", "global": False}
         state = items[1]
         assert (state["state"], state["muted"], state["agent"]) == ("Listening", False, "claude")
@@ -101,7 +101,7 @@ def test_the_connect_of_the_app_gives_the_welcome_and_the_start_items(tmp_path: 
         assert guest_session.speech_track
         guest_catalog = guest_session.items()[0]["commands"]
         assert isinstance(guest_catalog, list)
-        assert [c["number"] for c in guest_catalog if isinstance(c, dict)] == [1, 6, 10, 11]
+        assert [c["number"] for c in guest_catalog if isinstance(c, dict)] == [1, 6, 10, 11, 12]
 
     run(tmp_path, store, scenario)
 

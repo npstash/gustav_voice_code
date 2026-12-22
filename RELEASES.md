@@ -1,5 +1,10 @@
 # Releases
 
+## 0.4.0 — 2026-12-22 — 719d24e87549
+
+### Functional changes
+- The new command 12 Delete chat lists the agent chats of the user and deletes the selected one after a confirmation. A new agent chat replaces a deleted current agent chat. The app shows the command in its view Commands (REQ-196).
+
 ## 0.3.2 — 2026-12-21 — 529caece8dc3
 
 ### Functional changes

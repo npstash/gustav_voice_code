@@ -23,6 +23,7 @@ HINTS: dict[str, str] = {
                             "A change applies now, or after Restart bot for the entries marked (restart).",
     commands.SERVER_CONFIGURATION: "Send <number> <new value>. For a list, separate the items with commas.",
     commands.CHATS: "Send <number> to make an agent chat the current agent chat.",
+    commands.DELETE_CHAT: "Send <number> to select an agent chat. Then send 1 to delete it.",
 }
 
 

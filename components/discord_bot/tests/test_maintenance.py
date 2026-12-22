@@ -180,7 +180,7 @@ def test_menus(tmp_path: Path) -> None:
     assert out["select"].startswith("The current agent is opencode.") and agent == "opencode"
     assert restarts == [3]
     assert out["unknown"].startswith("There is no command 42.")
-    assert out["hello"].endswith("10. New chat\n11. Chats")
+    assert out["hello"].endswith("10. New chat\n11. Chats\n12. Delete chat")
     assert f"  chat: {chat_id}, workspace voice_code_workspace\n  container: running" in out["status"]
     saved = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     assert "# safety limit" in saved and "watchdog: WARNING" in saved
