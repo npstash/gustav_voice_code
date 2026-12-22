@@ -1,4 +1,4 @@
-"""The secrets of the process: the credential store of maya-auth.
+"""The secrets of the process: the credential store of maya-creds.
 
 The configuration has this section::
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFactory
+from maya_creds import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client.jsontypes import JsonValue
@@ -35,7 +35,7 @@ class SecretRef:
 
 @dataclass(frozen=True)
 class Credentials:
-    """The ``credentials`` section. An empty ``socket``: no credential daemon, or AUTH_TRANSPORT_SOCKET."""
+    """The ``credentials`` section. An empty ``socket``: no credential daemon, or CREDS_TRANSPORT_SOCKET."""
     vault: str
     socket: str
     broker_username: SecretRef

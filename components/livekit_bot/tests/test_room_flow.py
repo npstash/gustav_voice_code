@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fake_livekit import BotRig, make_bot_rig
 from gustav_agent_broker_client import LogEvent, LogLevel
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from voice_rig import SPEECH_FRAME, spoken_utterance, until, wait_listening
 
 from gustav_voice_code_livekit_bot import connection as connection_module

@@ -3,7 +3,7 @@
 The user name and the password are the login of the verified fake of the Agent Broker.
 """
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME
-from maya_auth import FakeSecret
+from maya_creds import FakeSecret
 
 from gustav_voice_code_voice_client.credentials import Credentials, SecretRef
 

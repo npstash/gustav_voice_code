@@ -7,7 +7,7 @@ import pytest
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client.jsontypes import JsonValue
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from secrets_rig import SECRET_VALUES, VAULT
 
 from gustav_voice_code_voice_client import credentials, gitinfo, logs, settings, tls
@@ -141,7 +141,7 @@ def test_log_level_and_secret_ref() -> None:
 LOCAL_CREDENTIALS = """\
 credentials:
   vault: vault-example
-  socket: /run/example/maya-auth-vaultkeeper-daemon.sock
+  socket: /run/example/maya-creds-vaultkeeper-daemon.sock
   secrets:
     broker_username: {system: "Example Broker 01"}
     broker_password: {system: "Example Broker 01"}
@@ -154,7 +154,7 @@ def test_credentials_from_the_local_file(tmp_path: Path) -> None:
     local.write_text(LOCAL_CREDENTIALS, encoding="utf-8")
     creds = credentials.from_config(settings.load(local_path=local))
     assert creds.vault == "vault-example"
-    assert creds.socket == "/run/example/maya-auth-vaultkeeper-daemon.sock"
+    assert creds.socket == "/run/example/maya-creds-vaultkeeper-daemon.sock"
     assert creds.broker_username == SecretRef(system="Example Broker 01", key="username",
                                               env="GUSTAV_VOICE_CODE_BROKER_USERNAME")
     assert creds.broker_password == SecretRef(system="Example Broker 01", key="password",

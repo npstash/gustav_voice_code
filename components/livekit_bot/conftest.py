@@ -3,7 +3,7 @@
 pytest makes --basetemp without its parent folder. .local_assets/ is gitignored, so a
 new clone has no such folder. Make the parent folder before the first test.
 
-maya-auth gives one store and one preload to each process. The fixture ``store`` makes the fake store one time
+maya-creds gives one store and one preload to each process. The fixture ``store`` makes the fake store one time
 and preloads each secret of the tests, as the start of a process does.
 """
 import sys
@@ -14,7 +14,7 @@ import pytest
 # The tests use the fake Agent Broker and the credentials of the tests of voice_client.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice_client" / "tests"))
 
-from maya_auth import CredentialStore, CredentialStoreFactory  # noqa: E402
+from maya_creds import CredentialStore, CredentialStoreFactory  # noqa: E402
 from secrets_rig import FAKE_SECRETS, SECRET_VALUES, VAULT  # noqa: E402
 
 from gustav_voice_code_voice_client import credentials  # noqa: E402

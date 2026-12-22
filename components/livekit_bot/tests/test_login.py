@@ -11,7 +11,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from fake_livekit import API_SECRET, BotRig, make_bot_rig
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustav_voice_code_livekit_bot.frontend import LivekitBot

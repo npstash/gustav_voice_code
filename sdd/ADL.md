@@ -570,3 +570,4 @@
 - 20261222-01 Nestor 719d24e87549 The command Delete chat deletes an agent chat of the user at the current agent completely, after a confirmation of the user
 - 20261222-02 Nestor 719d24e87549 The deletion of the current agent chat first makes a new agent chat the current agent chat of the agent session
 - 20261222-03 Nestor 719d24e87549 Delete chat refuses with a line, and deletes nothing, while a command of the agent session runs or another agent session uses the agent chat
+- 20261222-04 Nestor 503f192a1d11 The voice code uses maya-creds (wheel, daemon maya-creds-vaultkeeper-daemon, socket, CREDS_TRANSPORT_SOCKET) and no name of maya-auth; a complete rename with no backward compatibility

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from gustav_agent_broker_client import LogEvent, LogLevel, NoticeKind
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustav_voice_code_voice_client import settings

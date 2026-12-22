@@ -1,7 +1,7 @@
 # Image of gustav_voice_code: the components process, voice_client, discord_bot and livekit_bot in one process.
 # The build context is the root of the repository: the release workflow builds from the files of the tag.
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
-# maya-auth and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.
+# maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.
 # A host mounts the socket folder /run/gustav of the credential daemon (compose.override.yaml of the host).
 # The base image floats: ARG BASE_IMAGE names it by tag. The release workflow pulls the tag and gives
 # BASE_IMAGE with the digest of the pulled image, so the label gustav.base.image records the digest.
@@ -39,7 +39,7 @@ RUN pip install -r /tmp/process/requirements-audio.txt
 
 COPY . /opt/gustav_voice_code
 WORKDIR /opt/gustav_voice_code/components/process
-# requirements.txt has the wheels of maya-auth and of the client library of the Agent Broker, and the editable
+# requirements.txt has the wheels of maya-creds and of the client library of the Agent Broker, and the editable
 # installs of each component. The components find config/ from their source folders, so they must stay editable installs.
 # pytest stays for run.sh qas: the tests on the target machine run in this image.
 RUN pip install -r requirements.txt pytest==9.1.1 \

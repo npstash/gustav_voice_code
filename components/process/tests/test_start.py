@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, fake_engines, point_settings_at
 

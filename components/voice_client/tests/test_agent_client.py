@@ -10,7 +10,7 @@ import pytest
 from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustav_voice_code_voice_client import cli, logs, settings

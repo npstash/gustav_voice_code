@@ -4,7 +4,7 @@ The tests of gustav_voice_code: the components voice_client, discord_bot, liveki
 
 - The tests of livekit_bot use a fake room server in place of the LiveKit SDK, a fake app and a fake user store. They need no LiveKit server. The token library `livekit-api` is in the test requirements: it makes tokens with no server.
 
-- Each process of the tests has one fake credential store of maya-auth. A session fixture in `conftest.py` of each component makes it and preloads each secret of the tests.
+- Each process of the tests has one fake credential store of maya-creds. A session fixture in `conftest.py` of each component makes it and preloads each secret of the tests.
 - The tests that use the verified fake of the Agent Broker import it from `gustav_agent_broker_client.testing`. The test requirements install the wheel of the client library with the extra `testing`.
 - Tests of the voice logic have the mark `voice`. `run.sh test` does not run them. `run.sh qas` of process runs those of discord_bot in the container.
 - A test that needs an element of the target environment has the mark `target` and a mark `target_<element>` for each element. `run.sh test` does not run them. `run.sh qas` of process runs them in the container.

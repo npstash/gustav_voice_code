@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import jwt
-from maya_auth import CredentialStore
+from maya_creds import CredentialStore
 from broker_fake import Script
 from secrets_rig import CREDENTIALS, LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
 from voice_rig import Rig, make_rig, reply_script

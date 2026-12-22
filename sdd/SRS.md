@@ -417,7 +417,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-104 — Secrets
 
-- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. Exception: the file of the user store holds the passwords of the users (REQ-168). The system shall read each secret one time at the start, from the credential store of maya-auth: the credential daemon of the host, the vault, or the environment variable of the secret.
+- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. Exception: the file of the user store holds the passwords of the users (REQ-168). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
 - **Exception Flow:** A secret is missing → the start fails, and the log tells which secret.
 
 ### 4.5 Recording
