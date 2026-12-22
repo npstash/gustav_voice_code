@@ -481,7 +481,7 @@ flowchart TD
 | Part | Use |
 | --- | --- |
 | Broker client | One for the process, made with BROKER_URL and CLIENT_ID (`voice_code`). Reads the broker stream. Lists the agents (commands 1 and 6). Starts, stops and restarts an agent (commands 2 to 4). Reads and sets the configuration of an agent (commands 7 and 9). Lists the agent chats of a user (commands 11 and 12). Deletes an agent chat of the user (command 12). Creates an agent session of the user of a conversation, with a new agent chat. Returns a session client for a stored agent session ID. Deletes an agent session of another user (REQ-142). |
-| Session client | One for each conversation and its current agent. Sends the commands with the mode (`voice` or `text`). Sets the instructions. Selects a new agent chat (command 10) or an existing agent chat (command 11). Gives the events of the session stream. Closes after a change of agent. |
+| Session client | One for each conversation and its current agent. Sends the commands with the mode (`voice` or `text`). Sets the instructions. Selects a new agent chat (commands 10 and 12) or an existing agent chat (command 11). Gives the events of the session stream. Closes after a change of agent. |
 
 Use of the Agent Broker:
 
@@ -517,8 +517,10 @@ Use of the Agent Broker:
 - The command Chats reads `GET /agents/{agent}/chats?user={user}` with the user of the conversation (REQ-188). It sorts the agent chats by `last_modified`, the newest first, and shows CHAT_LIST_MAX (20) of them.
 - A selected agent chat goes to `POST /agents/{agent}/sessions/{id}/chat` with its ID (REQ-189, flow 7.11). The answer `Session` gives the new current agent chat. `409` `busy`, `409` `chat_in_use` and `404` `not_found` give a line and no change.
 - The command Delete chat lists the agent chats as the command Chats does. A selected agent chat needs a confirmation. Then it goes to `DELETE /agents/{agent}/chats/{chat}` (REQ-196).
-- For the current agent chat, the voice client first makes a new agent chat the current agent chat, as the command New chat does. Then it deletes the earlier agent chat. A failure of the new agent chat stops the command: the agent chat stays.
-- `409` `busy` gives a line, and the confirmation can be sent again. `409` `chat_in_use` and `404` `not_found` give a line and end the command.
+- For the current agent chat, the voice client first makes a new agent chat the current agent chat, as the command New chat does. Then it deletes the earlier agent chat. A failure of the new agent chat stops the command: the agent chat stays. A failure of the deletion after the new agent chat keeps the new agent chat: the line shows it.
+- The Agent Broker deletes an agent chat that is not current also while a command runs. Thus the voice client refuses the deletion itself while the state of the agent session is `working`.
+- `409` `busy` and the state `working` give a line, and the confirmation can be sent again. Another error of the Agent Broker gives a line, and the confirmation can be sent again. `409` `chat_in_use` and `404` `not_found` give a line and end the command.
+- A change of the current agent between the list and the confirmation ends the command with a line. Nothing is deleted.
 - A `404` for the agent session gives a new agent session with a new agent chat. If the stream reader made a new agent session already, the conversation uses that agent session.
 - The event `chat` of the session stream gives the new current agent chat, e.g. after `/clear` of the agent. The conversation keeps it and writes its ID and its workspace to the log at INFO. The event gives no output. livekit_bot sends the new state (REQ-176). The `lifecycle` notices stay outputs (section 8.2).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.

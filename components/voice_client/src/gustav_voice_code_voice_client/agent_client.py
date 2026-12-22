@@ -950,6 +950,9 @@ class AgentClient:
         while a command runs, AgentChatInUseError when another session has the chat, and AgentChatGoneError when
         the chat is gone: the chat stays.
         """
+        if chat_id != self.chat_id and self.state == SessionState.WORKING:
+            # The Agent Broker deletes a chat that is not current also while a command runs.
+            raise AgentBusyError(f"the agent {self.agent} works on a command")
         replaced = await self.new_chat() if chat_id == self.chat_id else None
         await self.link.delete_chat(agent=self.agent, chat_id=chat_id)
         return replaced

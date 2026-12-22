@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
+from gustav_agent_broker_client import SessionState
 from maya_auth import CredentialStore
 from voice_rig import Rig, make_rig
 
@@ -209,5 +210,72 @@ def test_the_command_delete_chat_deletes_an_agent_chat_of_the_user_after_the_con
 
         assert [c.label for c in (await app.commands.run(command="delete_chat")).choices][1:] == [
             next(c.label for c in (await app.commands.run(command="chats")).choices if new in c.label)]
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_command_delete_chat_keeps_its_choice_only_for_its_list_and_tells_each_new_current_agent_chat(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, _ = await rig.open("livekit", OWNER)
+        session_id, current = app.agents.session_id, app.agents.chat_id
+        assert session_id is not None and current is not None
+        broker = rig.broker
+        other = broker.add_chat(agent="claude", user=OWNER, workspace="other")
+        broker.chats[other]["last_modified"] = "2026-12-01T10:00:00Z"
+        broker.chats[current]["last_modified"] = "2026-12-02T10:00:00Z"
+
+        # A command runs: a chat that is not current stays too.
+        broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "working"})
+        await app.agents.wait_state(lambda s: s is SessionState.WORKING, 5)
+        await app.commands.run(command="delete_chat")
+        asked = await app.commands.run(command="delete_chat", choice=2)
+        busy = await app.commands.run(command="delete_chat", choice=1)
+        assert busy.lines[0].startswith("The agent claude works on a command: the agent chat stays.")
+        assert busy.choices == asked.choices and other in broker.chats
+        broker.push(session_id, "state", {"agent": "claude", "session": session_id, "state": "idle"})
+        await app.agents.wait_state(lambda s: s is SessionState.IDLE, 5)
+
+        # Back drops the selection: a new list asks again.
+        await app.commands.run(command="delete_chat", choice=commands.BACK_NUMBER)
+        with pytest.raises(UnknownChoice):
+            await app.commands.run(command="delete_chat", choice=1)
+        await app.commands.run(command="delete_chat")
+        again = await app.commands.run(command="delete_chat", choice=2)
+        assert again.lines == [f"Delete the agent chat {other}, workspace other?"] and other in broker.chats
+
+        # A change of agent between the question and the confirmation deletes nothing.
+        await app.commands.run(command="agent")
+        await app.commands.run(command="agent", choice=2)
+        changed = await app.commands.run(command="delete_chat", choice=1)
+        assert changed.lines == ["The current agent changed to opencode: send 12 again."] and changed.choices == []
+        assert other in broker.chats
+        await app.commands.run(command="agent")
+        await app.commands.run(command="agent", choice=1)
+        session_id, current = app.agents.session_id, app.agents.chat_id
+        assert session_id is not None and current is not None
+
+        # The deletion of the current chat fails after its new chat: the line tells the new chat.
+        listed = await app.commands.run(command="delete_chat")
+        number = next(c.number for c in listed.choices if c.label.startswith(f"{current} (current)"))
+        asked = await app.commands.run(command="delete_chat", choice=number)
+        delete = app.agents.link.broker.delete_chat
+
+        async def failing(agent: str, chat_id: str) -> None:
+            broker.fail_next = (503, "agent_unavailable")
+            await delete(agent=agent, chat_id=chat_id)
+
+        app.agents.link.broker.delete_chat = failing  # type: ignore[method-assign]
+        failed = await app.commands.run(command="delete_chat", choice=1)
+        new = app.agents.chat_id
+        assert new is not None and new != current and current in broker.chats
+        assert failed.lines[0].startswith("Agent Broker: the chat ")
+        assert failed.lines[1:] == [
+            f"New current agent chat of the agent claude: {new}, workspace voice_code_workspace"]
+        assert failed.choices == asked.choices
+        app.agents.link.broker.delete_chat = delete  # type: ignore[method-assign]
+        retried = await app.commands.run(command="delete_chat", choice=1)
+        assert retried.lines == [f"The agent chat {current} is deleted."] and current not in broker.chats
+        assert app.agents.chat_id == new
 
     run(tmp_path, store, scenario)
