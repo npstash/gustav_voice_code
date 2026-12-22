@@ -29,7 +29,7 @@ Change the stable core of this document only through a pull request. User storie
 - A voice conversation with a coding agent through a Discord voice channel. The agents are the agents of the Agent Broker.
 - A voice conversation through an own Android app (the project gustav_voice_code_android), over WebRTC with a self-hosted LiveKit server. Both front ends at the same time.
 - Several users. Each user has an own login, an own conversation for each front end and an own history in the app.
-- The list and the switch of the agent chats of a user.
+- The list, the switch and the deletion of the agent chats of a user.
 - Typed commands in a Discord text channel and in the app.
 - Replies in voice and in text.
 - Status cues while the agent works.

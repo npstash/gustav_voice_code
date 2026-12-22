@@ -37,8 +37,8 @@ def test_each_front_end_gets_the_same_list_and_only_an_administrator_gets_the_gl
             (5, "restart_bot", "Restart bot", True), (6, "agent", "Agent", False),
             (7, "log_levels", "Log levels", True), (8, "configuration", "Edit configuration", True),
             (9, "server_configuration", "Server configuration", True), (10, "new_chat", "New chat", False),
-            (11, "chats", "Chats", False)]
-        assert [c.number for c in guest.commands.catalog()] == [1, 6, 10, 11]
+            (11, "chats", "Chats", False), (12, "delete_chat", "Delete chat", False)]
+        assert [c.number for c in guest.commands.catalog()] == [1, 6, 10, 11, 12]
         for command in ("start_agent", "stop_agent", "restart_agent", "restart_bot", "log_levels", "configuration",
                         "server_configuration"):
             with pytest.raises(NotAllowed):
@@ -142,5 +142,72 @@ def test_the_command_chats_lists_the_agent_chats_of_the_user_and_selects_one(tmp
         created = await app.commands.run(command="new_chat")
         assert created.lines[0].startswith("New chat of the agent claude: ") and app.agents.session_id == session_id
         assert app.agents.chat_id not in (new, current)
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_command_delete_chat_deletes_an_agent_chat_of_the_user_after_the_confirmation(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, _ = await rig.open("livekit", OWNER)
+        session_id, current = app.agents.session_id, app.agents.chat_id
+        assert session_id is not None and current is not None
+        broker = rig.broker
+        old = broker.add_chat(agent="claude", user=OWNER, workspace="old")
+        held = broker.add_chat(agent="claude", user=OWNER, workspace="held")
+        for chat_id, time in ((old, "2026-12-01T10:00:00Z"), (held, "2026-12-02T10:00:00Z"),
+                              (current, "2026-12-03T10:00:00Z")):
+            broker.chats[chat_id]["last_modified"] = time
+        listed = await app.commands.run(command="delete_chat")
+        assert [c.label for c in listed.choices] == [
+            "Back",
+            f"{current} (current): workspace voice_code_workspace, last change 2026-12-03 10:00 UTC",
+            f"{held}: workspace held, last change 2026-12-02 10:00 UTC",
+            f"{old}: workspace old, last change 2026-12-01 10:00 UTC"]
+
+        asked = await app.commands.run(command="delete_chat", choice=3)
+        assert asked.lines == [f"Delete the agent chat {old}, workspace old?"]
+        assert [(c.number, c.label) for c in asked.choices] == [(0, "Back"), (1, "Delete")]
+        back = await app.commands.run(command="delete_chat", choice=commands.BACK_NUMBER)
+        assert back.lines == [] and back.choices == [] and old in broker.chats
+
+        await app.commands.run(command="delete_chat")
+        await app.commands.run(command="delete_chat", choice=3)
+        deleted = await app.commands.run(command="delete_chat", choice=1)
+        assert deleted.lines == [f"The agent chat {old} is deleted."] and deleted.choices == []
+        assert old not in broker.chats and app.agents.chat_id == current
+
+        other = broker.add_session(agent="claude", client="other", user=OWNER, chat=held)
+        await app.commands.run(command="delete_chat")
+        await app.commands.run(command="delete_chat", choice=2)
+        in_use = await app.commands.run(command="delete_chat", choice=1)
+        assert in_use.lines == ["Another conversation or client uses this agent chat: it stays."]
+        assert in_use.choices == [] and held in broker.chats
+        del broker.sessions[other]
+        await app.commands.run(command="delete_chat")
+        await app.commands.run(command="delete_chat", choice=2)
+        del broker.chats[held]
+        gone = await app.commands.run(command="delete_chat", choice=1)
+        assert gone.lines == ["This agent chat is gone."] and gone.choices == []
+
+        await app.commands.run(command="delete_chat")
+        asked = await app.commands.run(command="delete_chat", choice=1)
+        assert asked.lines == [f"Delete the agent chat {current}, workspace voice_code_workspace?",
+                               "It is the current agent chat: a new agent chat replaces it."]
+        broker.sessions[session_id]["state"] = "working"                         # a command runs
+        busy = await app.commands.run(command="delete_chat", choice=1)
+        assert busy.lines == ["The agent claude works on a command: the agent chat stays. "
+                              "Send 1 again when it is done."]
+        assert busy.choices == asked.choices and app.agents.chat_id == current and current in broker.chats
+        broker.sessions[session_id]["state"] = "idle"
+        replaced = await app.commands.run(command="delete_chat", choice=1)
+        new = app.agents.chat_id
+        assert new is not None and new != current and current not in broker.chats
+        assert replaced.lines == [f"The agent chat {current} is deleted.",
+                                  f"New current agent chat of the agent claude: {new}, workspace voice_code_workspace"]
+        assert app.agents.session_id == session_id and broker.sessions[session_id]["chat"] == new
+
+        assert [c.label for c in (await app.commands.run(command="delete_chat")).choices][1:] == [
+            next(c.label for c in (await app.commands.run(command="chats")).choices if new in c.label)]
 
     run(tmp_path, store, scenario)

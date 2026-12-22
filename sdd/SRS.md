@@ -527,6 +527,21 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - The selected agent chat is the current agent chat of another agent session (`409` `chat_in_use`) → the voice client shows a line. The line tells that another conversation or client uses it. It changes nothing.
   - The selected agent chat is gone (`404`) → the voice client shows a line that tells it. It changes nothing.
 
+#### REQ-196 — Deletion of an agent chat
+
+- **Trigger:** The user selects the command Delete chat in a conversation (UI-02, REQ-178).
+- **Basic Flow:**
+  1. The voice client shall list the agent chats as in REQ-188.
+  2. The user selects an agent chat. The voice client shall ask for a confirmation.
+  3. The user confirms. The voice client shall delete the agent chat at the agent.
+- **Alternative Flow:**
+  - The selected agent chat is the current agent chat → before the deletion, the voice client shall make a new agent chat the current agent chat as in REQ-160. It shall show the new agent chat.
+  - The user goes back → the voice client changes nothing.
+- **Exception Flow:**
+  - A command of the agent session runs. The Agent Broker answers `409` `busy` → the voice client shows a line that tells it. The agent chat stays. The user can confirm again.
+  - Another agent session has the agent chat (`409` `chat_in_use`) → the voice client shows a line. The line tells that another conversation or client uses it. The agent chat stays.
+  - The agent chat is gone (`404`) → the voice client shows a line that tells it.
+
 ## 6. Conversations and front ends
 
 ### 6.1 Conversations
@@ -762,7 +777,7 @@ Principles:
 ### UI-02 — Commands
 
 - **Purpose:** Control and maintain the system.
-- **Shows:** The output of the last command, then the numbered list of commands (REQ-055). No status header (REQ-055). Each front end gets the same list (REQ-178). A conversation of a user that is not an administrator has only the commands 1, 6, 10 and 11 (REQ-167).
+- **Shows:** The output of the last command, then the numbered list of commands (REQ-055). No status header (REQ-055). Each front end gets the same list (REQ-178). A conversation of a user that is not an administrator has only the commands 1, 6, 10, 11 and 12 (REQ-167).
 - **Actions:**
 
   | No. | Command | Requirements |
@@ -778,6 +793,7 @@ Principles:
   | 9 | Server configuration of the current agent: send `[number] [value]` | REQ-066 |
   | 10 | New chat: makes a new agent chat the current agent chat of the agent session of the current agent; the earlier agent chat stays at the agent | REQ-160 |
   | 11 | Chats: lists the agent chats of the user at the current agent; send `[number]` to make one the current agent chat | REQ-188, REQ-189 |
+  | 12 | Delete chat: lists the agent chats of the user at the current agent; send `[number]`, then `1` to confirm the deletion; a new agent chat replaces a deleted current agent chat | REQ-196 |
 
 - **Feedback:** The answer of the command in text. For a changed value: "applies now", or "applies after Restart bot" or "applies at restart" for a value that needs a restart.
 - **Realization:** The Discord command channel. In the app: the view Commands, with a button for each command and a form for each parameter.

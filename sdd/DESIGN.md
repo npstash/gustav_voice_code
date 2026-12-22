@@ -257,7 +257,7 @@ Conversation part:
 | `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). **MISSING:** the selection ([#61](https://github.com/npstash/gustav_voice_code/issues/61)). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
 | owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). **MISSING:** the implementation ([#16](https://github.com/npstash/gustav_voice_code/issues/16)). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
-| agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
+| agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189, REQ-196). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
 | `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Drops the speech of the conversation during a hold (REQ-190). |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
@@ -480,7 +480,7 @@ flowchart TD
 
 | Part | Use |
 | --- | --- |
-| Broker client | One for the process, made with BROKER_URL and CLIENT_ID (`voice_code`). Reads the broker stream. Lists the agents (commands 1 and 6). Starts, stops and restarts an agent (commands 2 to 4). Reads and sets the configuration of an agent (commands 7 and 9). Lists the agent chats of a user (command 11). Creates an agent session of the user of a conversation, with a new agent chat. Returns a session client for a stored agent session ID. Deletes an agent session of another user (REQ-142). |
+| Broker client | One for the process, made with BROKER_URL and CLIENT_ID (`voice_code`). Reads the broker stream. Lists the agents (commands 1 and 6). Starts, stops and restarts an agent (commands 2 to 4). Reads and sets the configuration of an agent (commands 7 and 9). Lists the agent chats of a user (commands 11 and 12). Deletes an agent chat of the user (command 12). Creates an agent session of the user of a conversation, with a new agent chat. Returns a session client for a stored agent session ID. Deletes an agent session of another user (REQ-142). |
 | Session client | One for each conversation and its current agent. Sends the commands with the mode (`voice` or `text`). Sets the instructions. Selects a new agent chat (command 10) or an existing agent chat (command 11). Gives the events of the session stream. Closes after a change of agent. |
 
 Use of the Agent Broker:
@@ -516,6 +516,9 @@ Use of the Agent Broker:
 - While a command runs, the Agent Broker answers the new agent chat with `409` `busy`. The command output shows a line that tells it. Nothing changes. Another `409` gives the line "no new chat" with the error.
 - The command Chats reads `GET /agents/{agent}/chats?user={user}` with the user of the conversation (REQ-188). It sorts the agent chats by `last_modified`, the newest first, and shows CHAT_LIST_MAX (20) of them.
 - A selected agent chat goes to `POST /agents/{agent}/sessions/{id}/chat` with its ID (REQ-189, flow 7.11). The answer `Session` gives the new current agent chat. `409` `busy`, `409` `chat_in_use` and `404` `not_found` give a line and no change.
+- The command Delete chat lists the agent chats as the command Chats does. A selected agent chat needs a confirmation. Then it goes to `DELETE /agents/{agent}/chats/{chat}` (REQ-196).
+- For the current agent chat, the voice client first makes a new agent chat the current agent chat, as the command New chat does. Then it deletes the earlier agent chat. A failure of the new agent chat stops the command: the agent chat stays.
+- `409` `busy` gives a line, and the confirmation can be sent again. `409` `chat_in_use` and `404` `not_found` give a line and end the command.
 - A `404` for the agent session gives a new agent session with a new agent chat. If the stream reader made a new agent session already, the conversation uses that agent session.
 - The event `chat` of the session stream gives the new current agent chat, e.g. after `/clear` of the agent. The conversation keeps it and writes its ID and its workspace to the log at INFO. The event gives no output. livekit_bot sends the new state (REQ-176). The `lifecycle` notices stay outputs (section 8.2).
 - The voice client sends no effort and no tool policy. The defaults of the agent apply.
@@ -771,7 +774,7 @@ Conversation part, one for each conversation:
 | `history` | Add an entry; read the last entries of a conversation; delete old entries | channel `history`, conversation API, shared API |
 | `state` | Read and write the entry of one conversation in the state file; migration of the file | agent selection |
 | `plan` | Model names and files of each language | shared API, `downloader` |
-| broker link | List the agents; control an agent; configuration of an agent; agent chats of a user; create, open and delete an agent session; broker stream callback | agent selection, `commands` |
+| broker link | List the agents; control an agent; configuration of an agent; agent chats of a user; delete an agent chat; create, open and delete an agent session; broker stream callback | agent selection, `commands` |
 | agent selection | Current agent and its change; agent session and current agent chat; new or selected agent chat; send a command; wait for a state; event callback | pipeline, `commands`, `cli` |
 | `commands` | The command list of a conversation; run a command | conversation API |
 | `downloader` | Fetch the model files | process `start` |
@@ -1719,7 +1722,7 @@ RPC errors of livekit_bot:
 | `AgentChat` | `id` | string | The agent chat ID |
 | | `title` | string? | The title that the agent gave |
 | | `workspace` | string | The workspace of the agent chat |
-| `Command` | `id` | string | `status`, `start_agent`, `stop_agent`, `restart_agent`, `restart_bot`, `agent`, `log_levels`, `configuration`, `server_configuration`, `new_chat` or `chats` |
+| `Command` | `id` | string | `status`, `start_agent`, `stop_agent`, `restart_agent`, `restart_bot`, `agent`, `log_levels`, `configuration`, `server_configuration`, `new_chat`, `chats` or `delete_chat` |
 | | `number` | integer | The number of UI-02 |
 | | `title` | string | The name of UI-02, e.g. `New chat` |
 | | `global` | boolean | A global command (REQ-167) |

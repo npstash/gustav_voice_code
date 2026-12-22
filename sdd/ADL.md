@@ -567,3 +567,6 @@
 - 20261221-03 Nestor 529caece8dc3 The defaults address the Agent Broker, the audio service and the LiveKit server by their container names in the network gustav
 - 20261221-04 Nestor 529caece8dc3 The connection to the Agent Broker uses plain HTTP with no certificate; the voice client has no certificate of the Agent Broker and QAS-010 is removed
 - 20261221-05 Nestor 529caece8dc3 The login endpoint listens on each address of the container by default
+- 20261222-01 Nestor 719d24e87549 The command Delete chat deletes an agent chat of the user at the current agent completely, after a confirmation of the user
+- 20261222-02 Nestor 719d24e87549 The deletion of the current agent chat first makes a new agent chat the current agent chat of the agent session
+- 20261222-03 Nestor 719d24e87549 Delete chat refuses with a line, and deletes nothing, while a command of the agent session runs or another agent session uses the agent chat

@@ -246,6 +246,18 @@ class BrokerLink:
         """The agent chats of a user at an agent."""
         return await _request(self.broker.list_chats(agent=agent, user=user))
 
+    async def delete_chat(self, agent: str, chat_id: str) -> None:
+        """Delete an agent chat at an agent. Raise AgentChatInUseError when a session has the chat, and
+        AgentChatGoneError when the chat is gone."""
+        try:
+            await self.broker.delete_chat(agent=agent, chat_id=chat_id)
+        except ChatInUseError as exc:
+            raise AgentChatInUseError(str(exc)) from exc
+        except NotFoundError as exc:
+            raise AgentChatGoneError(str(exc)) from exc
+        except BrokerError as exc:
+            raise AgentClientError(f"the chat {chat_id} was not deleted: {exc}") from exc
+
 
 async def _request[R](call: Awaitable[R]) -> R:
     try:
@@ -930,6 +942,17 @@ class AgentClient:
         if session is self.session:
             self._set_chat(chat=info.chat)
         return info.chat
+
+    async def delete_chat(self, chat_id: str) -> Chat | None:
+        """Delete an agent chat of the user at the current agent. Give the new current chat, or None.
+
+        For the current chat, a new chat first becomes the current chat as in ``new_chat``. Raise AgentBusyError
+        while a command runs, AgentChatInUseError when another session has the chat, and AgentChatGoneError when
+        the chat is gone: the chat stays.
+        """
+        replaced = await self.new_chat() if chat_id == self.chat_id else None
+        await self.link.delete_chat(agent=self.agent, chat_id=chat_id)
+        return replaced
 
 
 __all__ = ["AgentBusyError", "AgentChatGoneError", "AgentChatInUseError", "AgentClient", "AgentClientError",
