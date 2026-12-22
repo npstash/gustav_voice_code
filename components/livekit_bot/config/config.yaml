@@ -14,7 +14,7 @@ livekit:
   api_key: {system: "", key: api_key, env: GUSTAV_VOICE_CODE_LIVEKIT_API_KEY}
   api_secret: {system: "", key: api_secret, env: GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET}
 
-login:                         # the login endpoint: HTTP, POST /v1/login; Caddy gives the public HTTPS
+login:                         # the login endpoint: HTTP, POST /v1/login; the reverse proxy gives the public HTTPS
   listen: ["0.0.0.0"]          # LOGIN_LISTEN: the addresses of the endpoint
   port: 38447                  # LOGIN_PORT
   attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address

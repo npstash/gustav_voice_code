@@ -32,7 +32,7 @@ Voice Code lets the owner speak to a coding agent while driving and hear the res
 
 ## 3. System context (C4 level 1)
 
-System boundary: the voice client and its front ends are inside the system. These are outside: the app, the LiveKit server and Caddy; the Agent Broker and the audio service; the credential daemon, the vault of the project and Docker.
+System boundary: the voice client and its front ends are inside the system. These are outside: the app, the LiveKit server and the reverse proxy; the Agent Broker and the audio service; the credential daemon, the vault of the project and Docker.
 
 ```mermaid
 flowchart TD
@@ -40,7 +40,7 @@ flowchart TD
     AU["App user<br/><i>person, Android app</i>"]
     APP["Android app<br/><i>external system, project gustav_voice_code_android</i>"]
     D["Discord<br/><i>external system</i>"]
-    CA["Caddy<br/><i>external system, reverse proxy of the target host</i>"]
+    CA["Reverse proxy<br/><i>external system of the target host</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     ST["STUN servers<br/><i>external system, public</i>"]
     S["Voice Code<br/><i>this system</i>"]
@@ -74,7 +74,7 @@ flowchart TD
 - **App user:** A user of the user store (section 8.8). The owner is one of them. Speaks, types and maintains through the app.
 - **Android app:** The phone app of an app user. It logs in at livekit_bot and joins the LiveKit room of its user.
 - **Discord:** Carries the voice channel, the text channel, the log channel and the command channel.
-- **Caddy:** The reverse proxy of the target host. It gives HTTPS with a public certificate for the login endpoint and for the signalling of the LiveKit server.
+- **Reverse proxy:** The reverse proxy of the target host. It gives HTTPS with a public certificate for the login endpoint and for the signalling of the LiveKit server.
 - **LiveKit server:** The WebRTC server. It carries the audio and the data of each room. The deployment project of the target host holds it.
 - **STUN servers:** Public servers. The LiveKit server finds its public address with them. The app uses them for its own candidates.
 - **Audio service:** Changes each clip to text. On request, it tells who spoke.
@@ -90,7 +90,7 @@ flowchart TD
 flowchart TD
     D["Discord"]
     APP["Android app<br/><i>external system</i>"]
-    CA["Caddy<br/><i>external system</i>"]
+    CA["Reverse proxy<br/><i>external system</i>"]
     LK["LiveKit server<br/><i>external system</i>"]
     AS["Audio service<br/><i>external system</i>"]
     AB["Agent Broker<br/><i>external system</i>"]
@@ -385,7 +385,7 @@ End of an utterance:
 
 ```mermaid
 flowchart TD
-    CA["Caddy"]
+    CA["Reverse proxy"]
     LK["LiveKit server"]
     US[("users.yaml")]
     P["process"]
@@ -568,7 +568,7 @@ Owner check:
 | Command channel | Numbered commands in; answers and menus out (UI-02). |
 | Log channel | Log lines out (UI-03). |
 
-**livekit_bot: login endpoint.** HTTP/1.1 with JSON bodies, on each address of LOGIN_LISTEN (`0.0.0.0`), port LOGIN_PORT (38447). Caddy gives the public HTTPS with its certificate on a host name of the target host (section 9.5). livekit_bot has no other route. The schemas are in section 8.9.
+**livekit_bot: login endpoint.** HTTP/1.1 with JSON bodies, on each address of LOGIN_LISTEN (`0.0.0.0`), port LOGIN_PORT (38447). The reverse proxy gives the public HTTPS with its certificate on a host name of the target host (section 9.5). livekit_bot has no other route. The schemas are in section 8.9.
 
 | Operation | Description |
 | --- | --- |
@@ -656,7 +656,7 @@ Owner check:
 | Signalling | WebSocket to LIVEKIT_URL (`ws://livekit:7880`), with a token of livekit_bot for each room. A join without an answer in JOIN_TIMEOUT (15 s) failed. |
 | Media | UDP to the media port of the server. ICE over TCP is not used. |
 | Tokens | livekit_bot makes all tokens with the API key and the API secret of the server (section 8.5). It calls no server API. |
-| Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through Caddy. The local file of the host gives it. `LoginResult` gives it to the app. |
+| Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through the reverse proxy. The local file of the host gives it. `LoginResult` gives it to the app. |
 
 - The SDK gives the audio of the app with `AudioStream` at 16 kHz mono, in frames of 10 ms. Silence (DTX), mute and a broken path all give no frames. livekit_bot finds a mute and a loss from the events and the connection state, not from the frames.
 - The SDK plays the audio of livekit_bot from `AudioSource`. The source takes only frames with the sample rate and the channels of its creation: SPEECH_RATE (48000 Hz), mono. The voices have other rates, and one output can have parts of different rates: livekit_bot converts each part. At the end of an output it also plays the rest of the resampler; a cut output leaves no rest. One producer task writes the frames. `clear_queue()` stops a playback at once. `wait_for_playout` is a local timer: the end of a playback is an estimate.
@@ -987,7 +987,7 @@ Login and join:
 sequenceDiagram
     actor U as App user
     participant APP as App
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LB as livekit_bot
     participant LK as LiveKit server
     participant VC as Voice client
@@ -1037,7 +1037,7 @@ sequenceDiagram
     LK->>APP: each text stream and the track speech, in their order
 ```
 
-- The LiveKit server carries each message between the app and livekit_bot. Caddy carries the login and the signalling of the app.
+- The LiveKit server carries each message between the app and livekit_bot. The reverse proxy carries the login and the signalling of the app.
 - The app sends Hello after each join, also after a rejoin. Each Hello sends the start items again. The app replaces its content with them (flow 7.9).
 - The content items of one load have an increasing `seq`, from 1 after each Hello.
 - A Hello can come before the join event of its app (section 6.1). Each output waits for the end of the first load, at most LOAD_WAIT (20 s).
@@ -1111,7 +1111,7 @@ sequenceDiagram
 sequenceDiagram
     participant A1 as App on device 1
     participant A2 as App on device 2
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LK as LiveKit server
     participant LB as livekit_bot
     participant VC as Voice client, conversation
@@ -1145,7 +1145,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant APP as App
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LK as LiveKit server
     participant LB as livekit_bot, room link
     participant VC as Voice client
@@ -1218,12 +1218,12 @@ The block of an address:
 ```mermaid
 sequenceDiagram
     participant APP as App
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LB as livekit_bot, login endpoint
     participant US as User store
     APP->>CA: POST /v1/login (user, wrong password)
     CA->>LB: POST /v1/login, X-Forwarded-For with the address of the app
-    LB->>LB: Caddy is a trusted proxy: the address is the last one of the header
+    LB->>LB: the reverse proxy is a trusted proxy: the address is the last untrusted one of the header
     LB->>LB: the address is not blocked, the user ID is not limited
     LB->>US: check the user ID and the password
     US-->>LB: no
@@ -1253,7 +1253,7 @@ The limit of a user ID, with failed logins from many addresses:
 ```mermaid
 sequenceDiagram
     participant APP as Apps at many addresses
-    participant CA as Caddy
+    participant CA as Reverse proxy
     participant LB as livekit_bot, login endpoint
     participant US as User store
     Note over APP,LB: the failed login number LOGIN_USER_ATTEMPTS_MAX of the user ID in LOGIN_WINDOW
@@ -1763,7 +1763,7 @@ flowchart TD
             LK["LiveKit server container<br/><i>deployment project</i>"]
         end
         subgraph BR["Docker, network of the reverse proxy"]
-            CA["Caddy container<br/><i>deployment project</i>"]
+            CA["Reverse proxy container<br/><i>deployment project</i>"]
         end
         K["Credential daemon<br/><i>host daemon of maya-auth</i>"]
         DP -->|deploy-release.sh, sync-config.sh, up| UP
@@ -1850,28 +1850,27 @@ The host folders are the XDG folders of the process user. The secrets that the c
 
 ### 9.5 LiveKit server and public path
 
-The LiveKit server is an external image. The deployment project of the target host holds all its files and the configuration of Caddy. This section gives what livekit_bot and the app need.
+The LiveKit server is an external image. The deployment project of the target host holds all its files and the configuration of the reverse proxy. This section gives what livekit_bot and the app need.
 
 | Need | Value |
 | --- | --- |
 | Signalling for livekit_bot | Port 7880/tcp of the container `livekit` in the network `gustav`: LIVEKIT_URL (`ws://livekit:7880`) |
 | Signalling for the app | Port 7880/tcp of the container `livekit`, and a host name of the reverse proxy with a WebSocket proxy to it. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
-| Login for the app | A second host name of Caddy with a proxy to LOGIN_PORT (38447) of livekit_bot |
+| Login for the app | A second host name of the reverse proxy with a proxy to LOGIN_PORT (38447) of livekit_bot |
 | Media | Port 7882/udp of the LiveKit server on each interface. The router forwards it. The TCP media port 7881 and the TURN ports are not published |
 | Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container |
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
 - The reverse proxy reaches LOGIN_PORT and the signalling port through a Docker network that it shares with the containers. No port of the host is published for them.
-- livekit_bot sees the address of the container of Caddy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host is the subnet of that Docker network, as one entry. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
-- The configuration of the host gives this subnet two times, with the same value: to the Docker network of Caddy, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again.
-- Caddy must give the address of its client in `X-Forwarded-For`. This is its default: it replaces the header of a client that is not in its own `trusted_proxies`. Do not put a public network into `trusted_proxies` of Caddy. Caddy must see the address of each client: its access log shows it.
-- A check after a deploy: the INFO line of the start of the endpoint names the subnet, and a login through Caddy gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its subnet is the value for LOGIN_TRUSTED_PROXIES.
+- livekit_bot sees the address of the container of the reverse proxy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host holds the subnet of that Docker network. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
+- A CDN proxy can be in front of the reverse proxy for the host name of the login. Then LOGIN_TRUSTED_PROXIES also holds the address ranges of that CDN proxy, and the reverse proxy keeps `X-Forwarded-For` only from these ranges. From each other sender, the reverse proxy replaces the header with the address of the sender.
+- The configuration of the host gives the subnet two times, with the same value: to the Docker network of the reverse proxy, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
+- A check after a deploy: the INFO line of the start of the endpoint names the trusted proxies, and a login gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its network is missing in LOGIN_TRUSTED_PROXIES.
 - Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (section 11).
-- Not verified on the target host: the address of the sender that livekit_bot sees, and that Caddy sees the address of each client.
+- Not verified on the target host: the address that a login counts. No log line shows it.
 - The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
-- Not verified until the first deploy: that voice code in the network `gustav` reaches the media port while the LiveKit server announces the public address.
 
 ## 10. Architecture decisions
 
@@ -1894,7 +1893,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voi
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
   - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
   - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
-  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the Docker network of Caddy, or a process of the host with an address of that network.
+  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the Docker network of the reverse proxy, or a process of the host with an address of that network.
   - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
   - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - A flood that fills LOGIN_TRACKED_MAX (100000) can show that a user ID exists, and ends the block of an address early (section 6.1).
@@ -1902,8 +1901,7 @@ The open issues are in the [GitHub issues](https://github.com/npstash/gustav_voi
 
 Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB):
 
-- UDP media, Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
-- That voice code on the host reaches the UDP media port while the LiveKit server announces the public address (section 9.5).
+- Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
 
 ## 12. Default values
 
@@ -1929,7 +1927,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
 | SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after Restart bot |
 | LIVEKIT_URL | `ws://livekit:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
-| LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through Caddy. The local configuration of the host gives it |
+| LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through the reverse proxy. The local configuration of the host gives it |
 | LIVEKIT_IDENTITY | `voice_code.bot` | — | — | Identity of livekit_bot in each room |
 | LOGIN_LISTEN | `0.0.0.0` | — | livekit_bot `login.listen` | Addresses of the login endpoint; a list |
 | LOGIN_PORT | 38447 | — | livekit_bot `login.port` | Port of the login endpoint |
