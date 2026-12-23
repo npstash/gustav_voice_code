@@ -121,6 +121,7 @@ class Connection:
         self._user_timer: asyncio.Task[None] | None = None
         self._rejoin_timer: asyncio.Task[None] | None = None    # runs while the app of the Hello is not known
         self._hello_timer: asyncio.Task[None] | None = None
+        self._timing_tail: asyncio.Task[None] | None = None     # the last send of a speech_timing item
         self._channel = ContentChannel(send=self._send_entry)
 
     @property
@@ -128,10 +129,11 @@ class Connection:
         """The app of the user is in the room."""
         return self._sid is not None
 
-    def _spawn(self, work: Coroutine[object, object, None]) -> None:
+    def _spawn(self, work: Coroutine[object, object, None]) -> asyncio.Task[None]:
         task = asyncio.get_running_loop().create_task(work)
         self._tasks.add(task)
         task.add_done_callback(self._done)
+        return task
 
     def _done(self, task: asyncio.Task[None]) -> None:
         self._tasks.discard(task)
@@ -582,9 +584,14 @@ class Connection:
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         """A sentence of the speech of an entry is made: the app gets the times of its words (REQ-198)."""
         if self._hello and self.conversation is not None:
-            self._spawn(self._send_timing(entry=entry, words=words, load=self._load))
+            self._timing_tail = self._spawn(self._send_timing(entry=entry, words=words, load=self._load,
+                                                              previous=self._timing_tail))
 
-    async def _send_timing(self, entry: int, words: Sequence[SpokenWord], load: int) -> None:
+    async def _send_timing(self, entry: int, words: Sequence[SpokenWord], load: int,
+                           previous: asyncio.Task[None] | None) -> None:
+        # The items of the sentences go out in the order of the sentences: each send waits for the send before it.
+        if previous is not None:
+            await asyncio.wait({previous})
         if await self._wait_load(event=self._loaded, load=load):
             await self._send_content(item=messages.speech_timing_item(entry=entry, words=words), load=load)
 
