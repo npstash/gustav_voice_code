@@ -182,8 +182,17 @@ def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path
         client.transcriber = FakeTranscriber()
         events: list[str] = []
         fronts = [("discord", FakeFrontEnd("discord", events)), ("livekit", FakeFrontEnd("livekit", events))]
-        asyncio.get_running_loop().call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
-        return await start.run(client=client, fronts=fronts), events
+
+        async def terminate_when_running() -> None:
+            # The handler of SIGTERM is set before the front ends run: an earlier signal ends the test process.
+            while sum(event.endswith(" runs") for event in events) < len(fronts):
+                await asyncio.sleep(0.01)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        terminator = asyncio.get_running_loop().create_task(terminate_when_running())
+        code = await start.run(client=client, fronts=fronts)
+        await terminator
+        return code, events
 
     code, events = asyncio.run(scenario())
     assert code == 0 and sorted(events[2:]) == ["discord ended", "discord stops", "livekit ended", "livekit stops"]
