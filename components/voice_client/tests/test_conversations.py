@@ -94,6 +94,23 @@ def test_two_conversations_run_a_command_at_the_same_time_with_no_output_in_the_
     run(tmp_path, store, scenario)
 
 
+def test_a_message_is_spoken_in_the_current_language_of_the_conversation(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        discord, discord_front = await rig.open("discord", OWNER)
+        app, app_front = await rig.open("livekit", GUEST)
+        assert app.utterance(GUEST, spoken_utterance("po polsku"))
+        await wait_listening(app)
+        assert (app.language, discord.language) == ("pl", "en")
+        await app._agent_connection(False)
+        await discord._agent_connection(False)
+        await until(lambda: any("niedost" in text for text in app_front.spoken)
+                    and any("not reachable" in text for text in discord_front.spoken))
+        assert "pl|Serwer jest niedostępny." in app_front.spoken
+        assert "en|Server not reachable." in discord_front.spoken
+
+    run(tmp_path, store, scenario)
+
+
 def test_each_conversation_has_its_own_language_agent_and_state_entry(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: Rig) -> None:
         discord, _ = await rig.open("discord", OWNER)

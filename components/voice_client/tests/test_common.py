@@ -203,6 +203,20 @@ def test_log_lines_and_levels(tmp_path: Path) -> None:
     logs.setup({}, None)
 
 
+def test_the_log_file_starts_a_new_file_at_its_size_and_keeps_five_old_files(tmp_path: Path) -> None:
+    log_file = tmp_path / "logs" / "part.log"
+    logs.setup({}, log_file)
+    line = "x" * (64 * 1024)
+    megabyte = 1024 * 1024
+    for _ in range(31 * megabyte // len(line)):               # more than six files of 5 MB
+        logs.get("watchdog").info(line)
+    logs.setup({}, None)
+    files = sorted(path.name for path in log_file.parent.iterdir())
+    assert files == ["part.log", "part.log.1", "part.log.2", "part.log.3", "part.log.4", "part.log.5"]
+    assert all(path.stat().st_size <= 5 * megabyte for path in log_file.parent.iterdir())
+    assert (log_file.parent / "part.log.1").stat().st_size > 4 * megabyte
+
+
 class _Collector(logging.Handler):
     def __init__(self, records: list[logging.LogRecord]) -> None:
         super().__init__()
