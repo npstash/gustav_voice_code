@@ -2,8 +2,8 @@
 
 A recording is one period with a voice connection of a conversation: from ``start`` to ``end``. Its folder
 ``<UTC yyyymmdd-HHMMSS>_<id>/`` holds the audio of each input (``0001.wav``…, 16 kHz mono PCM16)
-and ``transcript.jsonl``: one JSON line for each input and each output. The folder is made at the
-first entry. Only the process user can read the files. ``cleanup`` deletes old recordings.
+and ``transcript.jsonl``: one JSON line for each input and each output, and one for the words of each speech
+that ended. The folder is made at the first entry. Only the process user can read the files. ``cleanup`` deletes old recordings.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import secrets
 import shutil
 import time
 import wave
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind
 from gustav_voice_code_voice_client.pcm import MODEL_RATE
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 log = logs.get("watchdog")
 
@@ -29,6 +30,7 @@ CLEANUP_INTERVAL_S = 24 * 3600        # RECORDING_CLEANUP_INTERVAL
 FOLDER_MODE = 0o700
 FILE_MODE = 0o600
 TRANSCRIPT = "transcript.jsonl"
+SPEECH_TIMING = "speech_timing"       # the kind of the line with the words of a speech
 _NAME = re.compile(r"^(\d{8}-\d{6})_[0-9a-f]+$")
 
 
@@ -89,10 +91,23 @@ class Recorder:
         self._write(folder, entry)
 
     def output(self, output: Output) -> None:
-        """An output of the voice client: reply, notice, cue or message."""
+        """An output of the voice client: reply, notice, cue or message. A reply and a notice have their spoken
+        text (REQ-197)."""
         folder = self._folder()
-        if folder is not None:
-            self._write(folder, {"kind": output.kind.value, "text": output.text, "language": output.language})
+        if folder is None:
+            return
+        entry: JsonObject = {"kind": output.kind.value, "text": output.text, "language": output.language}
+        if output.spoken_text is not None:
+            entry["spoken_text"] = output.spoken_text
+        self._write(folder, entry)
+
+    def speech(self, output: Output, words: Sequence[SpokenWord], complete: bool) -> None:
+        """The speech of an output ended: the words that were spoken, with their times (REQ-198)."""
+        folder = self._folder()
+        if folder is None:
+            return
+        self._write(folder, {"kind": SPEECH_TIMING, "text": output.speech_text, "language": output.language,
+                             "spoken_words": [word.to_json() for word in words], "complete": complete})
 
     def _folder(self) -> Path | None:
         if self._name is None or not self._enabled():

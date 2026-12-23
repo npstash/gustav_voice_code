@@ -29,6 +29,7 @@ from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind  # noqa: E402
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
+from gustav_voice_code_voice_client.speech import Speech  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import Transcript  # noqa: E402
 
 RIG_STORE: list[CredentialStore] = []
@@ -57,13 +58,13 @@ class FakeVoices:
     def part_languages(self, language: str) -> set[str]:
         return set(self.loaded)
 
-    def speak(self, text: str, language: str) -> Pcm:
-        return Pcm(f"{language}|{text}".encode(), 22050)
+    def speak(self, text: str, language: str) -> Speech:
+        return Speech(pcm=Pcm(f"{language}|{text}".encode(), 22050))
 
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Pcm:
+    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
         return self.speak("".join(s.text for s in spans), language)
 
-    def speak_span(self, span: Span, language: str) -> Pcm:
+    def speak_span(self, span: Span, language: str) -> Speech:
         return self.speak(span.text, language)
 
 

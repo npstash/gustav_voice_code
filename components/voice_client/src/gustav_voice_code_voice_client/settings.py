@@ -11,7 +11,7 @@ from gustav_agent_broker_client import messages
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import guard
-from gustav_voice_code_voice_client import languages
+from gustav_voice_code_voice_client import languages, speech_filters
 from gustav_voice_code_voice_client.agent_client import AgentSettings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
 from gustav_voice_code_voice_client.plan import all_models
@@ -53,6 +53,7 @@ LIVE_PREFIXES = (
     "transcription.prompt_echo_terms",
     "feedback.narration_first_s",
     "feedback.narration_interval_s",
+    "speech.filters",
     "outputs.",
     "feedback.status_cooldown_s",
     "logging.levels.",
@@ -176,6 +177,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "feedback.narration_first_s": cfg.number_range(0),
     "feedback.narration_interval_s": cfg.number_range(1),
     "feedback.status_cooldown_s": cfg.number_range(0),
+    "speech.filters": speech_filters.check_names,
     "outputs.voice.gap_s": cfg.number_range(0, 10),
     "outputs.text.gap_s": cfg.number_range(0, 10),
     **{f"logging.levels.{c}": cfg.log_level for c in COMPONENTS},

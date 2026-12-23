@@ -47,6 +47,11 @@ numbers:                       # NUMBER_WORDS: number words of the detected lang
        dziewięćdziesiąt, sto, dwieście, trzysta, czterysta, pięćset, sześćset, siedemset, osiemset, dziewięćset,
        tysiąc, tysiące, tysięcy, milion]
 
+phrases:                       # the phrases that the speech filters put into a spoken text: a text in each language for each key
+  code_omitted:                # takes the place of a code block
+    en: "code omitted"
+    pl: "kod pominięty"
+
 messages:                      # the messages that the voice client speaks: a text in each language for each key. An empty text is not spoken.
   unreachable:
     en: "Server not reachable."

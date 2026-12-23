@@ -573,3 +573,19 @@
 - 20261222-04 Nestor 503f192a1d11 The voice code uses maya-creds (wheel, daemon maya-creds-vaultkeeper-daemon, socket, CREDS_TRANSPORT_SOCKET) and no name of maya-auth; a complete rename with no backward compatibility
 - 20261223-01 Nestor 6d2256bbc895 The voice client copies a model from a path of the host; the local file of the host gives the model and its path
 - 20261223-02 Opus-5.6 6d2256bbc895 The models of the host are in the section host_models; at each start the voice client compares the content of the source and of the copy, and without the source it uses the completed copy
+- 20261223-03 Nestor a406b82d7a3a The speech filters make the spoken text of a reply and of a notice; the text of the entry stays the text of the agent for the text channel, the history and the app
+- 20261223-04 Nestor a406b82d7a3a The speech filters are plugins in one package, one module for each filter, behind one interface; the configuration key speech.filters lists them in order and applies at once; an unknown name is refused
+- 20261223-05 Nestor a406b82d7a3a The filters are markdown, urls, paths, hashes, parentheses and symbols; a code block becomes the phrase code_omitted of the language settings
+- 20261223-06 Nestor a406b82d7a3a The times of the spoken words come from the alignment of the Piper voice; a voice without alignment gives an estimate by the character counts of the words
+- 20261223-07 Nestor a406b82d7a3a A spoken word has its character positions in the spoken text and its times in milliseconds from the start of the speech of the entry, with the pauses between the sentences
+- 20261223-08 Nestor a406b82d7a3a The history store has the schema version 2 with the columns spoken_text and spoken_words; a file of version 1 gets the columns at the start, and its entries keep empty values
+- 20261223-09 Nestor a406b82d7a3a The content item entry has the spoken text; the content item speech_timing gives the words of each sentence before it plays; the history entries at the connect have the spoken text and the spoken words
+- 20261223-10 Nestor a406b82d7a3a The transcript of a recording has the spoken text and the spoken words; the Discord text channel keeps the text of the agent
+- 20261223-11 Nestor a406b82d7a3a A replay makes the spoken text again with the speech filters of that time, and gives the times of its words
+- 20261223-12 Nestor a406b82d7a3a The speech filters apply to a notice of an agent in the same way as to a reply; a message and a status cue are spoken as they are
+- 20261223-13 Nestor a406b82d7a3a A replay changes no spoken text and no spoken words of the history entry
+- 20261223-14 Nestor a406b82d7a3a The transcript gets the spoken words as a separate line speech_timing after the speech; the line of the output has the spoken text
+- 20261223-15 Nestor 2c19cf657e31 The character positions of a spoken word exclude the punctuation at its start and at its end; a run without a letter or a digit is no spoken word
+- 20261223-16 Nestor 2c19cf657e31 When a speech filter would leave no text, the pipeline applies no more filters and the text before that filter is spoken
+- 20261223-17 Nestor 2c19cf657e31 A word with one / at its end is a path, e.g. tests/ becomes tests
+- 20261223-18 Nestor 2c19cf657e31 The speech filters are the modules of the package speech_filters and its list of filters; the localized phrases are the section phrases of the language settings

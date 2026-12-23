@@ -738,3 +738,63 @@ def test_an_output_that_fails_is_cancelled_or_is_dropped_does_not_stop_the_next_
         return channel.delivered
 
     assert asyncio.run(scenario()) == ["slow", "fast"]           # the order of the sends, not of the end of the work
+
+
+# --- the spoken text and the times of the words ---------------------------------------------------------------------
+
+def test_a_reply_is_spoken_through_the_speech_filters_and_the_text_stays_for_the_other_channels(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """The channel voice speaks the filtered text; the text channel and the history keep the text of the agent; the
+    front end gets the words of each sentence with the entry ID; the history gets the words after the speech."""
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        text = "see `src/main.py` (line 3). Push to https://github.com/npstash/x"
+        await conversation.typed(OWNER, text, TEXT_MODE)
+        await wait_listening(conversation)
+        assert front.spoken[:2] == ["en|reply to see main.", "en|Push to github.com"]
+        assert front.replies == [f"reply to {text}"]
+        for _ in range(100):
+            entries = [e for e in await conversation.last_entries(count=5) if e.kind == "reply"]
+            if entries and entries[0].spoken_words:
+                break
+            await asyncio.sleep(0.02)
+        reply, = entries
+        assert (reply.text, reply.spoken_text) == (f"reply to {text}", "reply to see main. Push to github.com")
+        assert reply.spoken_words is not None
+        spoken = reply.spoken_text or ""
+        assert [spoken[w.start:w.end] for w in reply.spoken_words] == ["reply", "to", "see", "main.", "Push", "to",
+                                                                      "github.com"]
+        assert [(w.start_ms, w.end_ms) for w in reply.spoken_words][:4] == [(0, 100), (100, 200), (200, 300),
+                                                                           (300, 400)]
+        assert [(entry, [spoken[w.start:w.end] for w in words]) for entry, words in front.timings] == [
+            (reply.id, ["reply", "to", "see", "main."]), (reply.id, ["Push", "to", "github.com"])]
+        typed = [e for e in await conversation.last_entries(count=5) if e.kind == "typed"]
+        assert typed[0].spoken_text is None and typed[0].spoken_words is None
+        # A replay runs the filters of now again and gives the words again, with no change of the history.
+        rig.client.conf.set("speech.filters", ["markdown"])          # applies at once
+        front.timings.clear()
+        front.spoken.clear()
+        await conversation.start_replay(entry_id=reply.id)
+        await until(lambda: len(front.timings) == 2)
+        await wait_listening(conversation)
+        assert front.spoken[0] == "en|reply to see src/main.py (line 3)."
+        assert front.timings[0][0] == reply.id and len(front.timings[0][1]) == 6
+        again = await conversation.history.entry(conversation=conversation.key, entry_id=reply.id) \
+            if conversation.history is not None else None
+        assert again == reply
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_notice_is_spoken_through_the_speech_filters_too(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        agent_session = conversation.agents.session_id
+        assert agent_session is not None
+        rig.broker.push(agent_session, "notice", {"agent": "claude", "session": agent_session,
+                                                   "kind": "background_result", "command_id": None,
+                                                   "text": "**Done** (all green).", "language": "en"})
+        await until(lambda: "en|Done." in front.spoken)
+        assert [o.text for o in front.text.posted if o.kind is OutputKind.NOTICE] == ["**Done** (all green)."]
+
+    run(tmp_path, store, scenario)

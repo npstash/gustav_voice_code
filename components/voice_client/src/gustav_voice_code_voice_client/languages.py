@@ -1,4 +1,4 @@
-"""The language settings of the voice client: languages, voices, prompts, filter words and spoken messages.
+"""The language settings of the voice client: languages, voices, prompts, filter words, phrases and spoken messages.
 
 The default file ``config/languages.yaml`` holds each setting, grouped by kind, with an entry for each language.
 A file ``languages.yaml`` in the configuration folder of the machine overrides single values: a mapping merges
@@ -23,10 +23,12 @@ log = logs.get("feedback")
 # The keys of the messages that the voice client speaks.
 KEYS = ("unreachable", "stopped", "busy", "refused", "retrying", "delivery_failed",
         "session_gone", "empty_reply", "error")
+# The keys of the phrases that the speech filters put into a spoken text.
+PHRASE_KEYS = ("code_omitted",)
 # The kinds with an entry for each language.
 _BY_LANGUAGE = ("voices", "sentences", "vocabulary_prompt", "hallucinations", "fillers", "numbers")
 _TOP_KEYS = frozenset({"languages", "default", "identifier_language", "foreign_margin", "own_common_min", "messages",
-                       *_BY_LANGUAGE})
+                       "phrases", *_BY_LANGUAGE})
 
 
 class Messages:
@@ -64,6 +66,7 @@ class LanguageSettings:
     fillers: Mapping[str, list[str]]
     numbers: Mapping[str, list[str]]
     messages: Messages
+    phrases: Messages                               # the phrases of the speech filters, by key
 
     def prompt(self) -> str:
         """The prompt for the audio service: the prompts of all languages together."""
@@ -158,23 +161,26 @@ def _sentences(where: str, data: JsonObject, languages: tuple[str, ...],
     return result
 
 
-def _messages(where: str, data: JsonObject, languages: tuple[str, ...]) -> Messages:
-    entries = _mapping(where=where, key="messages", value=data.get("messages"))
+def _messages(where: str, data: JsonObject, languages: tuple[str, ...], kind: str = "messages",
+              keys: tuple[str, ...] = KEYS) -> Messages:
+    """The texts of a kind with a text in each language for each key: the messages or the phrases."""
+    entries = _mapping(where=where, key=kind, value=data.get(kind))
     texts: dict[str, dict[str, str]] = {}
     for key, value in entries.items():
-        if key not in KEYS:
-            log.warning("Languages: the message key %s in %s is not a message key: it is ignored", key, where)
+        if key not in keys:
+            log.warning("Languages: the %s key %s in %s is not a %s key: it is ignored", kind[:-1], key, where,
+                        kind[:-1])
             continue
-        by_language = _by_language(where=where, data=entries, kind=key, languages=languages, name=f"messages.{key}")
-        texts[key] = {language: _text(where=where, key=f"messages.{key}.{language}", value=text)
+        by_language = _by_language(where=where, data=entries, kind=key, languages=languages, name=f"{kind}.{key}")
+        texts[key] = {language: _text(where=where, key=f"{kind}.{key}.{language}", value=text)
                       for language, text in by_language.items()}
-    missing = [key for key in KEYS if key not in texts]
+    missing = [key for key in keys if key not in texts]
     if missing:
-        raise cfg.ConfigError(f"{where}: messages: no text for {', '.join(missing)}")
-    for key in KEYS:
+        raise cfg.ConfigError(f"{where}: {kind}: no text for {', '.join(missing)}")
+    for key in keys:
         for language, text in sorted(texts[key].items()):
             if not text.strip():
-                log.warning("Languages: the message %s in %s is empty: it is not spoken", key, language)
+                log.warning("Languages: the %s %s in %s is empty: it is not spoken", kind[:-1], key, language)
     return Messages(texts=texts)
 
 
@@ -224,7 +230,8 @@ def load(*, default_path: Path, host_path: Path) -> LanguageSettings:
         hallucinations=lists(kind="hallucinations"),
         fillers=lists(kind="fillers"),
         numbers=lists(kind="numbers"),
-        messages=_messages(where=where, data=data, languages=languages))
+        messages=_messages(where=where, data=data, languages=languages),
+        phrases=_messages(where=where, data=data, languages=languages, kind="phrases", keys=PHRASE_KEYS))
 
 
-__all__ = ["KEYS", "LanguageSettings", "Messages", "SentenceVoices", "load"]
+__all__ = ["KEYS", "LanguageSettings", "Messages", "PHRASE_KEYS", "SentenceVoices", "load"]

@@ -199,6 +199,32 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - A word is in another language only when it is FOREIGN_MARGIN (1.0) more frequent there, and less frequent than OWN_COMMON_MIN (4.5) in the language of the sentence. A code identifier has IDENTIFIER_LANGUAGE (`en`).
 - A change of the language settings applies after a restart.
 
+#### REQ-197 — Spoken text of a reply
+
+- **Trigger:** A reply or a notice of an agent comes (REQ-033), or a replay of an entry starts (REQ-192).
+- **Basic Flow:** The voice client shall make the spoken text of the reply or the notice with the speech filters of SPEECH_FILTERS (`markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols`), in the order of the list, with the language of the reply. It shall speak the spoken text (REQ-033). The text of the entry stays the text that the agent gave: the text channel (REQ-050), the history (REQ-183) and the content items of the app (REQ-176) keep it. The filters:
+  - `markdown`: removes the Markdown markup: heading marks, emphasis, list bullets, block quotes, horizontal rules and the marks of a table; a link keeps its text; inline code keeps its content; a fenced code block becomes the phrase CODE_OMITTED (en `code omitted`, pl `kod pominięty`) of the language.
+  - `urls`: a URL becomes its host name without `www.`, e.g. `https://github.com/npstash/x` becomes `github.com`.
+  - `paths`: a path becomes the name of its file without the extension, or the name of its last folder when it has no file, e.g. `src/app/main.py` becomes `main` and `/etc/nginx/` becomes `nginx`. A word is a path when it starts with `/`, `~/`, `./` or `../`, when it has two or more `/`, or when it has one `/` and ends with a file extension or with that `/`, e.g. `tests/` becomes `tests`. A Windows path with `\` counts in the same way. `and/or` and `read/write` stay. The filter removes a line number and a column number after a path, e.g. `main.py:105`.
+  - `hashes`: removes each hash and fingerprint: a run of 7 to 40 hexadecimal characters with at least one digit and one letter, `SHA256:…`, `MD5:…`, and hexadecimal pairs with colons between them. A number and a word like `decade` stay.
+  - `parentheses`: removes the text inside `( )` and the brackets.
+  - `symbols`: removes the characters that the speech engine reads aloud, e.g. `` ` ~ | < > { } [ ] # * _ \ ^ ``, and cleans the white space and the dangling punctuation that the filters left.
+- **Alternative Flow:**
+  - SPEECH_FILTERS changes → the change applies to the next reply, with no restart.
+  - A filter would leave no text → the voice client applies no more filters and speaks the text before that filter.
+  - A replay starts (REQ-192) → the voice client makes the spoken text again from the text of the entry, with the filters of that time.
+- **Exception Flow:** SPEECH_FILTERS has a name that is no filter → the configuration is refused (REQ-104).
+
+#### REQ-198 — Times of the spoken words
+
+- **Trigger:** The voice client makes the speech of a reply or a notice (REQ-034), also for a replay (REQ-192).
+- **Basic Flow:** The voice client shall give the time of each spoken word: the positions of its first and its last character in the spoken text (REQ-197), without the punctuation at the start and at the end of the word, and its start and its end in milliseconds from the start of the speech of the entry, with the pauses between the sentences. It shall give the words of each sentence to the front end when the sentence is made, before the sentence plays, with the ID of the entry. When the speech ends, it shall store the words of the entry in the history (REQ-183). The times agree with the audio that plays.
+- **Alternative Flow:**
+  - The voice gives the time of each sound of the speech → the times of the words are measured from them.
+  - The voice gives no time → the voice client estimates the times: it splits the length of the speech of the sentence over its words by their character counts.
+  - A hold or a stop cuts the speech → the history gets only the words whose speech was made.
+  - The conversation has no voice connection, or a hold is active → no speech is made and no words come.
+
 #### REQ-037 — Status cues
 
 - **Pre-condition:** The agent works.
@@ -430,7 +456,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 - **Trigger:** A conversation gets a voice connection: discord_bot joins the voice channel, or the app joins its room. The recording ends when the voice connection ends.
 - **Basic Flow:** The voice client shall make a recording of the conversation for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language.
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language. A reply and a notice have their spoken text (REQ-197).
+  3. A transcript line for the end of the speech of each reply and each notice, with the spoken words and their times (REQ-198).
 
 #### REQ-156 — Recording on and off
 
@@ -682,7 +709,8 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-176 — Content to the app
 
 - **Basic Flow:** livekit_bot shall send these items of the conversation to the app through the room, in their order:
-  - each conversation entry: a spoken command, a typed command, a reply and a notice;
+  - each conversation entry: a spoken command, a typed command, a reply and a notice; a reply and a notice with their spoken text (REQ-197);
+  - the times of the spoken words of each sentence of a reply or a notice, before the sentence plays (REQ-198);
   - each change of the state: Listening, Transcribing, Working or Speaking, the mute, the hold of the speech (REQ-191), the entry of the replay (REQ-193), the current agent and its state, the current agent chat and the latest status;
   - the output of each command of the conversation (REQ-178).
 - **Alternative Flow:** The conversation has no connection → livekit_bot sends nothing and keeps nothing. The history keeps the conversation entries (REQ-183).
@@ -725,13 +753,13 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-183 — History store
 
 - **Pre-condition:** The history store of the conversation is on. livekit_bot turns it on. discord_bot does not.
-- **Basic Flow:** The voice client shall store each conversation entry of the conversation when it occurs, also without a connection: spoken and typed commands, replies and notices. An entry keeps the original text: the text that the agent gave, and for a spoken command also the text of the transcription before the guard.
+- **Basic Flow:** The voice client shall store each conversation entry of the conversation when it occurs, also without a connection: spoken and typed commands, replies and notices. An entry keeps the original text: the text that the agent gave, and for a spoken command also the text of the transcription before the guard. An entry of a reply or a notice also keeps its spoken text (REQ-197), and the times of its spoken words when its speech ended (REQ-198).
 - **Exception Flow:** The store fails → the voice client writes a WARNING. The command continues.
 
 #### REQ-184 — History at the connect
 
 - **Trigger:** The app connects.
-- **Basic Flow:** livekit_bot shall send the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first. They come before each new entry. Each entry shall come one time.
+- **Basic Flow:** livekit_bot shall send the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first, each with its spoken text and the times of its spoken words (REQ-198) when the history has them. They come before each new entry. Each entry shall come one time.
 
 #### REQ-185 — Retention of the history
 
@@ -852,6 +880,8 @@ Principles:
 | OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
+| SPEECH_FILTERS | `markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols` | — | client `speech.filters` | The speech filters that make the spoken text of a reply or a notice, in order; a change applies at once |
+| CODE_OMITTED | en `code omitted`; pl `kod pominięty` | — | languages `phrases.code_omitted` | The phrase that takes the place of a code block in a spoken text, for each language |
 | MULTILINGUAL_METHOD (en) | `phonemes` | — | languages `sentences.en.method` | Speech of the parts in another language in an English sentence: `split`, `phonemes` or `none` |
 | MULTILINGUAL_METHOD (pl) | `phonemes` | — | languages `sentences.pl.method` | Speech of the parts in another language in a Polish sentence: `split`, `phonemes` or `none` |
 | VOICES (en) | `piper_en_us_hfc_male_medium`, `piper_en_us_amy_medium` | — | languages `voices.en` | English voices that exist: names of models |

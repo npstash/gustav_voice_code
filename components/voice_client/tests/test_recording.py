@@ -9,6 +9,7 @@ from pathlib import Path
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import Output, OutputKind
 from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel, cleanup
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0
@@ -155,3 +156,22 @@ def test_the_channel_recording_writes_each_output_with_a_text(tmp_path: Path) ->
     assert rec.current is not None
     assert [(e["kind"], e["language"]) for e in lines(tmp_path / "recordings" / rec.current)] == [
         ("message", "pl"), ("cue", "pl"), ("notice", "pl")]
+
+
+def test_the_transcript_has_the_spoken_text_of_a_reply_and_the_words_of_its_speech(tmp_path: Path) -> None:
+    values = Settings()
+    rec = recorder(tmp_path / "recordings", values)
+    rec.start()
+    output = Output(OutputKind.REPLY, "See `main.py` (now).", "en", spoken_text="See main.")
+    rec.output(output)
+    rec.output(Output(OutputKind.CUE, "editing a.py", "en"))
+    words = [SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700)]
+    rec.speech(output=output, words=words, complete=False)
+    assert rec.current is not None
+    reply, cue, speech = lines(tmp_path / "recordings" / rec.current)
+    assert (reply["kind"], reply["text"], reply["spoken_text"]) == ("reply", "See `main.py` (now).", "See main.")
+    assert "spoken_text" not in cue
+    assert speech == {"time": speech["time"], "conversation": KEY, "kind": "speech_timing", "text": "See main.",
+                      "language": "en", "complete": False, "agent_session": "session-1", "agent_chat": "chat-1",
+                      "spoken_words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200},
+                                       {"start": 4, "end": 9, "start_ms": 250, "end_ms": 700}]}

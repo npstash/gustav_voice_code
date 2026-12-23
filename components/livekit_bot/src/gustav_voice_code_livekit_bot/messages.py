@@ -13,6 +13,7 @@ from gustav_agent_broker_client import Chat
 from gustav_voice_code_voice_client.commands import Choice, Command, CommandOutput
 from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
@@ -222,10 +223,23 @@ def cut(text: str) -> str:
     return data[:ENTRY_TEXT_MAX].decode(errors="ignore") + CUT_MARK
 
 
+def words_item(words: Sequence[SpokenWord]) -> list[JsonValue]:
+    return [word.to_json() for word in words]
+
+
 def entry_item(entry: HistoryEntry, entry_id: int | None, history: bool) -> JsonObject:
+    """``spoken_text``: the text that the speech filters made for the speech; ``spoken_words``: the words that were
+    spoken with their times, known only for an entry of the history whose speech ended."""
     return {"type": "entry", "id": entry_id, "kind": entry.kind, "text": cut(text=entry.text),
             "original": entry.original, "language": entry.language, "notice_kind": entry.notice_kind,
-            "agent": entry.agent, "history": history}
+            "agent": entry.agent, "history": history,
+            "spoken_text": cut(text=entry.spoken_text) if entry.spoken_text is not None else None,
+            "spoken_words": words_item(words=entry.spoken_words) if entry.spoken_words is not None else None}
+
+
+def speech_timing_item(entry: int, words: Sequence[SpokenWord]) -> JsonObject:
+    """The times of the words of one sentence of the speech of an entry, before the sentence plays."""
+    return {"type": "speech_timing", "entry": entry, "words": words_item(words=words)}
 
 
 def history_end_item(count: int) -> JsonObject:

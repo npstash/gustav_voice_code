@@ -57,6 +57,8 @@ class Output:
     ``notice_kind``: the kind of a NOTICE of an agent.
     ``entry`` gives the key of the history entry of the output, or None when the history store failed; it is
     None for an output without a history entry.
+    ``spoken_text``: the text that the speech filters made for the speech of a reply or a notice (REQ-197); None:
+    the channel ``voice`` speaks ``text``.
     """
     kind: OutputKind
     text: str = ""
@@ -68,6 +70,12 @@ class Output:
     command_id: str | None = None
     agent: str = ""
     entry: asyncio.Future[EntryKey | None] | None = None
+    spoken_text: str | None = None
+
+    @property
+    def speech_text(self) -> str:
+        """The text that the channel ``voice`` speaks."""
+        return self.text if self.spoken_text is None else self.spoken_text
 
 
 class OutputChannel(Protocol):

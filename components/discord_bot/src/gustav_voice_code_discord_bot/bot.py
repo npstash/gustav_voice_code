@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING
 
 from gustav_agent_broker_client import LogEvent
@@ -22,6 +22,7 @@ from gustav_voice_code_voice_client.credentials import CredentialStore, Credenti
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 from . import settings as bot_settings
 from .logchannel import ChannelLogHandler, pack
@@ -170,6 +171,9 @@ class VoiceBot:
 
     def on_agent(self) -> None:
         """The agent or the agent chat of the conversation changed. The bot shows no state."""
+
+    def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
+        """The times of the words of a sentence. The bot shows no speech timing."""
 
     def on_agent_log(self, event: LogEvent) -> None:
         """A log line of an agent: to the log channel only, not to the log file of the bot.

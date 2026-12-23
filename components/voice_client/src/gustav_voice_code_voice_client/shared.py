@@ -13,13 +13,13 @@ from concurrent.futures import ThreadPoolExecutor
 from gustav_agent_broker_client import BrokerEvent, LogEvent
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import gitinfo, logs, settings
+from gustav_voice_code_voice_client import gitinfo, logs, settings, speech_filters
 from gustav_voice_code_voice_client.agent_client import BrokerLink
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustav_voice_code_voice_client.history import HistoryStore
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.plan import ModelPlan
-from gustav_voice_code_voice_client.speech import Engines, VoiceActivity, VoiceSynthesizer, sentence_parts
+from gustav_voice_code_voice_client.speech import Engines, Speech, VoiceActivity, VoiceSynthesizer, sentence_parts
 from gustav_voice_code_voice_client.multilingual import WordFrequency
 from gustav_voice_code_voice_client.state import StateFile
 from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcriber
@@ -108,7 +108,20 @@ class SharedPart:
         voices = self.languages.sentences.get(language)
         return voices.method if voices is not None else "none"
 
-    async def speech(self, text: str, language: str) -> AsyncIterator[Pcm]:
+    def spoken_text(self, text: str, language: str, fallback: str) -> str:
+        """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS (REQ-197).
+
+        ``language``: the language of the text; ``fallback``: the language of the phrases when the language has
+        no phrases, e.g. the current language of the conversation.
+        """
+        names = cfg.as_str_list("speech.filters", self.values.get("speech.filters"))
+        phrases = self.languages.phrases
+        phrase_language = language if language in phrases.languages() else fallback
+        context = speech_filters.FilterContext(
+            language=language, code_omitted=phrases.text(key="code_omitted", language=phrase_language))
+        return speech_filters.SpeechFilters.of(names).apply(text=text, context=context)
+
+    async def speech(self, text: str, language: str) -> AsyncIterator[Speech]:
         """The parts of the speech of one sentence (REQ-034, REQ-154), made one by one on the speech worker.
 
         The next part enters the queue of the worker only after the part before is made. Thus the parts of
