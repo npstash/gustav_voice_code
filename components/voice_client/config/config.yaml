@@ -65,6 +65,11 @@ feedback:
   narration_interval_s: 15     # NARRATION_INTERVAL: the time from each status cue to the next
   status_cooldown_s: 10
 
+speech:                        # the speech of the replies and the notices
+  # SPEECH_FILTERS: the filters that make the spoken text, in order. A change applies at once. The filters:
+  # markdown, urls, paths, hashes, parentheses, symbols.
+  filters: [markdown, urls, paths, hashes, parentheses, symbols]
+
 outputs:                       # the output channels, by channel ID
   voice:                       # the speech of the voice client
     gap_s: 1.0                 # OUTPUT_GAP: the shortest pause between the end of an output and the start of the next

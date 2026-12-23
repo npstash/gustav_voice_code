@@ -22,6 +22,7 @@ from gustav_voice_code_voice_client.history import HistoryEntry, entry_kind, iso
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 from . import messages
 from .messages import RpcRefused
@@ -578,6 +579,15 @@ class Connection:
         if conversation is not None and self._hello and self._ready.is_set():
             self._spawn(self._send_content(item=self._state_item(conversation=conversation), load=self._load))
 
+    def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
+        """A sentence of the speech of an entry is made: the app gets the times of its words (REQ-198)."""
+        if self._hello and self.conversation is not None:
+            self._spawn(self._send_timing(entry=entry, words=words, load=self._load))
+
+    async def _send_timing(self, entry: int, words: Sequence[SpokenWord], load: int) -> None:
+        if await self._wait_load(event=self._loaded, load=load):
+            await self._send_content(item=messages.speech_timing_item(entry=entry, words=words), load=load)
+
     def _state_item(self, conversation: Conversation) -> JsonObject:
         agent_state = conversation.agent_state
         return messages.state_item(state=conversation.state, muted=self.is_muted, hold=conversation.held,
@@ -601,7 +611,7 @@ class Connection:
             return
         entry = HistoryEntry(conversation=self.conversation.key, kind=entry_kind(output=output), text=output.text,
                              agent=output.agent, original=output.original, language=output.language,
-                             notice_kind=output.notice_kind)
+                             notice_kind=output.notice_kind, spoken_text=output.spoken_text)
         await self._send_content(item=messages.entry_item(entry=entry, entry_id=entry_id, history=False),
                                  load=load, at=iso_time(seconds=at))
 

@@ -1,9 +1,10 @@
 """Spoken output and status cues.
 
 ``play(stream)`` plays a stream of mono PCM parts (``Pcm``) without pauses and returns when it ends.
-``parts(sentence, language)`` makes the PCM parts of one sentence.
+``parts(sentence, language)`` makes the parts of one sentence, each with the times of its words.
 The output channel ``voice`` makes the parts of a text in order and starts the playback after PREBUFFER
-of speech: the next parts are made while the stream plays.
+of speech: the next parts are made while the stream plays. It tells the times of the words of each sentence
+when the sentence is made, and the times of all spoken words when the speech ends (REQ-198).
 Without a voice connection, the channel delivers nothing.
 During a hold, the channel plays nothing: it drops each output.
 """
@@ -12,21 +13,60 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
 from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.speech import Speech
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 log = logs.get("feedback")
 
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
-def sentences(text: str) -> list[str]:
+@dataclass(frozen=True)
+class Sentence:
+    """One sentence of a text and the position of its first character in the text."""
+    start: int
+    text: str
+
+
+def sentence_positions(text: str) -> list[Sentence]:
     """Cut a text into sentences: after . ! ? or … and a space, and at each line break."""
-    return [part.strip() for part in _SENTENCE_END.split(text) if part and part.strip()]
+    found: list[Sentence] = []
+    position = 0
+    for part in _SENTENCE_END.split(text):
+        if part and part.strip():
+            lead = len(part) - len(part.lstrip())
+            found.append(Sentence(start=position + lead, text=part.strip()))
+        position += len(part)
+        match = _SENTENCE_END.match(text, position)
+        if match is not None:
+            position = match.end()
+    return found
+
+
+def sentences(text: str) -> list[str]:
+    """The texts of the sentences of a text."""
+    return [sentence.text for sentence in sentence_positions(text)]
+
+
+# The words of one sentence of an output, when the sentence is made.
+SentenceListener = Callable[[Output, Sequence[SpokenWord]], None]
+# The words of an output when its speech ends. False: a hold or a stop cut the speech, or it failed.
+SpokenListener = Callable[[Output, Sequence[SpokenWord], bool], None]
+
+
+def _no_sentence(output: Output, words: Sequence[SpokenWord]) -> None:
+    pass
+
+
+def _no_spoken(output: Output, words: Sequence[SpokenWord], complete: bool) -> None:
+    pass
 
 
 PREBUFFER_S = 1.0       # PREBUFFER: the speech that is made before the playback starts
@@ -61,13 +101,18 @@ class SpeechChannel:
     default_gap_s = 0.0
 
     def __init__(self, play: Callable[[AsyncIterator[Pcm]], Awaitable[None]],
-                 parts: Callable[[str, str], AsyncIterator[Pcm]], prebuffer_s: float = PREBUFFER_S, *,
-                 connected: Callable[[], bool] = lambda: True):
-        """``connected()``: the conversation has a voice connection."""
+                 parts: Callable[[str, str], AsyncIterator[Speech]], prebuffer_s: float = PREBUFFER_S, *,
+                 connected: Callable[[], bool] = lambda: True, on_sentence: SentenceListener = _no_sentence,
+                 on_spoken: SpokenListener = _no_spoken):
+        """``connected()``: the conversation has a voice connection. ``on_sentence`` gets the words of each
+        sentence when it is made, before it plays. ``on_spoken`` gets the words of all parts that were made when
+        the speech of an output ends."""
         self._play = play
         self._parts = parts
         self._prebuffer_s = prebuffer_s
         self._connected = connected
+        self._on_sentence = on_sentence
+        self._on_spoken = on_spoken
         self._hold = False
         self._holds = 0                    # the number of the holds: an output from before a hold is dropped
         self._active: asyncio.Future[None] | None = None    # the playback of the output that plays now
@@ -125,7 +170,7 @@ class SpeechChannel:
         if output.kind in (OutputKind.INPUT, OutputKind.KIT_REPLY):
             # The words of the user are not spoken back. The reply to the kit command is text only.
             return False
-        return output.pcm is not None if output.kind is OutputKind.SOUND else bool(output.text.strip())
+        return output.pcm is not None if output.kind is OutputKind.SOUND else bool(output.speech_text.strip())
 
     async def prepare(self, output: Output) -> Delivery:
         if not self._connected() or self._hold:
@@ -153,19 +198,37 @@ class SpeechChannel:
                 await self._uncut(playback=lambda: self._play(single(pcm)))
             return play_sound, None
         language = output.language
-        texts = sentences(output.text) or [output.text]
+        spoken_text = output.speech_text
+        texts = sentence_positions(spoken_text) or [Sentence(start=0, text=spoken_text)]
         buffer: asyncio.Queue[Pcm | None] = asyncio.Queue()
         ready = asyncio.Event()
+        words: list[SpokenWord] = []             # the words of the parts that are made, in order
 
         async def produce() -> None:
             buffered = 0.0
+            elapsed_ms = 0
+
+            def queue(pcm: Pcm) -> None:
+                nonlocal buffered
+                buffer.put_nowait(pcm)
+                buffered += duration_s(pcm)
+                if buffered >= self._prebuffer_s:
+                    ready.set()
+
             try:
-                for text in texts:
-                    async for pcm in self._parts(text, language):
-                        buffer.put_nowait(pcm)
-                        buffered += duration_s(pcm)
-                        if buffered >= self._prebuffer_s:
-                            ready.set()
+                for sentence in texts:
+                    made: list[SpokenWord] = []
+                    held: Pcm | None = None      # the last part of a sentence enters the buffer after its words
+                    async for speech in self._parts(sentence.text, language):
+                        if held is not None:
+                            queue(held)
+                        made.extend(word.shifted(characters=sentence.start, ms=elapsed_ms) for word in speech.words)
+                        elapsed_ms += round(duration_s(speech.pcm) * 1000)
+                        held = speech.pcm
+                    words.extend(made)
+                    self._on_sentence(output, tuple(made))
+                    if held is not None:
+                        queue(held)
             finally:
                 buffer.put_nowait(None)          # the end of the stream
                 ready.set()
@@ -191,9 +254,14 @@ class SpeechChannel:
                 yield pcm
 
         async def speak() -> None:
-            log.debug("Spoken (%s, %s): %s", output.kind, language, output.text)
-            if await self._uncut(playback=lambda: self._play(stream())):
-                await producer                   # an error of the speech
+            log.debug("Spoken (%s, %s): %s", output.kind, language, spoken_text)
+            complete = False
+            try:
+                if await self._uncut(playback=lambda: self._play(stream())):
+                    await producer               # an error of the speech
+                    complete = True
+            finally:
+                self._on_spoken(output, tuple(words), complete)
         return speak, producer
 
 

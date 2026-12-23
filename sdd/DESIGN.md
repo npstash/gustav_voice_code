@@ -170,7 +170,8 @@ flowchart TD
             GRD["guard"]
             AGS["agent selection<br/><i>current agent, agent sessions, agent chats</i>"]
             CMD["commands"]
-            FB["feedback<br/><i>sentences, cues, messages</i>"]
+            FB["feedback<br/><i>sentences, cues, messages, word times</i>"]
+            SF["speech filters<br/><i>one module for each filter</i>"]
             OUT["output channels<br/><i>voice, recording, history, channels of the front end</i>"]
             REC["recording"]
         end
@@ -198,6 +199,7 @@ flowchart TD
     PIPE --> GRD
     PIPE --> AGS
     PIPE --> FB
+    PIPE -->|spoken text| SF
     PIPE --> REC
     CMD --> AGS
     CMD --> BL
@@ -227,10 +229,11 @@ Shared part:
 | Component | Responsibility |
 | --- | --- |
 | shared API (`client`, `shared`) | The class of the shared part (section 6.2.1). Opens and gives the conversations by their keys. Loads the models one time. Gives the log lines of the agents to its listeners, the status and the configuration. `shared` holds what the conversations use together; `client` adds the conversations, the cleanup and the start of a process. |
-| `speech` | The interfaces of the engines (`VoiceSynthesizer`, `VoiceActivity`), the set `Engines` of a process and the parts of the speech of a sentence. It loads no audio library: the tests give fake engines. |
+| `speech` | The interfaces of the engines (`VoiceSynthesizer`, `VoiceActivity`), the set `Engines` of a process and the parts of the speech of a sentence, each with the times of its words (REQ-198). It loads no audio library: the tests give fake engines. |
+| `timing` | The times of the spoken words (REQ-198): their positions in the spoken text and their times in the speech; the estimate for a voice without times; their JSON form. |
 | `frontend` | The protocols `FrontEndStart` and `RunningFrontEnd`: what a front end gives to process (section 5.4). |
 | `transcriber` | Sends each utterance to the audio service with HTTP (REQ-020, REQ-022, REQ-023). Behind the interface `Transcriber`; tests give a fake. One for all conversations. |
-| `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface of `speech`. Only this module and `sounds` load the audio libraries. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). The conversations share the loaded models and the one speech worker. |
+| `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface of `speech`. Only this module and `sounds` load the audio libraries. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). Gives the time of each spoken word from the alignment of the voice (REQ-198). The conversations share the loaded models and the one speech worker. |
 | `multilingual` | Finds the parts of a sentence in another language, by the word frequencies of each language (REQ-154). Behind the interface `WordFrequency`; tests give a fake. |
 | broker link (`agent_client`, class `BrokerLink`) | The one broker client of the process and the broker stream. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent (REQ-153, REQ-064, REQ-066). Gives the `log` events of the agents to the listeners of the shared part and to the conversations, and the `lifecycle` notices to the conversations of that agent. |
 | `state` | The state file of all conversations (section 8.1). Reads the entry of a conversation and writes only that entry. |
@@ -259,7 +262,8 @@ Conversation part:
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189, REQ-196). The session client and its stream. Commands and their delivery (REQ-027). The streams (QAS-004, QAS-007). |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
-| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Drops the speech of the conversation during a hold (REQ-190). |
+| `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Gives the times of the words of each sentence and of the whole speech (REQ-198). Drops the speech of the conversation during a hold (REQ-190). |
+| speech filters (`speech_filters`) | Make the spoken text of a reply or a notice (REQ-197): one module for each filter of SPEECH_FILTERS behind one interface, and the pipeline of the configured filters. The pipeline knows the language of the text and the phrases of section 8.3. |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -292,12 +296,15 @@ Voice activity detection:
 
 Speech output:
 
-- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded or copied, and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. Each voice uses SPEECH_NOISE_W (0.333) in place of the random change of the sound lengths of the voice. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
+- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory, with the output that gives the time of each sound of its speech (REQ-198); a voice that is only in VOICES is downloaded or copied, and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. Each voice uses SPEECH_NOISE_W (0.333) in place of the random change of the sound lengths of the voice. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
 - One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
 - A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
-- The channel `voice` cuts a text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
+- The pipeline makes the spoken text of a reply and of a notice with the speech filters of SPEECH_FILTERS when the output comes (REQ-197). The output carries the text of the agent and the spoken text. The channel `voice` speaks the spoken text; each other channel uses the text of the agent. A replay makes the spoken text again from the text of the entry.
+- The channel `voice` cuts the spoken text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
 - The front end plays the parts of one output as one stream. The output lock of the conversation stays with one output until the playback of its last part ends.
+- Each part has the times of its words (REQ-198): the positions of each word in the text of its sentence, and its start and its end in the audio of the part. The voice gives the time of each sound of the speech; `engines` joins the sounds into words and accounts for the silence that it cuts from a part of the method `split`. A voice without times, or a text whose sounds do not agree with its words, gives estimated times: the length of the speech split over the words by their character counts. The channel `voice` moves the positions to the whole spoken text and the times to the start of the speech of the output: the sum of the lengths of the parts before, which hold the pauses between the sentences. It gives the words of each sentence to the pipeline when the sentence is made, before the sentence enters the buffer, and the words of all parts that were made when the playback ends or a hold or a stop cuts it.
+- The pipeline gives the words of each sentence to the front end with the ID of the history entry (API "Output callbacks"), stores the words of the output in the history store when the speech ends (section 8.7), and writes them into the recording. A replay gives the words to the front end and changes nothing in the history.
 - A text of 26 s of mixed speech was made in 0.6 to 2.6 s with 2 to 4 cores (measurement of 2026-12-08, not on the target machine). Thus the speech worker stays far before the playback.
 - The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
 - The speech and the sounds are mono PCM with the sample rate of their source. The API gives the sample rate with each audio.
@@ -308,14 +315,14 @@ Recording (REQ-155 to REQ-158):
 - The front end starts a recording at the start of a voice connection of the conversation. It ends the recording at the end of the connection (API "Connection"). The command-line mode starts no recording.
 - A recording is the folder `recordings/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
-- The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound.
-- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `conversation` (the key of the conversation), `kind` (`input`, `discarded`, `reply`, `notice`, `cue`, `message` or `kit_reply`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `agent_session` (the agent session ID of the current agent) and `agent_chat` (the ID of the current agent chat of that agent session; `null` while it is not known).
+- The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound. The pipeline writes a line `speech_timing` when the speech of a reply or a notice ends (REQ-198).
+- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `conversation` (the key of the conversation), `kind` (`input`, `discarded`, `reply`, `notice`, `cue`, `message`, `kit_reply` or `speech_timing`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `spoken_text` (reply and notice only: the text after the speech filters, REQ-197), `spoken_words` and `complete` (`speech_timing` only: the words of the speech with their times as in section 8.9, `SpokenWord`, and `false` when a hold or a stop cut the speech; `text` is the spoken text), `agent_session` (the agent session ID of the current agent) and `agent_chat` (the ID of the current agent chat of that agent session; `null` while it is not known).
 - RECORDING_ENABLED (true), RECORDING_RETENTION (30 days) and RECORDING_STORAGE_MAX (500 MB) are read at each use: a change applies at once.
 - The cleanup of the shared part runs at the start and then each RECORDING_CLEANUP_INTERVAL (24 h). It deletes whole recordings of all conversations, oldest first, and never a current recording. It deletes each folder of an earlier version in `sessions/` that is older than RECORDING_RETENTION (30 days). A failure of the recording or of the cleanup is a WARNING; the command continues.
 
 History (REQ-183 to REQ-185):
 
-- The output channel `history` of a conversation with the history store writes each conversation entry: an input (spoken or typed), a reply and a notice. It writes no cue, no message and no sound.
+- The output channel `history` of a conversation with the history store writes each conversation entry: an input (spoken or typed), a reply and a notice, with the spoken text of a reply and of a notice. It writes no cue, no message and no sound. The pipeline adds the spoken words of a reply or a notice when its speech ends (REQ-198).
 - The channel writes also when the conversation has no connection (QAS-018).
 - A conversation reads its last HISTORY_LOAD (50) entries through the conversation API (section 6.2.1).
 - The cleanup of the shared part deletes the entries older than HISTORY_RETENTION (30 days), at the start and then each HISTORY_CLEANUP_INTERVAL (24 h).
@@ -678,9 +685,9 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
-- The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`.
+- The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`, or a name in `speech.filters` that is no speech filter.
 
 **gustav_voice_code: command line.**
 
@@ -725,12 +732,12 @@ Conversation part, one for each conversation:
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
 | Guard | Sets the guard values of the connection: the guard on or off and the guard phrase (REQ-195). A value that is not given is the value of the configuration. The values apply from the next utterance. A phrase that is not a valid regular expression gives a WARNING; then the phrase of the configuration applies. The end of the connection clears the values. livekit_bot uses it for the app; discord_bot does not use it. |
-| Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, and gives its text as a `reply` to the channel `voice` only. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
+| Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, makes the spoken text of its text with the speech filters of now (REQ-197), and gives it as a `reply` to the channel `voice` only. The words of each sentence go to the front end with the ID of the entry (REQ-198); the history entry does not change. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a global command without the administrator flag of the conversation (REQ-167). discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
 | History | Gives the last HISTORY_LOAD (50) entries of the history of the conversation, the oldest first (REQ-184). Empty without a history store. |
 | Start | Reads the entry of the state file, takes the agent session of the current agent and starts the pipeline. The front end calls it one time after the open. After an error, a second call starts again: livekit_bot writes an ERROR and starts the conversation again at the next Hello or typed command. A command that comes before the first start waits for it. When the start fails, each waiting command and each new one fails with the reason `unreachable`, until the next start. |
-| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; each change of the state; each change of the agent, of its state, of the agent chat, of the latest status, of the hold or of the replay. A cancel of the playback call is the start of a hold or the stop of a replay: the front end stops the playback at once. The state is Speaking while the channel `voice` has a text that plays or waits: a reply, a notice, a message, a status cue or a replay. A sound is no speech. |
+| Output callbacks | The `FrontEnd` of the conversation gets: the speech and the sounds to play, as one stream of mono PCM parts for each output; the times of the spoken words of each sentence of a reply, a notice or a replay, with the ID of its history entry, when the sentence is made and before it plays (REQ-198); each change of the state; each change of the agent, of its state, of the agent chat, of the latest status, of the hold or of the replay. A cancel of the playback call is the start of a hold or the stop of a replay: the front end stops the playback at once. The state is Speaking while the channel `voice` has a text that plays or waits: a reply, a notice, a message, a status cue or a replay. A sound is no speech. |
 | Output channels | The front end gives its own output channels, e.g. the text channel. The voice client adds the channel `voice`, the channel `recording`, and the channel `history` when the history store is on (section 5.1). |
 
 - The front end plays the audio of the output callbacks. It converts the audio to its own format.
@@ -738,18 +745,18 @@ Conversation part, one for each conversation:
 - The administrator flag is an option of the conversation. discord_bot gives `true`. livekit_bot gives the flag of the user store, and reads it again at each join, at each call of the app and when a command runs (section 8.8). The conversation asks the reader of the front end for the present flag when an ERROR log line of its current agent comes: livekit_bot reads the user store then. Without a reader, the flag is the last value that the front end gave.
 - The command-line mode is a front end of this API too (`cli`).
 
-**Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound`, `input` (a command of the user as text) or `kit_reply` (the reply of the agent to the kit command, REQ-194). An `input` has the mode `voice` (spoken) or `text` (typed). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output of a conversation to each channel of that conversation that accepts it.
+**Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound`, `input` (a command of the user as text) or `kit_reply` (the reply of the agent to the kit command, REQ-194). An `input` has the mode `voice` (spoken) or `text` (typed). A `reply` and a `notice` have the text of the agent and the spoken text of the speech filters (REQ-197). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output of a conversation to each channel of that conversation that accepts it.
 
 - Each channel delivers one output at a time, in the order of the outputs. An output takes its turn in each channel when it is sent, before the channel does its work for it, e.g. the speech. Thus an output whose speech is ready first does not go first. The channel makes the speech of the next output while the earlier one plays. The turn of an output ends also when the output fails, is dropped or is cancelled.
 - The sender of an output can drop it while it waits: `send` takes a function `wanted`. Each channel asks it after the wait for its turn and after the gap. An output that is not wanted any more is not delivered and starts no gap. A delivery that started ends normally.
 - `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays ends first (REQ-033).
 - The channel `recording` has no gap: it can hold the line of a cue that the channel `voice` dropped.
 - A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
-- The channel `voice` accepts each kind but `input` and `kit_reply`. It plays the speech and the sounds. Without a connection it makes no speech and delivers nothing. During a hold it delivers nothing (function "Hold"). A dropped output is a delivered output for the gap of the channel.
+- The channel `voice` accepts each kind but `input` and `kit_reply`. It plays the speech and the sounds. It speaks the spoken text of a `reply` and of a `notice`, and the text of each other kind. Without a connection it makes no speech and delivers nothing. During a hold it delivers nothing (function "Hold"). A dropped output is a delivered output for the gap of the channel.
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice`, `kit_reply` and an `input` with the mode `voice`; it writes an `input` as a quote block.
-- The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176). It sends nothing without a connection.
-- The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio.
-- The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7). It gives the key of the entry to the output: the generation of the history file and the ID. The content channel sends the ID with the entry.
+- The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176), with the spoken text of a `reply` and of a `notice`. It sends nothing without a connection. livekit_bot sends the words of each sentence that the output callbacks give as a content item `speech_timing` (REQ-198).
+- The channel `recording` accepts each kind with a text but `input`: the pipeline records each input itself, with its audio. It writes the spoken text of a `reply` and of a `notice` with the line of the output.
+- The channel `history` accepts `reply`, `notice` and `input`. It writes each one as an entry of the history store (section 8.7), with the spoken text of a `reply` and of a `notice`. It gives the key of the entry to the output: the generation of the history file and the ID. The content channel sends the ID with the entry.
 - A channel that fails writes a WARNING to the log. The other channels continue.
 
 #### 6.2.2 Internal interfaces
@@ -767,13 +774,15 @@ Conversation part, one for each conversation:
 | `engines` | Voices and voice activity detection; speech of a sentence with parts in other languages | `feedback`, `segmenter` |
 | `multilingual` | Sentence and its language in; parts with their languages out | pipeline, `feedback` |
 | `guard` | Apply the guard phrase to a text | pipeline |
-| `feedback` | Say a text as a stream of parts or as a message key; a sound; status cues | pipeline |
+| `feedback` | Say a text as a stream of parts or as a message key; a sound; status cues; the words of each sentence and of the whole speech | pipeline |
+| speech filters | The spoken text of a text in a language, with the filters of a list of names; the check of the names | pipeline, `settings` |
+| `timing` | Words of a text with their times; estimate; JSON form | `speech`, `engines`, `feedback`, `history`, `recording`, livekit_bot `messages` |
 | `sounds` | PCM of sounds 1 and 2 | shared API, `feedback` |
 | `resample` | Convert the parts of one output to one sample rate | `audio` of discord_bot, `livekit_sdk` |
 | `recording` | Start and end a recording; record an input or an output; delete old recordings | pipeline, conversation API, shared API |
 | `speech` | Interfaces of the voices and of the voice activity detection; parts of a sentence | shared API, `engines`, `segmenter` |
 | `frontend` | The protocols of a front end start and of a running front end | process `start`, each front end |
-| `history` | Add an entry; read the last entries of a conversation; delete old entries | channel `history`, conversation API, shared API |
+| `history` | Open the file; add an entry; set the spoken words of an entry; read the last entries of a conversation; delete old entries | channel `history`, pipeline, conversation API, shared API |
 | `state` | Read and write the entry of one conversation in the state file; migration of the file | agent selection |
 | `plan` | Model names and files of each language | shared API, `downloader` |
 | broker link | List the agents; control an agent; configuration of an agent; agent chats of a user; delete an agent chat; create, open and delete an agent session; broker stream callback | agent selection, `commands` |
@@ -1386,6 +1395,7 @@ sequenceDiagram
 
 - An unknown ID gives the RPC error `unknown_entry`. A hold gives the RPC error `speech_off`.
 - A reply that comes during the replay waits for its end. Its entry goes to the app at once.
+- The replay makes the spoken text of the entry again with the speech filters of now (REQ-197). A content item `speech_timing` with the ID of the entry comes for each sentence before it plays (REQ-198).
 
 ## 8. Data model
 
@@ -1462,13 +1472,13 @@ The event `chat` of the session stream gives the new current agent chat of the a
 
 ### 8.3 Language settings and spoken messages
 
-The file `languages.yaml` of voice_client holds each setting that depends on a language (REQ-101, REQ-102): SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE, IDENTIFIER_LANGUAGE, VOICES, MULTILINGUAL_METHOD and SENTENCE_VOICES, FOREIGN_MARGIN, OWN_COMMON_MIN, VOCABULARY_PROMPT, HALLUCINATION_PHRASES, FILLER_WORDS, NUMBER_WORDS and the spoken messages.
+The file `languages.yaml` of voice_client holds each setting that depends on a language (REQ-101, REQ-102): SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE, IDENTIFIER_LANGUAGE, VOICES, MULTILINGUAL_METHOD and SENTENCE_VOICES, FOREIGN_MARGIN, OWN_COMMON_MIN, VOCABULARY_PROMPT, HALLUCINATION_PHRASES, FILLER_WORDS, NUMBER_WORDS, the phrases of the speech filters and the spoken messages.
 
-- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` or `host_models` of the configuration (section 8.4).
+- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages and the phrases are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` or `host_models` of the configuration (section 8.4).
 - An optional file `languages.yaml` in the configuration folder of the host (section 8.6) changes single values. The voice client merges it over the default file: a mapping by key, each other value replaces the default.
 - The voice client reads both files only at the start. A change applies after a restart. The menus do not change them.
 - The start fails when a file is not valid YAML, when it has an unknown kind, when a value has a wrong form, when a language is two times in SUPPORTED_LANGUAGES, or when a kind has no entry for a language. FOREIGN_MARGIN and OWN_COMMON_MIN are 0 or more.
-- A message key that is not a message key gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
+- A message key that is not a message key, or a phrase key that is not a phrase key, gives a WARNING and is ignored. An empty text gives a WARNING at the start. The voice client does not speak it.
 
 The voice client speaks a message of the table below in the current language of the conversation.
 - A message for a language with no texts, e.g. the language of a reply, uses the current language of the conversation.
@@ -1489,6 +1499,12 @@ The default texts:
 
 The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustav_voice_code/issues/16)).
 
+The phrases of the speech filters (REQ-197), in the language of the reply; a language without phrases uses the current language of the conversation:
+
+| Key | English | Polish |
+| --- | --- | --- |
+| `code_omitted` | code omitted | kod pominięty |
+
 ### 8.4 Configuration files
 
 Each component has a committed default file with its own sections. The host has one local file for all (REQ-101):
@@ -1507,6 +1523,7 @@ At start, the process merges the default files of all components. The local valu
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
+| `speech` | voice_client | SPEECH_FILTERS (`markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols`): the speech filters of the spoken text, in order (REQ-197). A name that is no filter stops the start and is refused by the menus. |
 | `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
 | `debug` | voice_client | Options for debugging: RECORDING_ENABLED (true), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
 | `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
@@ -1583,15 +1600,18 @@ erDiagram
         text agent_session "the agent session ID"
         text agent_chat "the agent chat ID, or null"
         text command_id "the command ID, or null"
+        text spoken_text "reply and notice: the text after the speech filters, or null"
+        text spoken_words "reply and notice: the spoken words with their times as JSON, or null"
     }
     META {
         text key PK "schema_version"
-        text value "1"
+        text value "2"
     }
 ```
 
 - An index on `conversation` and `id` gives the last entries of a conversation.
-- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (QAS-018).
+- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (QAS-018). `spoken_text` is the text of the speech filters (REQ-197); the entry gets it when it is written. `spoken_words` is a JSON list of `SpokenWord` (section 8.9): the entry gets it when its speech ends; a cut speech gives only the words that were made (REQ-198). An entry whose speech never ended, e.g. without a connection, has `null`.
+- The schema version is 2. At the start, the store adds the columns of version 2 to a file of version 1 and sets the version; the entries of the earlier version keep `null` in the new columns.
 - A read gives the last HISTORY_LOAD (50) entries of one conversation, the oldest first.
 - The cleanup deletes the entries with a `time` older than HISTORY_RETENTION (30 days).
 - When SQLite tells that the file is damaged or no database, the store gives it the name `history.sqlite.damaged-<UTC yyyymmdd-HHMMSS>`, writes an ERROR and starts a new file. The write runs again in the new file. The IDs of the new file start again: each new file gives the store a new generation in the process. The content channel compares the IDs of one generation only. Another error, e.g. a full disk, does not move the file.
@@ -1710,6 +1730,10 @@ RPC errors of livekit_bot:
 | | `notice_kind` | string? | `notice` only: the notice kind of section 8.2 |
 | | `agent` | string | The current agent at the time of the entry |
 | | `history` | boolean | `true` for an entry of the history at the connect |
+| | `spoken_text` | string? | `reply` and `notice`: the text that the speech filters made for the speech (REQ-197); cut as `text` |
+| | `spoken_words` | list of `SpokenWord`? | `reply` and `notice` of the history at the connect: the words that were spoken, with their times (REQ-198); `null` for a new entry and for an entry whose speech did not end |
+| `speech_timing` | `entry` | integer | The `id` of the entry whose speech is made; also for a replay |
+| | `words` | list of `SpokenWord` | The words of one sentence, in order, before the sentence plays (REQ-198) |
 | `history_end` | `count` | integer | The number of history entries that the app got before this item |
 | `delivery` | `request` | string | The `request` of the `TypedCommand` |
 | | `result` | string | `waiting`, `accepted` or `failed` |
@@ -1729,6 +1753,10 @@ RPC errors of livekit_bot:
 | | `number` | integer | The number of UI-02 |
 | | `title` | string | The name of UI-02, e.g. `New chat` |
 | | `global` | boolean | A global command (REQ-167) |
+| `SpokenWord` | `start` | integer | The position of the first character of the word in `spoken_text` |
+| | `end` | integer | The position after the last character of the word in `spoken_text` |
+| | `start_ms` | integer | The start of the word, in milliseconds from the start of the speech of the entry |
+| | `end_ms` | integer | The end of the word, in milliseconds from the start of the speech of the entry |
 | `Choice` | `number` | integer | The number of the choice; `0` is Back |
 | | `label` | string | The text of the choice, e.g. the name of an agent |
 | | `current` | string? | The current value, e.g. of a configuration key |
@@ -1823,7 +1851,7 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | --- | --- | --- |
 | `py-cord` (archive of pull request 3159) | Voice client | Discord and DAVE voice receive. Needs `davey`, `PyNaCl` and `libopus0`. `install_pycord.py` installs it. |
 | `davey` | Voice client | DAVE encryption |
-| `piper-tts` (with `onnxruntime`) | Voice client | Speech |
+| `piper-tts` (with `onnxruntime` and `onnx`) | Voice client | Speech; `onnx` gives the voices the time of each sound (REQ-198) |
 | `wordfreq` | Voice client | Word frequencies of each language: the parts in another language (REQ-154) |
 | `onnxruntime` | Voice client | Silero VAD |
 | `soxr`, `numpy` | Voice client | Resampling |
@@ -1930,6 +1958,7 @@ Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP 
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
+| SPEECH_FILTERS | `markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols` | — | client `speech.filters` | The speech filters of the spoken text of a reply or a notice, in order; the defaults of [SRS.md](SRS.md#default-values) |
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after Restart bot |
 | SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after Restart bot |
 | LIVEKIT_URL | `ws://livekit:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |

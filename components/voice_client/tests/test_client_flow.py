@@ -27,6 +27,8 @@ from gustav_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output
                                                     OutputKind)
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
+from gustav_voice_code_voice_client.speech import Speech  # noqa: E402
+from gustav_voice_code_voice_client.timing import SpokenWord  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
 UTTERANCE = Utterance(audio=b"\x00" * 32000, speech_ms=1000, reason="pause")
@@ -55,15 +57,15 @@ class FakeVoices:
     def part_languages(self, language: str) -> set[str]:
         return set(self.loaded)
 
-    def speak(self, text: str, language: str) -> Pcm:
-        return Pcm(f"{language}|{text}".encode(), 22050)
+    def speak(self, text: str, language: str) -> Speech:
+        return Speech(pcm=Pcm(f"{language}|{text}".encode(), 22050))
 
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Pcm:
+    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
         parts = "".join(f"<{s.language}:{s.text}>" if s.language != language else s.text for s in spans)
-        return Pcm(f"{language}|phonemes|{parts}".encode(), 22050)
+        return Speech(pcm=Pcm(f"{language}|phonemes|{parts}".encode(), 22050))
 
-    def speak_span(self, span: Span, language: str) -> Pcm:
-        return Pcm(f"{language}|split|{span.language}:{span.text.strip()}".encode(), 22050)
+    def speak_span(self, span: Span, language: str) -> Speech:
+        return Speech(pcm=Pcm(f"{language}|split|{span.language}:{span.text.strip()}".encode(), 22050))
 
 
 class FakeWords:
@@ -157,6 +159,9 @@ class FakeFront:
         self.timeline.append(state)
 
     def on_agent(self) -> None:
+        pass
+
+    def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         pass
 
 

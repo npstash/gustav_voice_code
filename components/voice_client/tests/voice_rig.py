@@ -20,7 +20,8 @@ from gustav_voice_code_voice_client.multilingual import Span
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
-from gustav_voice_code_voice_client.speech import Engines
+from gustav_voice_code_voice_client.speech import Engines, Speech
+from gustav_voice_code_voice_client.timing import SpokenWord, word_spans
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
@@ -29,7 +30,9 @@ SPEECH_FRAME = b"\x01"         # a frame that starts with this byte is speech fo
 
 
 class FakeVoices:
-    """The speech of a text is the bytes ``<language>|<text>``."""
+    """The speech of a text is the bytes ``<language>|<text>``. Each word of the text gets WORD_MS, in order."""
+
+    WORD_MS = 100
 
     def __init__(self) -> None:
         self.loaded: set[str] = set()
@@ -47,23 +50,25 @@ class FakeVoices:
     def part_languages(self, language: str) -> set[str]:
         return set(self.loaded)
 
-    def _made(self, text: str) -> Pcm:
+    def _made(self, text: str, spoken: str) -> Speech:
         import time
 
         if self.delay_s:
             time.sleep(self.delay_s)
         self.made.append(text)
-        return Pcm(text.encode(), 22050)
+        words = [SpokenWord(start=start, end=end, start_ms=self.WORD_MS * n, end_ms=self.WORD_MS * (n + 1))
+                 for n, (start, end) in enumerate(word_spans(spoken))]
+        return Speech(pcm=Pcm(text.encode(), 22050), words=tuple(words))
 
-    def speak(self, text: str, language: str) -> Pcm:
-        return self._made(f"{language}|{text}")
+    def speak(self, text: str, language: str) -> Speech:
+        return self._made(f"{language}|{text}", text)
 
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Pcm:
+    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
         parts = "".join(f"<{s.language}:{s.text}>" if s.language != language else s.text for s in spans)
-        return self._made(f"{language}|phonemes|{parts}")
+        return self._made(f"{language}|phonemes|{parts}", "".join(s.text for s in spans))
 
-    def speak_span(self, span: Span, language: str) -> Pcm:
-        return self._made(f"{language}|split|{span.language}:{span.text.strip()}")
+    def speak_span(self, span: Span, language: str) -> Speech:
+        return self._made(f"{language}|split|{span.language}:{span.text.strip()}", span.text.strip())
 
 
 class FakeWords:
@@ -162,6 +167,7 @@ class FakeFront:
         self.text = FakeText()
         self.states: list[str] = []
         self.agent_changes = 0
+        self.timings: list[tuple[int, tuple[SpokenWord, ...]]] = []    # the entry and the words of each sentence
         self.play_s = 0.005             # the playback time of each part
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
@@ -177,6 +183,9 @@ class FakeFront:
 
     def on_agent(self) -> None:
         self.agent_changes += 1
+
+    def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
+        self.timings.append((entry, tuple(words)))
 
     @property
     def shown(self) -> list[str]:

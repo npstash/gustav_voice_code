@@ -26,8 +26,10 @@ from gustav_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
 from gustav_voice_code_livekit_bot.sdk import RoomError
 from gustav_voice_code_livekit_bot.users import FileUserStore, User, UserStoreError, make_store
 from gustav_voice_code_voice_client.config import ConfigError
+from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 USERS = """users:
   owner:
@@ -311,6 +313,20 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     assert messages.cut(text="short") == "short"
     assert messages.welcome(conversation="livekit/owner", user="owner", administrator=False, load=3) == {
         "protocol": 1, "conversation": "livekit/owner", "user": "owner", "administrator": False, "load": 3}
+    words = (SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700))
+    stored = HistoryEntry(conversation="livekit/owner", kind="reply", text="See `main.py`.", agent="claude",
+                          language="en", spoken_text="See main.", spoken_words=words, id=7)
+    assert messages.entry_item(entry=stored, entry_id=7, history=True) == {
+        "type": "entry", "id": 7, "kind": "reply", "text": "See `main.py`.", "original": None, "language": "en",
+        "notice_kind": None, "agent": "claude", "history": True, "spoken_text": "See main.",
+        "spoken_words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200},
+                         {"start": 4, "end": 9, "start_ms": 250, "end_ms": 700}]}
+    fresh = HistoryEntry(conversation="livekit/owner", kind="typed", text="run it", agent="claude")
+    assert messages.entry_item(entry=fresh, entry_id=None, history=False) == {
+        "type": "entry", "id": None, "kind": "typed", "text": "run it", "original": None, "language": None,
+        "notice_kind": None, "agent": "claude", "history": False, "spoken_text": None, "spoken_words": None}
+    assert messages.speech_timing_item(entry=7, words=words[:1]) == {
+        "type": "speech_timing", "entry": 7, "words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200}]}
 
 
 SECRET = "hunter2horse"

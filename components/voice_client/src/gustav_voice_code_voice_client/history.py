@@ -1,8 +1,10 @@
 """The history store: the conversation entries of all conversations in one SQLite file (REQ-183 to REQ-185).
 
-A conversation entry is a spoken command, a typed command, a reply or a notice. One writer thread writes.
+A conversation entry is a spoken command, a typed command, a reply or a notice. A reply and a notice have their
+spoken text, and the times of their spoken words when their speech ended. One writer thread writes.
 Each read uses its own connection. The file uses the write-ahead log, and only the process user can read it.
-A damaged file gets another name, and a new file starts.
+A damaged file gets another name, and a new file starts. A file of an earlier schema version gets the new
+columns when the store opens.
 """
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ import contextlib
 import os
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,12 +21,13 @@ from pathlib import Path
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputKind
+from gustav_voice_code_voice_client.timing import SpokenWord, words_json, words_of_json
 
 log = logs.get("watchdog")
 
 CLEANUP_INTERVAL_S = 24 * 3600        # HISTORY_CLEANUP_INTERVAL
 FILE_MODE = 0o600
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 NO_FILE = -1                          # the inode of a file that does not exist
 SPOKEN, TYPED, REPLY, NOTICE = "spoken", "typed", "reply", "notice"
 
@@ -41,12 +44,17 @@ CREATE TABLE IF NOT EXISTS entry (
     agent TEXT NOT NULL,
     agent_session TEXT,
     agent_chat TEXT,
-    command_id TEXT
+    command_id TEXT,
+    spoken_text TEXT,
+    spoken_words TEXT
 );
 CREATE INDEX IF NOT EXISTS entry_conversation ON entry (conversation, id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-_COLUMNS = "id, conversation, time, kind, text, original, language, notice_kind, agent, agent_session, agent_chat, command_id"
+# The columns that each schema version after 1 adds. The store adds them to a file of an earlier version.
+_ADDED_COLUMNS: dict[str, tuple[str, ...]] = {"2": ("spoken_text TEXT", "spoken_words TEXT")}
+_COLUMNS = ("id, conversation, time, kind, text, original, language, notice_kind, agent, agent_session, agent_chat, "
+            "command_id, spoken_text, spoken_words")
 
 
 @dataclass(frozen=True)
@@ -62,6 +70,8 @@ class HistoryEntry:
     agent_session: str | None = None
     agent_chat: str | None = None
     command_id: str | None = None
+    spoken_text: str | None = None                      # reply and notice: the text after the speech filters
+    spoken_words: tuple[SpokenWord, ...] | None = None  # the words that were spoken, with their times
     time: str = ""                  # UTC, ISO 8601 with milliseconds; the store sets it
     id: int = 0
     generation: int = 0             # the generation of the file of the entry
@@ -107,19 +117,37 @@ class HistoryStore:
         return connection
 
     def _writing(self) -> sqlite3.Connection:
-        """The connection of the writer thread. The first use makes the file and the tables."""
+        """The connection of the writer thread. The first use makes the file and the tables, or adds the columns
+        of the schema version to a file of an earlier version."""
         if self._write_connection is None:
             connection = self._connect()
             try:
                 connection.executescript(_SCHEMA)
                 connection.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
                                    (SCHEMA_VERSION,))
+                self._migrate(connection=connection)
                 connection.commit()
             except sqlite3.Error:
                 connection.close()
                 raise
             self._write_connection = connection
         return self._write_connection
+
+    def _migrate(self, connection: sqlite3.Connection) -> None:
+        """Add the columns of each schema version after the version of the file, and set the version."""
+        row = connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+        version = str(row[0]) if row else SCHEMA_VERSION
+        if version == SCHEMA_VERSION:
+            return
+        present = {str(column[1]) for column in connection.execute("PRAGMA table_info(entry)").fetchall()}
+        for target, columns in _ADDED_COLUMNS.items():
+            if int(target) <= int(version):
+                continue
+            for column in columns:
+                if column.split()[0] not in present:
+                    connection.execute(f"ALTER TABLE entry ADD COLUMN {column}")
+        connection.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (SCHEMA_VERSION,))
+        log.info("The history file %s has the schema version %s now (was %s)", self.path, SCHEMA_VERSION, version)
 
     def _inode(self) -> int:
         try:
@@ -162,12 +190,21 @@ class HistoryStore:
         connection = self._writing()
         cursor = connection.execute(
             "INSERT INTO entry (conversation, time, kind, text, original, language, notice_kind, agent, "
-            "agent_session, agent_chat, command_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "agent_session, agent_chat, command_id, spoken_text, spoken_words) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (entry.conversation, entry.time or iso_time(seconds=self._clock()), entry.kind, entry.text,
              entry.original, entry.language, entry.notice_kind, entry.agent, entry.agent_session, entry.agent_chat,
-             entry.command_id))
+             entry.command_id, entry.spoken_text,
+             words_json(entry.spoken_words) if entry.spoken_words is not None else None))
         connection.commit()
         return EntryKey(generation=self._generation, id=int(cursor.lastrowid or 0))
+
+    def _set_spoken_words(self, conversation: str, entry_id: int, words: Sequence[SpokenWord]) -> bool:
+        connection = self._writing()
+        cursor = connection.execute("UPDATE entry SET spoken_words = ? WHERE conversation = ? AND id = ?",
+                                    (words_json(words), conversation, entry_id))
+        connection.commit()
+        return cursor.rowcount > 0
 
     def _delete_older(self, limit: str) -> int:
         connection = self._writing()
@@ -213,9 +250,21 @@ class HistoryStore:
             connection.close()
         return [HistoryEntry(generation=generation, id=row[0], conversation=row[1], time=row[2], kind=row[3],
                              text=row[4], original=row[5], language=row[6], notice_kind=row[7], agent=row[8],
-                             agent_session=row[9], agent_chat=row[10], command_id=row[11]) for row in reversed(rows)]
+                             agent_session=row[9], agent_chat=row[10], command_id=row[11], spoken_text=row[12],
+                             spoken_words=words_of_json(row[13])) for row in reversed(rows)]
 
     # --- the API --------------------------------------------------------------------------------
+
+    async def open(self) -> None:
+        """Open the file: make it, or add the columns of the schema version to a file of an earlier version.
+        Call it at the start; a write opens the file too."""
+        await asyncio.get_running_loop().run_in_executor(self._writer, self._write, self._writing)
+
+    async def set_spoken_words(self, conversation: str, entry_id: int, words: Sequence[SpokenWord]) -> bool:
+        """Store the spoken words of an entry when its speech ended. False: the conversation has no such entry."""
+        return await asyncio.get_running_loop().run_in_executor(
+            self._writer, self._write, lambda: self._set_spoken_words(conversation=conversation, entry_id=entry_id,
+                                                                      words=words))
 
     async def add(self, entry: HistoryEntry) -> EntryKey:
         """Store an entry. Return its key. The IDs of one file increase in the order of the calls."""
@@ -276,7 +325,8 @@ class HistoryChannel:
         entry = HistoryEntry(conversation=self._conversation, kind=entry_kind(output=output), text=output.text,
                              agent=output.agent, original=output.original, language=output.language,
                              notice_kind=output.notice_kind, agent_session=self._agent_session(),
-                             agent_chat=self._agent_chat(), command_id=output.command_id)
+                             agent_chat=self._agent_chat(), command_id=output.command_id,
+                             spoken_text=output.spoken_text)
         key: EntryKey | None = None
         try:
             key = await self._store.add(entry=entry)

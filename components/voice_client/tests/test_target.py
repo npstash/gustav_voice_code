@@ -210,7 +210,7 @@ def test_qas_002_mixed_reply_to_speech(engines: Engines, language: str) -> None:
         parts = sentence_parts(voices, words, MIXED[language], language, method, LANGUAGE_SETTINGS.split)
         buffered = 0.0
         for make in parts:
-            buffered += duration_s(make())
+            buffered += duration_s(make().pcm)
             if buffered >= PREBUFFER_S:
                 break
         return time.monotonic() - started, len(parts)

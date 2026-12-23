@@ -1,5 +1,13 @@
 # Releases
 
+## 0.4.3 — 2026-12-23 — a406b82d7a3a
+
+### Functional changes
+- The voice client speaks a reply and a notice through the speech filters SPEECH_FILTERS: Markdown markup, URLs, paths, hashes, text in parentheses and symbols are spoken in a short form or not at all. A code block is spoken as CODE_OMITTED. The text that the agent gave stays in the text channel, in the history and in the app (REQ-197).
+- The voice client gives the app the time of each spoken word of a reply, a notice and a replay before each sentence plays, and stores the spoken text and the spoken words in the history. The app gets them with the history at each connect (REQ-198).
+- The history file gets the schema version 2 at the start. The earlier entries keep no spoken text and no spoken words.
+- The transcript of a recording has the spoken text of each reply and each notice, and the spoken words of each speech (REQ-155).
+
 ## 0.4.2 — 2026-12-23 — 6d2256bbc895
 
 ### Functional changes

@@ -11,7 +11,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+import sqlite3
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -24,13 +25,15 @@ from gustav_voice_code_voice_client.commands import Commands
 from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel
 from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, clean_text
-from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputChannel, OutputKind, Outputs
+from gustav_voice_code_voice_client.outputs import (TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputChannel,
+                                                    OutputKind, Outputs)
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 from gustav_voice_code_voice_client.shared import SharedPart
 from gustav_voice_code_voice_client.speech import LISTEN_SOUND, WORK_SOUND, SpeechDetector
 from gustav_voice_code_voice_client.state import conversation_key
+from gustav_voice_code_voice_client.timing import SpokenWord
 from gustav_voice_code_voice_client.transcriber import TranscriptionError
 
 log_watchdog = logs.get("watchdog")
@@ -85,6 +88,10 @@ class FrontEnd(Protocol):
         """The current agent, its state, the current agent chat, the latest status, the hold or the
         replay changed."""
 
+    def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
+        """One sentence of the speech of the history entry ``entry`` is made, before it plays: the times of its
+        words (REQ-198). Also for a replay of the entry."""
+
 
 @dataclass
 class Job:
@@ -126,7 +133,8 @@ class Conversation:
         self.recorder = Recorder(
             settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
-        self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected)
+        self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected,
+                                    on_sentence=self._sentence_made, on_spoken=self._speech_ended)
         self.outputs = Outputs(shared.gap_s, speech_channel=self._voice.id, on_speech=self._update_state)
         self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
@@ -166,6 +174,7 @@ class Conversation:
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
         self._sounds: set[asyncio.Task[None]] = set()     # sounds that play while the pipeline goes on
+        self._timings: set[asyncio.Task[None]] = set()    # the word times on their way to the front end and the history
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
         self._guard_enabled: bool | None = None     # the guard values of the connection; None: the configuration
@@ -204,10 +213,11 @@ class Conversation:
         self._update_state()
 
     async def close(self) -> None:
-        for task in [*self._tasks, *self._sounds]:
+        for task in [*self._tasks, *self._sounds, *self._timings]:
             task.cancel()
         self._tasks.clear()
         self._sounds.clear()
+        self._timings.clear()
         await self.agents.close()
 
     # --- connection ------------------------------------------------------------------------
@@ -323,8 +333,13 @@ class Conversation:
             return                              # a stop, a hold or another replay came during the read
         self._drop_replay()
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
-        output = Output(kind=OutputKind.REPLY, text=entry.text, language=entry.language or self.language,
-                        agent=entry.agent)
+        language = entry.language or self.language
+        key: asyncio.Future[EntryKey | None] = asyncio.get_running_loop().create_future()
+        key.set_result(entry.key)
+        # The speech filters of now make the spoken text again from the text of the entry (REQ-197).
+        output = Output(kind=OutputKind.REPLY, text=entry.text, language=language, agent=entry.agent, entry=key,
+                        spoken_text=self.shared.spoken_text(text=entry.text, language=language,
+                                                            fallback=self.language))
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
         task.add_done_callback(self._replay_ended)
@@ -454,11 +469,56 @@ class Conversation:
     def _entry_output(self, kind: OutputKind, text: str, language: str | None, *, mode: str = "",
                       original: str | None = None, notice_kind: str | None = None,
                       command_id: str | None = None) -> Output:
-        """An output that is a conversation entry: an input, a reply or a notice."""
+        """An output that is a conversation entry: an input, a reply or a notice. A reply and a notice get their
+        spoken text from the speech filters (REQ-197)."""
         entry = asyncio.get_running_loop().create_future() if self.history is not None else None
-        return Output(kind, clean_text(text=text), language or self.language, mode=mode,
+        text = clean_text(text=text)
+        language = language or self.language
+        spoken = None
+        if kind in (OutputKind.REPLY, OutputKind.NOTICE):
+            spoken = self.shared.spoken_text(text=text, language=language, fallback=self.language)
+        return Output(kind, text, language, mode=mode,
                       original=clean_text(text=original) if original is not None else None,
-                      notice_kind=notice_kind, command_id=command_id, agent=self.agents.agent, entry=entry)
+                      notice_kind=notice_kind, command_id=command_id, agent=self.agents.agent, entry=entry,
+                      spoken_text=spoken)
+
+    # --- the times of the spoken words -------------------------------------------------------
+
+    def _sentence_made(self, output: Output, words: Sequence[SpokenWord]) -> None:
+        """A sentence of an output is made: the front end gets the times of its words with the ID of the entry."""
+        if output.entry is None:
+            return
+        self._spawn_timing(self._send_timing(output, words))
+
+    def _spawn_timing(self, work: Coroutine[object, object, None]) -> None:
+        task = asyncio.get_running_loop().create_task(work)
+        self._timings.add(task)
+        task.add_done_callback(self._timings.discard)
+
+    async def _send_timing(self, output: Output, words: Sequence[SpokenWord]) -> None:
+        key = await output.entry if output.entry is not None else None
+        if key is not None:
+            self.front.on_speech_timing(entry=key.id, words=words)
+
+    def _speech_ended(self, output: Output, words: Sequence[SpokenWord], complete: bool) -> None:
+        """The speech of an output ended: the history and the recording get the words that were spoken."""
+        if output.entry is None or (self._replay is not None and self._replay.output is output):
+            return
+        try:
+            self.recorder.speech(output=output, words=words, complete=complete)
+        except OSError as exc:
+            log_watchdog.warning("Recording of %s: %s", self.key, exc)
+        if self.history is not None:
+            self._spawn_timing(self._store_words(output, words))
+
+    async def _store_words(self, output: Output, words: Sequence[SpokenWord]) -> None:
+        key = await output.entry if output.entry is not None else None
+        if key is None or self.history is None:
+            return
+        try:
+            await self.history.set_spoken_words(conversation=self.key, entry_id=key.id, words=words)
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            log_watchdog.warning("The history of %s did not store the spoken words: %s", self.key, exc)
 
     async def last_entries(self, count: int) -> list[HistoryEntry]:
         """The last ``count`` entries of the history, the oldest first. Empty without a history store."""

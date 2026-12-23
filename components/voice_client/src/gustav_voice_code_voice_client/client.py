@@ -42,7 +42,11 @@ class VoiceClient(SharedPart):
     # --- lifecycle -----------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Start the broker stream and the cleanup of the recordings and of the history."""
+        """Open the history store, start the broker stream and the cleanup of the recordings and of the history."""
+        try:
+            await self.history.open()
+        except (sqlite3.Error, OSError) as exc:
+            log_watchdog.warning("History: the store did not open: %s", exc)
         self.link.start()
         loop = asyncio.get_running_loop()
         self._tasks.append(loop.create_task(self._cleanup_recordings()))

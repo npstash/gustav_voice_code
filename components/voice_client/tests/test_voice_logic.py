@@ -13,6 +13,7 @@ from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel, sen
 from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
+from gustav_voice_code_voice_client.speech import Speech
 
 pytestmark = pytest.mark.voice
 
@@ -169,8 +170,8 @@ def speech(play: Callable[[Pcm], Awaitable[None]], speak: Callable[[str, str], A
         async for pcm in parts:
             await play(pcm)
 
-    async def one_part(text: str, language: str) -> AsyncIterator[Pcm]:
-        yield await speak(text, language)
+    async def one_part(text: str, language: str) -> AsyncIterator[Speech]:
+        yield Speech(pcm=await speak(text, language))
 
     outputs = Outputs(lambda channel, default: (gaps or {}).get(channel, default))
     outputs.add(SpeechChannel(stream, one_part, prebuffer_s))
@@ -449,10 +450,10 @@ def test_playback_starts_after_the_prebuffer_and_plays_one_stream() -> None:
                 await asyncio.sleep(0.02)
             events.append("close")
 
-        async def parts(sentence: str, language: str) -> AsyncIterator[Pcm]:
+        async def parts(sentence: str, language: str) -> AsyncIterator[Speech]:
             await asyncio.sleep(0.005)
             events.append(f"make {sentence[0]}")
-            yield Pcm(sentence[0].encode() * int(0.4 * 22050 * 2), 22050)
+            yield Speech(pcm=Pcm(sentence[0].encode() * int(0.4 * 22050 * 2), 22050))
 
         outputs = Outputs(lambda channel, default: default)
         outputs.add(SpeechChannel(play, parts, 1.0))

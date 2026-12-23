@@ -1249,3 +1249,46 @@ def test_an_error_log_line_of_an_agent_is_a_status_only_for_a_present_administra
         assert guest.feedback.latest_status == {"kind": "error", "text": "the tool of a command failed"}
 
     run(tmp_path, store, scenario)
+
+
+def test_the_app_gets_the_spoken_text_of_a_reply_and_the_times_of_its_words(tmp_path: Path,
+                                                                           store: CredentialStore) -> None:
+    """The entry has the spoken text; a speech_timing item with the entry ID comes for each sentence before it
+    plays; the history at the next connect has the words."""
+    async def scenario(rig: BotRig) -> None:
+        session, sid, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        await rig.server.call(OWNER, messages.TYPED, {"request": "r1", "text": "see `src/main.py` (now) on github"})
+        await wait_listening(conversation)
+        items = session.items()
+        reply = next(item for item in items if item["type"] == "entry" and item["kind"] == "reply")
+        assert (reply["text"], reply["spoken_text"], reply["spoken_words"]) == (
+            "Pushed to GitHub. Second sentence.", "Pushed to GitHub. Second sentence.", None)
+        typed = next(item for item in items if item["type"] == "entry" and item["kind"] == "typed")
+        assert (typed["spoken_text"], typed["spoken_words"]) == (None, None)
+        timings = [item for item in items if item["type"] == "speech_timing"]
+        assert [item["entry"] for item in timings] == [reply["id"], reply["id"]]
+        first, second = timings[0]["words"], timings[1]["words"]
+        assert isinstance(first, list) and isinstance(second, list)
+        assert [w["start"] for w in first if isinstance(w, dict)] == [0, 7, 10]
+        assert [w["start"] for w in second if isinstance(w, dict)] == [18, 25]
+        assert first[0] == {"start": 0, "end": 6, "start_ms": 0, "end_ms": 100}
+        assert items.index(timings[0]) < items.index(timings[1])
+        for _ in range(100):                                                  # the words are stored after the speech
+            entries = [e for e in await conversation.last_entries(count=5) if e.kind == "reply"]
+            if entries and entries[0].spoken_words:
+                break
+            await asyncio.sleep(0.02)
+        assert entries and entries[0].spoken_text == "Pushed to GitHub. Second sentence."
+        assert entries[0].spoken_words is not None and len(entries[0].spoken_words) == 5
+        rig.server.app_leave(user=OWNER, sid=sid)
+        rig.server.app_join(user=OWNER)
+        start = len(session.items())
+        await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
+        await until(lambda: any(i["type"] == "history_end" for i in session.items()[start:]))
+        history = [i for i in session.items()[start:] if i["type"] == "entry" and i["kind"] == "reply"]
+        assert history[0]["spoken_text"] == "Pushed to GitHub. Second sentence."
+        assert history[0]["spoken_words"] == first + second
+
+    run(tmp_path, store, scenario)

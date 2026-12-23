@@ -9,6 +9,7 @@ import pytest
 
 from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputKind
+from gustav_voice_code_voice_client.timing import SpokenWord
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0
@@ -54,7 +55,7 @@ def test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first(t
         connection = sqlite3.connect(path)
         try:
             assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-            assert connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone() == ("1",)
+            assert connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone() == ("2",)
         finally:
             connection.close()
         await store.close()
@@ -194,3 +195,64 @@ def test_a_damaged_file_gets_another_name_and_a_new_file_starts(tmp_path: Path,
     with caplog.at_level("ERROR", logger="voice_code"):
         asyncio.run(scenario())
     assert sum("is damaged" in record.getMessage() for record in caplog.records) == 2
+
+
+V1_SCHEMA = """
+CREATE TABLE entry (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL, time TEXT NOT NULL, kind TEXT NOT NULL,
+    text TEXT NOT NULL, original TEXT, language TEXT, notice_kind TEXT, agent TEXT NOT NULL, agent_session TEXT,
+    agent_chat TEXT, command_id TEXT
+);
+CREATE INDEX entry_conversation ON entry (conversation, id);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO meta (key, value) VALUES ('schema_version', '1');
+INSERT INTO entry (conversation, time, kind, text, agent) VALUES ('livekit/user-1', '2026-11-29T00:00:00.000+00:00',
+    'reply', 'an old reply', 'claude');
+"""
+
+
+def test_a_file_of_schema_version_1_gets_the_columns_of_version_2_when_the_store_opens(tmp_path: Path) -> None:
+    """The old entries keep empty spoken texts and words; a new entry has them."""
+    async def scenario() -> None:
+        path = tmp_path / "history.sqlite"
+        connection = sqlite3.connect(path)
+        connection.executescript(V1_SCHEMA)
+        connection.close()
+        store = HistoryStore(path=path, clock=Clock())
+        await store.open()
+        connection = sqlite3.connect(path)
+        try:
+            assert connection.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone() == ("2",)
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(entry)").fetchall()]
+            assert columns[-2:] == ["spoken_text", "spoken_words"]
+        finally:
+            connection.close()
+        old, = await store.last(conversation=APP, count=5)
+        assert (old.text, old.spoken_text, old.spoken_words) == ("an old reply", None, None)
+        words = (SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700))
+        key = await store.add(entry=HistoryEntry(conversation=APP, kind="reply", text="**New** reply", agent="claude",
+                                                 spoken_text="New reply"))
+        assert key.id == 2
+        assert await store.set_spoken_words(conversation=APP, entry_id=key.id, words=words)
+        assert not await store.set_spoken_words(conversation=OTHER, entry_id=key.id, words=words)   # not its entry
+        new = await store.entry(conversation=APP, entry_id=key.id)
+        assert new is not None and (new.spoken_text, new.spoken_words) == ("New reply", words)
+        await store.open()                                                   # a second open changes nothing
+        assert await store.entry(conversation=APP, entry_id=1) == old
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_channel_history_stores_the_spoken_text_of_a_reply(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        store = HistoryStore(path=tmp_path / "history.sqlite", clock=Clock())
+        channel = HistoryChannel(store=store, conversation=APP, agent_session=lambda: None, agent_chat=lambda: None)
+        output = Output(OutputKind.REPLY, "See `main.py`.", "en", agent="claude", spoken_text="See main.",
+                        entry=asyncio.get_running_loop().create_future())
+        await (await channel.prepare(output))()
+        entry, = await store.last(conversation=APP, count=5)
+        assert (entry.text, entry.spoken_text, entry.spoken_words) == ("See `main.py`.", "See main.", None)
+        await store.close()
+
+    asyncio.run(scenario())
