@@ -123,6 +123,12 @@ models:
       - url: https://github.com/snakers4/silero-vad/raw/v6.2/src/silero_vad/data/silero_vad.onnx
         sha256: 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3
 
+# The models of this machine, by name; local.yaml gives them. A model is as in "models", or a list of files of the
+# machine: {files: [{path: /absolute/path/voice.onnx}, {path: /absolute/path/voice.onnx.json}]}, each with an optional
+# sha256. The voice client copies the files at the start, and again when their content changed. In a container, mount
+# the folder of the files. languages.yaml of the machine selects the voice. A name of "models" is not permitted.
+host_models: {}
+
 # The secrets. Each secret comes from its system and key in the vault: through the credential daemon at
 # credentials.socket, else from the vault, else from the environment variable env (e.g. of gustav_voice_code.env) or
 # from the file of <env>_FILE. local.yaml of the host gives the vault and the system of each secret.

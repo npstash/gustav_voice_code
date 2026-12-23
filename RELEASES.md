@@ -1,5 +1,10 @@
 # Releases
 
+## 0.4.2 — 2026-12-23 — 6d2256bbc895
+
+### Functional changes
+- The voice client can use a model from files of the host. The section `host_models` of `local.yaml` gives the paths, and `languages.yaml` of the host selects the voice. The voice client copies the files at the start, and again when their content changed (REQ-077).
+
 ## 0.4.1 — 2026-12-22 — 503f192a1d11
 
 ### Functional changes

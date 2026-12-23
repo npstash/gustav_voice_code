@@ -6,7 +6,7 @@ languages: [en, pl]            # SUPPORTED_LANGUAGES
 default: en                    # DEFAULT_LANGUAGE: the language at the start
 identifier_language: en        # IDENTIFIER_LANGUAGE: the language of a code identifier in a sentence
 
-voices:                        # the voices that exist for each language: names in "models" of config.yaml; each is downloaded
+voices:                        # the voices that exist for each language: names in "models" or "host_models" of config.yaml; each is downloaded or copied
   en: [piper_en_us_hfc_male_medium, piper_en_us_amy_medium]
   pl: [piper_pl_gosia_medium, piper_pl_mc_speech_medium]
 

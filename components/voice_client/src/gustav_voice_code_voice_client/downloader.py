@@ -5,6 +5,7 @@ A model is one of:
 - a Hugging Face repository at a fixed revision: ``{repo, revision, files?}``. Without
   ``files``, all files of the repository. The file list comes from the API of Hugging Face.
 - a list of file URLs: ``{files: [{url, sha256?}]}``.
+- a list of file paths of the machine: ``{files: [{path, sha256?}]}``. The files are copied.
 
 Each model has its own folder in the models folder. A file keeps its path in the repository.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +49,7 @@ class ModelFile:
     rel: str                       # the path in the folder of the model
     sha256: str | None = None
     size: int | None = None
+    source: Path | None = None     # a file of the machine: it is copied, and the url is empty
 
     @property
     def name(self) -> str:
@@ -58,16 +61,22 @@ def path_of(folder: Path, model_file: ModelFile) -> Path:
 
 
 def url_files(name: str, entry: JsonObject) -> list[ModelFile]:
-    """The files of a model that gives file URLs."""
+    """The files of a model that gives file URLs or file paths."""
     files = entry.get("files")
     if not isinstance(files, list):
         raise DownloadError(f"{name}: the model has no list of files")
     out: list[ModelFile] = []
     for item in files:
-        url = item.get("url") if isinstance(item, dict) else None
-        if not isinstance(item, dict) or not isinstance(url, str):
-            raise DownloadError(f"{name}: a file has no URL")
-        sha256 = item.get("sha256")
+        if not isinstance(item, dict):
+            raise DownloadError(f"{name}: a file has no URL and no path")
+        url, path, sha256 = item.get("url"), item.get("path"), item.get("sha256")
+        if isinstance(path, str):
+            source = Path(path)
+            out.append(ModelFile(model=name, url="", rel=source.name,
+                                 sha256=sha256 if isinstance(sha256, str) else None, source=source))
+            continue
+        if not isinstance(url, str):
+            raise DownloadError(f"{name}: a file has no URL and no path")
         out.append(ModelFile(name, url, Path(unquote(urlparse(url).path)).name,
                              sha256 if isinstance(sha256, str) else None))
     return out
@@ -247,9 +256,48 @@ async def fetch(http: aiohttp.ClientSession, model_file: ModelFile, folder: Path
     return target
 
 
+def copy_file(model_file: ModelFile, source: Path, folder: Path) -> Path:
+    """Make sure that the file is a copy of ``source``. Copy it if the content differs.
+
+    Without a readable source, a completed copy is used.
+    """
+    target = path_of(folder, model_file)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        digest = _sha256(source)
+    except OSError as exc:
+        if _marked(target) and _hash_ok(model_file, target):
+            log.warning("%s: the source could not be read (%s); the completed copy is used", model_file.name, exc)
+            return target
+        raise DownloadError(f"{model_file.name}: no completed copy, and the source could not be read: {exc}") from None
+    if model_file.sha256 is not None and digest != model_file.sha256.lower():
+        raise DownloadError(f"{model_file.name}: wrong SHA-256 of {source}")
+    if _marked(target) and _sha256(target) == digest:
+        log.debug("%s is present", model_file.name)
+        return target
+    part = target.with_name(target.name + ".download")
+    try:
+        shutil.copyfile(source, part)
+        copied = _sha256(part)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise DownloadError(f"{model_file.name}: the copy of {source} failed: {exc}") from None
+    if copied != digest:
+        part.unlink()
+        raise DownloadError(f"{model_file.name}: {source} changed during the copy")
+    _marker(target).unlink(missing_ok=True)
+    part.replace(target)
+    _mark(target)
+    log.info("%s is copied from %s", model_file.name, source)
+    return target
+
+
 async def fetch_all(models: JsonValue, names: Iterable[str], folder: Path, token: str | None = None,
                     attempts: int = 3) -> dict[ModelFile, Path]:
-    """Make sure that all files of the models are complete. Try each download up to ``attempts`` times."""
+    """Make sure that all files of the models are complete. Try each download up to ``attempts`` times.
+
+    A file with a source on the machine is copied one time, with no new attempt.
+    """
     if not isinstance(models, dict):
         raise DownloadError("the section models is no mapping")
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=120)
@@ -259,6 +307,9 @@ async def fetch_all(models: JsonValue, names: Iterable[str], folder: Path, token
     async with aiohttp.ClientSession(timeout=timeout, connector=connector) as http:
         files = await resolve(http, models, names, folder, headers)
         for model_file in files:
+            if model_file.source is not None:
+                result[model_file] = copy_file(model_file=model_file, source=model_file.source, folder=folder)
+                continue
             for attempt in range(1, attempts + 1):
                 try:
                     result[model_file] = await fetch(http, model_file, folder, headers)

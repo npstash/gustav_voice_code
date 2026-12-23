@@ -118,10 +118,10 @@ class VoiceClient(SharedPart):
 # --- start of a process ----------------------------------------------------------------------
 
 def fetch_models(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore) -> int:
-    """Download the missing model files. Return 0, or 1 if a file is not available."""
+    """Download or copy the missing model files. Return 0, or 1 if a file is not available."""
     plan = ModelPlan(conf_get=conf.get, models_dir=settings.MODELS_DIR, languages=settings.load_languages())
     try:
-        asyncio.run(downloader.fetch_all(conf.get("models"), plan.names(), settings.MODELS_DIR,
+        asyncio.run(downloader.fetch_all(plan.models, plan.names(), settings.MODELS_DIR,
                                          token=store.get_secret(vault=creds.vault, system=creds.hf_token.system,
                                                                 key=creds.hf_token.key)))
     except (downloader.DownloadError, OSError) as exc:

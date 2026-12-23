@@ -571,3 +571,5 @@
 - 20261222-02 Nestor 719d24e87549 The deletion of the current agent chat first makes a new agent chat the current agent chat of the agent session
 - 20261222-03 Nestor 719d24e87549 Delete chat refuses with a line, and deletes nothing, while a command of the agent session runs or another agent session uses the agent chat
 - 20261222-04 Nestor 503f192a1d11 The voice code uses maya-creds (wheel, daemon maya-creds-vaultkeeper-daemon, socket, CREDS_TRANSPORT_SOCKET) and no name of maya-auth; a complete rename with no backward compatibility
+- 20261223-01 Nestor 6d2256bbc895 The voice client copies a model from a path of the host; the local file of the host gives the model and its path
+- 20261223-02 Opus-5.6 6d2256bbc895 The models of the host are in the section host_models; at each start the voice client compares the content of the source and of the copy, and without the source it uses the completed copy

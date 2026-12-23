@@ -9,23 +9,34 @@ from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.languages import LanguageSettings
 
 
+def all_models(conf_get: Callable[[str], JsonValue]) -> JsonObject:
+    """The models of the section models and the models of this machine in the section host_models."""
+    found: JsonObject = {}
+    for section in ("models", "host_models"):
+        models = conf_get(section)
+        if not isinstance(models, dict):
+            raise ConfigError(f"the section {section} is no mapping")
+        twice = sorted(found.keys() & models.keys())
+        if twice:
+            raise ConfigError(f"the section {section} has a model of the section models: {', '.join(twice)}")
+        found.update(models)
+    return found
+
+
 class ModelPlan:
     """The models of each stage and language."""
 
     def __init__(self, conf_get: Callable[[str], JsonValue], models_dir: Path, languages: LanguageSettings):
         self.get = conf_get
         self.languages = languages
-        models = conf_get("models")
-        if not isinstance(models, dict):
-            raise ConfigError("the section models is no mapping")
-        self.models: JsonObject = models
+        self.models: JsonObject = all_models(conf_get=conf_get)
         self.dir = Path(models_dir)
 
     def _str(self, key: str) -> str:
         return as_str(key, self.get(key))
 
     def voice_names(self, language: str) -> list[str]:
-        """The voices that exist for a language. Each of them is downloaded."""
+        """The voices that exist for a language. Each of them is downloaded or copied."""
         return list(self.languages.voices[language])
 
     def voice_roles(self) -> dict[str, dict[str, str]]:
@@ -55,6 +66,8 @@ class ModelPlan:
         for item in files if isinstance(files, list) else []:
             if isinstance(item, str):
                 rel = item
+            elif isinstance(item, dict) and isinstance(item.get("path"), str):
+                rel = Path(str(item["path"])).name
             elif isinstance(item, dict) and isinstance(item.get("url"), str):
                 rel = Path(str(item["url"])).name
             else:

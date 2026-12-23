@@ -237,7 +237,7 @@ Shared part:
 | `history` | The history store: one SQLite file for all conversations (section 8.7). Adds an entry, reads the last entries of a conversation, deletes old entries (REQ-183 to REQ-185). Sets a damaged file aside. |
 | `sounds` | Makes sounds 1 and 2 in code. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
-| `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Marks each completed download (REQ-077). |
+| `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Copies the model files of the host from their paths. Marks each completed file (REQ-077). |
 | `cli` | The command-line mode (UI-04). A front end with text only. It uses the agent selection with the state file entry of the conversation `cli/<DISCORD_USER>`; it makes no pipeline and loads no model. The entry point of the process gives it the configuration and the user. |
 | `settings` | The configuration keys of voice_client: validators, keys that apply at once (section 8.4). Loads the default file of voice_client and the default files of the other components. |
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
@@ -292,7 +292,7 @@ Voice activity detection:
 
 Speech output:
 
-- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. Each voice uses SPEECH_NOISE_W (0.333) in place of the random change of the sound lengths of the voice. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
+- Engine: Piper (ONNX, onnxruntime, CPU). Medium voices. Each voice of SENTENCE_VOICES is in memory; a voice that is only in VOICES is downloaded or copied, and not loaded (REQ-154). Each voice uses SPEECH_THREADS (4) threads of onnxruntime; the threads do not spin while they wait. Each voice uses SPEECH_NOISE_W (0.333) in place of the random change of the sound lengths of the voice. More threads do not make the speech faster (measurement of 2026-12-08), and the other processes of the host keep their cores.
 - One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
 - A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
@@ -680,7 +680,7 @@ When a change applies:
 | --- | --- |
 | process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
-- The voice client refuses a value that stops its next start, e.g. a model name that is not in `models`.
+- The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`.
 
 **gustav_voice_code: command line.**
 
@@ -1464,7 +1464,7 @@ The event `chat` of the session stream gives the new current agent chat of the a
 
 The file `languages.yaml` of voice_client holds each setting that depends on a language (REQ-101, REQ-102): SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE, IDENTIFIER_LANGUAGE, VOICES, MULTILINGUAL_METHOD and SENTENCE_VOICES, FOREIGN_MARGIN, OWN_COMMON_MIN, VOCABULARY_PROMPT, HALLUCINATION_PHRASES, FILLER_WORDS, NUMBER_WORDS and the spoken messages.
 
-- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` of the configuration file.
+- The file is grouped by kind. Each kind has an entry for each language of SUPPORTED_LANGUAGES. The messages are grouped by key, with the languages below each key. A new language needs an entry of each kind and its voices in `models` or `host_models` of the configuration (section 8.4).
 - An optional file `languages.yaml` in the configuration folder of the host (section 8.6) changes single values. The voice client merges it over the default file: a mapping by key, each other value replaces the default.
 - The voice client reads both files only at the start. A change applies after a restart. The menus do not change them.
 - The start fails when a file is not valid YAML, when it has an unknown kind, when a value has a wrong form, when a language is two times in SUPPORTED_LANGUAGES, or when a kind has no entry for a language. FOREIGN_MARGIN and OWN_COMMON_MIN are 0 or more.
@@ -1512,6 +1512,7 @@ At start, the process merges the default files of all components. The local valu
 | `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
 | `logging` | voice_client | The level of each component of all components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |
 | `models` | voice_client | Each model: a Hugging Face repository with a fixed revision and an optional list of its files, or a list of file URLs with SHA-256 |
+| `host_models` | voice_client | Empty by default. The models of the host, by name: each a list of files with an absolute `path` and an optional `sha256`, or a model as in `models`. A name of `models` is not permitted. The voice client copies the files into `models/` (section 8.6, REQ-077). The container needs a mount of their folder |
 | `credentials` | voice_client | VAULT, CREDENTIALS_SOCKET, and the system, the key and the environment variable of each secret of voice_client. The local file gives VAULT, CREDENTIALS_SOCKET and the systems. A front end keeps the references of its secrets in its own section. |
 | `server` | voice_client | BROKER_URL (`http://gustav_agent_broker:38443`), the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), WORKSPACE (`voice_code_workspace`), AGENT_MODEL (`default`), and a mapping of agent names to the workspace or the model of an agent that differs; SYSTEM_PROMPT, AGENT_KITS and KIT_COMMAND; CHAT_LIST_MAX (20) |
@@ -1554,7 +1555,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 | `local.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The local configuration values (section 8.4) |
 | `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
 | `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
-| `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3). Not in the deployment project |
+| `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3) |
 | `users.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The user store of the provider `file` (section 8.8). Mode 640, owner the service user. Not in git |
 | `state/agents.json` | `${HOST_STATE_HOME}/gustav_voice_code/` | JSON: the current agent and the agent session IDs of each conversation (section 8.1) |
 | `state/history.sqlite` | `${HOST_STATE_HOME}/gustav_voice_code/` | The history store of all conversations (section 8.7). Mode 0600 |
@@ -1737,11 +1738,11 @@ RPC errors of livekit_bot:
 ## 9. Deployment
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`.
-- The deployment project of the host keeps the host files: `local.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
+- The deployment project of the host keeps the host files: `local.yaml`, an optional `languages.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
 - `local.yaml` of each host gives `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With livekit_bot on, it gives also `frontends.livekit`, `livekit.public_url` (LIVEKIT_PUBLIC_URL) and `login.trusted_proxies` (LOGIN_TRUSTED_PROXIES) (section 9.5).
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
 - The bot needs these permissions in the Discord server: View Channels, Send Messages, Add Reactions, Read Message History, Connect and Speak. If the channels are private, give the bot access to them.
-- At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model.
+- At the first start, the voice client downloads its models into the cache folder: the Piper voices and the Silero model. It copies the models of `host_models` into the same folder.
 - Restart bot ends the process with the exit code 3, with both front ends. Docker starts it again.
 
 Commands on the host, in the container of the deploy folder (`components/process/run.sh`):

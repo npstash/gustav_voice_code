@@ -194,7 +194,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
   - `phonemes`: the voice of the language of the sentence, each part with the pronunciation rules of its language.
   - `none`: the voice of the language of the sentence, with its own pronunciation rules.
 - The language settings give a list of voices for each language (VOICES). Each sentence language has its own voice for each language (SENTENCE_VOICES). The voice of its own language speaks each sentence of that language, also a sentence with no part in another language. With `phonemes`, the voice of another language gives only its pronunciation rules.
-- Each voice of SENTENCE_VOICES shall be in VOICES of its language. The voice client shall download each voice of VOICES and load only the voices of SENTENCE_VOICES.
+- Each voice of SENTENCE_VOICES shall be in VOICES of its language. The voice client shall download or copy each voice of VOICES (REQ-077) and load only the voices of SENTENCE_VOICES.
 - The language of the sentence is the language of the output (REQ-033, REQ-037, REQ-044). This applies to each spoken output: replies, notices, status cues and messages.
 - A word is in another language only when it is FOREIGN_MARGIN (1.0) more frequent there, and less frequent than OWN_COMMON_MIN (4.5) in the language of the sentence. A code identifier has IDENTIFIER_LANGUAGE (`en`).
 - A change of the language settings applies after a restart.
@@ -327,14 +327,16 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 - **Trigger:** The voice client starts.
 - **Basic Flow:**
-  1. The voice client shall check each model file that its configuration uses. A model is a Hugging Face repository at a fixed revision (all its files, or the files that the configuration names), or a list of file URLs.
+  1. The voice client shall check each model file that its configuration uses. A model is a Hugging Face repository at a fixed revision (all its files, or the files that the configuration names), or a list of file URLs. A model of the host is a list of file paths on the host.
   2. The voice client shall download each missing or incomplete file to the file `[name].download`, and log the progress.
   3. The voice client shall rename the file to `[name]` when it is complete, and write the marker `[name].done` with the size of the file.
+  4. The voice client shall copy each file of a model of the host from its path when the copy is missing or has a different content.
 - **Alternative Flow:** The file has the size that the server gives, and the correct SHA-256 when the repository or the configuration gives one → the voice client does not download it again.
 - **Exception Flow:**
   - A download stops → the voice client continues the partial file and tries a maximum of DOWNLOAD_ATTEMPTS (3) times.
   - Hugging Face cannot give the file list of a model → the voice client uses the file list that it saved at the last successful listing of the same repository and revision. A file with the size of that list, and with its SHA-256 when the list gives one, is used also without a marker.
   - The server cannot give the size of a file → the voice client uses the local file only if its marker has the size of the file, and the SHA-256 is correct when the configuration gives one. Otherwise the voice client does not start.
+  - The voice client cannot read the path of a model file of the host → the voice client uses its completed copy. Without a completed copy, the voice client does not start.
 
 ### 4.2 Logs
 
