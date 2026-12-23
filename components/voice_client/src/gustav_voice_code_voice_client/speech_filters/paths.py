@@ -3,7 +3,7 @@ folder when it has no file.
 
 A word is a path when it starts with ``/``, ``~/``, ``./`` or ``../``, when it has two or more ``/``, or when it has
 one ``/`` and ends with a file extension. A Windows path with ``\\`` counts in the same way. ``and/or`` and
-``read/write`` stay.
+``read/write`` stay. The filter removes a line number and a column number after a path.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ _TRAILING = ".,;:!?\"'`]}>)"
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 _STARTS = ("/", "~/", "./", "../", "\\", "~\\", ".\\", "..\\")
 _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+_LOCATION = re.compile(r":\d+(?::\d+)?$")           # a line and a column after a path, e.g. main.py:105:7
 
 
 def is_path(word: str) -> bool:
@@ -54,7 +55,7 @@ def _replace(match: re.Match[str]) -> str:
     end = len(word)
     while end > start and word[end - 1] in _TRAILING and not word[start:end].endswith(("./", "../")):
         end -= 1
-    core = word[start:end]
+    core = _LOCATION.sub("", word[start:end])
     if not core or not is_path(word=core):
         return word
     return word[:start] + spoken_name(word=core) + word[end:]

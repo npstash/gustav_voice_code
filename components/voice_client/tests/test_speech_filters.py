@@ -110,6 +110,7 @@ def test_a_word_is_a_path_by_the_rules(word: str, expected: bool) -> None:
     ("On Windows: C:\\Users\\x\\file.txt and ..\\dir\\archive.tar.gz.", "On Windows: file and archive.tar."),
     ("The hidden file ~/.bashrc and the folder /var/log/", "The hidden file bashrc and the folder log"),
     ("Quoted: \"src/x/y.md\", 'lib/z.so'.", "Quoted: \"y\", 'z'."),
+    ("See src/app/engines.py:105 and ./run.sh:12:7, at 12:30.", "See engines and run, at 12:30."),
 ])
 def test_a_path_becomes_its_file_name_or_its_last_folder(text: str, expected: str) -> None:
     assert paths.apply(text=text, context=EN) == expected
