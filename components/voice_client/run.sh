@@ -21,7 +21,13 @@ case "${1:-}" in
     test)
         shift
         .venv/bin/python -m pip install --quiet -r requirements-dev.txt
-        exec .venv/bin/python -m pytest tests "$@"
+        # Line coverage of src/ with pytest-cov. The data file and the reports stay in .local_assets/coverage/:
+        # html/index.html and coverage.json.
+        cov="$dir/.local_assets/coverage"
+        mkdir -p "$cov"
+        export COVERAGE_FILE="$cov/.coverage"
+        exec .venv/bin/python -m pytest tests --cov=src --cov-report=term \
+            --cov-report="html:$cov/html" --cov-report="json:$cov/coverage.json" "$@"
         ;;
     *)
         echo "usage: run.sh test [pytest args]" >&2
