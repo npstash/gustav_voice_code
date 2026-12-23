@@ -284,10 +284,6 @@ class Feedback:
         self._cues = 0                 # the number of drop_cues calls: a cue of an earlier number is not wanted
         self._has_status = asyncio.Event()
 
-    @property
-    def busy(self) -> bool:
-        return self.outputs.busy
-
     async def say(self, text: str, language: str | None = None, *, kind: OutputKind = OutputKind.MESSAGE) -> None:
         """Give a text to each channel that accepts its kind. Return when each channel delivered it."""
         await self.outputs.send(Output(kind, text, language or self.language))

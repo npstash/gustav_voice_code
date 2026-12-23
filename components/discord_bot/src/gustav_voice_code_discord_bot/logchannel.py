@@ -127,9 +127,6 @@ class ChannelLogHandler(logging.Handler):
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._run())
 
-    def detach(self) -> None:
-        self._send = None
-
     async def _run(self) -> None:
         while True:
             await asyncio.sleep(self.period_s)
