@@ -1753,8 +1753,8 @@ RPC errors of livekit_bot:
 | | `number` | integer | The number of UI-02 |
 | | `title` | string | The name of UI-02, e.g. `New chat` |
 | | `global` | boolean | A global command (REQ-167) |
-| `SpokenWord` | `start` | integer | The position of the first character of the word in `spoken_text` |
-| | `end` | integer | The position after the last character of the word in `spoken_text` |
+| `SpokenWord` | `start` | integer | The position of the first character of the word in `spoken_text`, without the punctuation at the start of the word |
+| | `end` | integer | The position after the last character of the word in `spoken_text`, without the punctuation at the end of the word |
 | | `start_ms` | integer | The start of the word, in milliseconds from the start of the speech of the entry |
 | | `end_ms` | integer | The end of the word, in milliseconds from the start of the speech of the entry |
 | `Choice` | `number` | integer | The number of the choice; `0` is Back |

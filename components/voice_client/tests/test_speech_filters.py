@@ -93,7 +93,7 @@ def test_a_url_becomes_its_host_name(text: str, expected: str) -> None:
     ("src/app/main.py", True), ("/etc/nginx/", True), ("~/.config/gustav/local.yaml", True), ("./run.sh", True),
     ("../other/dir", True), ("components/voice_client", False), ("tests/test_x.py", True), ("a/b.c", True),
     ("C:\\Users\\x\\file.txt", True), ("..\\other\\dir", True), ("\\\\server\\share", True),
-    ("and/or", False), ("read/write", False), ("I/O", False), ("tests/", False), ("1/2", False), ("km/h", False),
+    ("and/or", False), ("read/write", False), ("I/O", False), ("tests/", True), ("/", True), ("1/2", False), ("km/h", False),
     ("https://a.b/c", False), ("git@github.com:npstash/x.git", False), ("main.py", False), ("3.14", False),
 ])
 def test_a_word_is_a_path_by_the_rules(word: str, expected: bool) -> None:
@@ -111,6 +111,7 @@ def test_a_word_is_a_path_by_the_rules(word: str, expected: bool) -> None:
     ("The hidden file ~/.bashrc and the folder /var/log/", "The hidden file bashrc and the folder log"),
     ("Quoted: \"src/x/y.md\", 'lib/z.so'.", "Quoted: \"y\", 'z'."),
     ("See src/app/engines.py:105 and ./run.sh:12:7, at 12:30.", "See engines and run, at 12:30."),
+    ("Run pytest tests/ now, not tests or 3 km/h.", "Run pytest tests now, not tests or 3 km/h."),
 ])
 def test_a_path_becomes_its_file_name_or_its_last_folder(text: str, expected: str) -> None:
     assert paths.apply(text=text, context=EN) == expected
@@ -181,6 +182,14 @@ def test_the_filters_run_in_the_order_of_the_list_and_each_name_is_known() -> No
     assert SpeechFilters.of(["hashes", "parentheses"]).names == ("hashes", "parentheses")
     with pytest.raises(ConfigError, match="emoji"):
         SpeechFilters.of(["markdown", "emoji"])
+
+
+def test_the_pipeline_stops_before_a_filter_that_would_leave_no_text() -> None:
+    # parentheses would remove all; symbols after it does not run.
+    assert SpeechFilters.of(["markdown", "parentheses", "symbols"]).apply(text="**(see `log`)**", context=EN) == "(see log)"
+    assert SpeechFilters.of(["hashes"]).apply(text="a1b2c3d4e5", context=EN) == "a1b2c3d4e5"
+    assert SpeechFilters.of(["hashes", "symbols"]).apply(text="a1b2c3d4e5 ~", context=EN) == "~"
+    assert SpeechFilters.of(list(DEFAULT_NAMES)).apply(text="  ", context=EN) == ""
 
 
 def test_the_key_speech_filters_takes_only_known_names_and_applies_at_once(tmp_path: Path) -> None:

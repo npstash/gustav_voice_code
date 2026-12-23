@@ -64,9 +64,12 @@ class SpeechFilters:
         return tuple(item.name for item in self._filters)
 
     def apply(self, text: str, context: FilterContext) -> str:
-        """The spoken text of ``text``."""
+        """The spoken text of ``text``. When a filter would leave no text, the pipeline stops before that filter."""
         for item in self._filters:
-            text = item.apply(text=text, context=context)
+            result = item.apply(text=text, context=context)
+            if not result.strip():
+                break
+            text = result
         return text.strip()
 
 

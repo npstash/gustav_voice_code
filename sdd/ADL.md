@@ -582,6 +582,10 @@
 - 20261223-09 Nestor a406b82d7a3a The content item entry has the spoken text; the content item speech_timing gives the words of each sentence before it plays; the history entries at the connect have the spoken text and the spoken words
 - 20261223-10 Nestor a406b82d7a3a The transcript of a recording has the spoken text and the spoken words; the Discord text channel keeps the text of the agent
 - 20261223-11 Nestor a406b82d7a3a A replay makes the spoken text again with the speech filters of that time, and gives the times of its words
-- 20261223-12 Fable-5.1 a406b82d7a3a The speech filters apply to a notice of an agent in the same way as to a reply; a message and a status cue are spoken as they are
-- 20261223-13 Fable-5.1 a406b82d7a3a A replay changes no spoken text and no spoken words of the history entry
-- 20261223-14 Fable-5.1 a406b82d7a3a The transcript gets the spoken words as a separate line speech_timing after the speech; the line of the output has the spoken text
+- 20261223-12 Nestor a406b82d7a3a The speech filters apply to a notice of an agent in the same way as to a reply; a message and a status cue are spoken as they are
+- 20261223-13 Nestor a406b82d7a3a A replay changes no spoken text and no spoken words of the history entry
+- 20261223-14 Nestor a406b82d7a3a The transcript gets the spoken words as a separate line speech_timing after the speech; the line of the output has the spoken text
+- 20261223-15 Nestor 2c19cf657e31 The character positions of a spoken word exclude the punctuation at its start and at its end; a run without a letter or a digit is no spoken word
+- 20261223-16 Nestor 2c19cf657e31 When a speech filter would leave no text, the pipeline applies no more filters and the text before that filter is spoken
+- 20261223-17 Nestor 2c19cf657e31 A word with one / at its end is a path, e.g. tests/ becomes tests
+- 20261223-18 Nestor 2c19cf657e31 The speech filters are the modules of the package speech_filters and its list of filters; the localized phrases are the section phrases of the language settings

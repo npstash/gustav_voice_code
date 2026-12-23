@@ -1,7 +1,8 @@
 """The times of the spoken words of a text.
 
-A word is a run of characters without white space. ``SpokenWord`` gives its character positions in the spoken
-text and its times in milliseconds from the start of the speech. This module loads no audio library.
+A word is a run of characters without white space. Its character positions exclude the punctuation at its start
+and at its end; a run without a letter or a digit is no spoken word. ``SpokenWord`` gives its character positions in
+the spoken text and its times in milliseconds from the start of the speech. This module loads no audio library.
 """
 from __future__ import annotations
 
@@ -49,6 +50,21 @@ def word_spans(text: str) -> list[tuple[int, int]]:
     return [(match.start(), match.end()) for match in _WORD.finditer(text)]
 
 
+def _without_punctuation(text: str, words: Sequence[SpokenWord]) -> list[SpokenWord]:
+    """The words with the punctuation at their start and at their end removed from their character positions.
+    The times stay. A word without a letter or a digit goes."""
+    result: list[SpokenWord] = []
+    for word in words:
+        start, end = word.start, word.end
+        while start < end and not text[start].isalnum():
+            start += 1
+        while end > start and not text[end - 1].isalnum():
+            end -= 1
+        if start < end:
+            result.append(SpokenWord(start=start, end=end, start_ms=word.start_ms, end_ms=word.end_ms))
+    return result
+
+
 def estimate(text: str, start_ms: int, end_ms: int) -> list[SpokenWord]:
     """The words of a text with estimated times: the time from ``start_ms`` to ``end_ms`` is split over the
     words by their character counts."""
@@ -64,7 +80,7 @@ def estimate(text: str, start_ms: int, end_ms: int) -> list[SpokenWord]:
         done += end - start
         word_end = start_ms + round(length * done / total)
         words.append(SpokenWord(start=start, end=end, start_ms=word_start, end_ms=word_end))
-    return words
+    return _without_punctuation(text=text, words=words)
 
 
 def timed(text: str, times_ms: Sequence[tuple[int, int]]) -> list[SpokenWord]:
@@ -75,8 +91,9 @@ def timed(text: str, times_ms: Sequence[tuple[int, int]]) -> list[SpokenWord]:
         return estimate(text=text, start_ms=0, end_ms=0)
     if len(times_ms) != len(spans):
         return estimate(text=text, start_ms=times_ms[0][0], end_ms=times_ms[-1][1])
-    return [SpokenWord(start=start, end=end, start_ms=start_ms, end_ms=end_ms)
-            for (start, end), (start_ms, end_ms) in zip(spans, times_ms, strict=True)]
+    return _without_punctuation(text=text, words=[SpokenWord(start=start, end=end, start_ms=start_ms, end_ms=end_ms)
+                                                  for (start, end), (start_ms, end_ms)
+                                                  in zip(spans, times_ms, strict=True)])
 
 
 def words_json(words: Sequence[SpokenWord]) -> str:

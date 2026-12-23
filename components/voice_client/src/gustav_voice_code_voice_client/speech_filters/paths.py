@@ -2,8 +2,8 @@
 folder when it has no file.
 
 A word is a path when it starts with ``/``, ``~/``, ``./`` or ``../``, when it has two or more ``/``, or when it has
-one ``/`` and ends with a file extension. A Windows path with ``\\`` counts in the same way. ``and/or`` and
-``read/write`` stay. The filter removes a line number and a column number after a path.
+one ``/`` and ends with a file extension or with that ``/``, e.g. ``tests/``. A Windows path with ``\\`` counts in
+the same way. ``and/or`` and ``read/write`` stay. The filter removes a line number and a column number after a path.
 """
 from __future__ import annotations
 
@@ -31,7 +31,11 @@ def is_path(word: str) -> bool:
     separators = word.count("/") + word.count("\\")
     if separators >= 2:
         return True
-    return separators == 1 and _EXTENSION.search(word) is not None and not word.endswith((".", "/", "\\"))
+    if separators != 1:
+        return False
+    if word.endswith(("/", "\\")):
+        return len(word) > 1                    # a folder, e.g. tests/
+    return _EXTENSION.search(word) is not None and not word.endswith(".")
 
 
 def spoken_name(word: str) -> str:

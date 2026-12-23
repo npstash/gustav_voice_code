@@ -33,6 +33,13 @@ def test_measured_times_go_to_the_words_in_order_or_are_estimated_when_the_count
     assert timed(text="one two", times_ms=[]) == [SpokenWord(0, 3, 0, 0), SpokenWord(4, 7, 0, 0)]
 
 
+def test_the_positions_of_a_word_exclude_its_punctuation_and_a_run_without_a_letter_is_no_word() -> None:
+    # "—" has a measured time but no letter or digit: it is no spoken word.
+    assert timed(text="(Yes), — \"done.\"", times_ms=[(0, 100), (100, 150), (150, 400)]) == [
+        SpokenWord(1, 4, 0, 100), SpokenWord(10, 14, 150, 400)]
+    assert estimate(text="Hi, you!", start_ms=0, end_ms=700) == [SpokenWord(0, 2, 0, 300), SpokenWord(4, 7, 300, 700)]
+
+
 def test_the_words_go_to_json_and_back() -> None:
     words = (SpokenWord(0, 3, 10, 200), SpokenWord(4, 7, 250, 400))
     text = words_json(words)
