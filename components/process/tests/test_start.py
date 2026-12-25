@@ -1,5 +1,6 @@
 """Tests of the start of the process: the configuration of all components and the front ends."""
 import asyncio
+import logging
 import os
 import signal
 import subprocess
@@ -17,6 +18,7 @@ from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_discord_bot import settings as discord_settings
 from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
+from gustav_voice_code_voice_client.credentials import Credentials
 
 
 class FakeFrontEnd:
@@ -125,6 +127,30 @@ def test_when_one_front_end_ends_the_others_stop_and_the_process_gets_its_exit_c
     assert events == ["discord runs", "livekit runs", "livekit ended", "discord stops", "discord ended"]
     failed, events = asyncio.run(scenario(None))
     assert failed == 1 and events[-2:] == ["discord stops", "discord ended"]
+
+
+def test_an_unexpected_error_goes_to_the_log_file_with_its_traceback(tmp_path: Path, store: CredentialStore,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    point_settings_at(tmp_path=tmp_path)
+    log_file = tmp_path / "logs" / "gustav_voice_code.log"
+    conf = settings.load(local_path=local_file(tmp_path=tmp_path, text="discord:\n  user: owner\n"))
+
+    def prepared(load: object, front_refs: object) -> tuple[ConfigFile, Credentials, CredentialStore]:
+        logs.setup(levels={}, log_file=log_file, components=voice_settings.COMPONENTS)
+        return conf, CREDENTIALS, store
+
+    def failing_client(*args: object, **kwargs: object) -> VoiceClient:
+        raise RuntimeError("the voice client does not start")
+
+    monkeypatch.setattr(start, "prepare", prepared)
+    monkeypatch.setattr(start, "VoiceClient", failing_client)
+    assert start.main() == 1
+    for handler in logging.getLogger(logs.ROOT).handlers:
+        handler.flush()
+    text = log_file.read_text(encoding="utf-8")
+    logs.setup(levels={}, log_file=None)
+    assert "ERROR watchdog The process stopped with an error" in text
+    assert "Traceback (most recent call last)" in text and "RuntimeError: the voice client does not start" in text
 
 
 def test_the_process_loads_the_models_one_time_and_runs_each_front_end(tmp_path: Path, store: CredentialStore) -> None:

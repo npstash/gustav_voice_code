@@ -696,7 +696,7 @@ When a change applies:
 | `run.sh cli` | Host: the command-line mode in a container of the image of the deploy folder: commands on standard input, events on standard output (UI-04). |
 | `run.sh qas` | Host: the tests on the target machine in a container of the image of the deploy folder (QAS-001, QAS-002, QAS-014). The report goes to the state folder. Then the bot flow tests of discord_bot (mark `voice`) in a second container of the image. |
 | `run.sh download` | Host: only the model download (REQ-077), in a container of the image of the deploy folder. |
-| `run.sh test` | Installs the test dependencies in a venv and runs the tests. CI uses it. |
+| `run.sh test` | Installs the test dependencies in a venv, runs the tests and measures their line coverage. The coverage report goes to `.local_assets/coverage/` of the component. CI uses it. |
 
 **process, voice_client, discord_bot and livekit_bot: tests.** `run.sh test` of each component runs its tests.
 
