@@ -133,10 +133,10 @@ def test_an_unexpected_error_goes_to_the_log_file_with_its_traceback(tmp_path: P
                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     point_settings_at(tmp_path=tmp_path)
     log_file = tmp_path / "logs" / "gustav_voice_code.log"
-    conf = settings.load(local_path=local_file(tmp_path, "discord:\n  user: owner\n"))
+    conf = settings.load(local_path=local_file(tmp_path=tmp_path, text="discord:\n  user: owner\n"))
 
     def prepared(load: object, front_refs: object) -> tuple[ConfigFile, Credentials, CredentialStore]:
-        logs.setup({}, log_file, voice_settings.COMPONENTS)
+        logs.setup(levels={}, log_file=log_file, components=voice_settings.COMPONENTS)
         return conf, CREDENTIALS, store
 
     def failing_client(*args: object, **kwargs: object) -> VoiceClient:
@@ -148,7 +148,7 @@ def test_an_unexpected_error_goes_to_the_log_file_with_its_traceback(tmp_path: P
     for handler in logging.getLogger(logs.ROOT).handlers:
         handler.flush()
     text = log_file.read_text(encoding="utf-8")
-    logs.setup({}, None)
+    logs.setup(levels={}, log_file=None)
     assert "ERROR watchdog The process stopped with an error" in text
     assert "Traceback (most recent call last)" in text and "RuntimeError: the voice client does not start" in text
 
