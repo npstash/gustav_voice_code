@@ -133,6 +133,11 @@ class Outputs:
         return [lane.channel.id for lane in self._lanes]
 
     @property
+    def busy(self) -> bool:
+        """A channel delivers an output now."""
+        return any(lane.lock.locked() for lane in self._lanes)
+
+    @property
     def speaking(self) -> bool:
         """The speech channel has a text output that plays or waits."""
         return self._speech > 0
