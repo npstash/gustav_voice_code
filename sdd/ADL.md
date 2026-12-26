@@ -597,5 +597,4 @@
 - 20261223-18 Nestor 2c19cf657e31 The speech filters are the modules of the package speech_filters and its list of filters; the localized phrases are the section phrases of the language settings
 - 20261226-01 Nestor 303d2378ac84 The Dockerfile names the base image by its tag and its digest; the base image does not float
 - 20261226-02 Nestor 33bc096d9750 The command-line mode is removed completely, with no backward compatibility
-- 20261226-03 Nestor ebf1951c2042 The PRD has the driver that several persons use one system; it has no driver about the number of the users
 - 20261226-04 Nestor ebf1951c2042 The container is in the Docker networks gustav and edge; the reverse proxy of the host reaches the login endpoint through edge
