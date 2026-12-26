@@ -1,5 +1,17 @@
 # Releases
 
+## 0.4.4 — 2026-12-26 — cbf6963887b3
+
+### Functional changes
+- REQ-199 is added. It states a behaviour that the system had before: no secret value goes into an output. The behaviour does not change.
+- REQ-200 is added. It states a behaviour that discord_bot had before: it joins the voice channel again after the end of its voice connection. The behaviour does not change.
+
+### Bug fixes
+- discord_bot opens its conversation only after the models are in memory. Before, it opened the conversation before the models loaded (REQ-006).
+
+### Quality attributes
+- The quality scenarios QAS-003, QAS-004, QAS-007, QAS-008, QAS-011, QAS-015, QAS-017 and QAS-018 are removed.
+
 ## 0.4.3 — 2026-12-23 — a406b82d7a3a
 
 ### Functional changes

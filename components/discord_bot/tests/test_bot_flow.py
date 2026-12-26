@@ -22,6 +22,7 @@ from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from gustav_voice_code_discord_bot import bot as bot_module  # noqa: E402
 from gustav_voice_code_discord_bot import settings as bot_settings  # noqa: E402
+from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart  # noqa: E402
 from gustav_voice_code_voice_client import client as client_module  # noqa: E402
 from gustav_voice_code_voice_client import logs, settings, sounds  # noqa: E402
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
@@ -386,6 +387,41 @@ def test_restart_sends_the_reply_then_ends_with_exit_code_3(tmp_path: Path) -> N
     events, code = asyncio.run(scenario())
     assert events == [("sent", "The bot restarts."), ("closed", None)]
     assert code == 3
+
+
+def test_the_bot_opens_its_conversation_when_the_front_end_runs(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> tuple[list[str], list[str], int]:
+        settings.STATE_FILE = tmp_path / "state" / "agents.json"
+        settings.LANGUAGES_FILE = tmp_path / "languages.yaml"
+        settings.RECORDINGS_DIR = tmp_path / "recordings"
+        settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
+        settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
+        conf = bot_settings.load(local_path=tmp_path / "local.yaml")
+        conf.set("discord.user", "user-1")
+        client = client_module.VoiceClient(conf=conf, creds=CREDENTIALS, store=RIG_STORE[0],
+                                           at_restart=bot_settings.applies_at_restart, check=bot_settings.check)
+        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=RIG_STORE[0], alone=True)
+        assert isinstance(front, DiscordFrontEnd)
+        logs.remove_handler(handler=front.channel_log)
+        before = [conversation.key for conversation in client.conversations()]
+        handlers: list[logging.Handler] = []
+
+        async def run(bot: bot_module.VoiceBot) -> int:
+            handlers.append(bot.channel_log)
+            return 3
+
+        monkeypatch.setattr(bot_module.VoiceBot, "run", run)
+        try:
+            code = await front.run()
+        finally:
+            await client.close()
+        assert handlers == [front.channel_log]               # the bot sends the lines that waited from the start
+        return before, [conversation.key for conversation in client.conversations()], code
+
+    logs.setup({}, None, settings.COMPONENTS)
+    before, after, code = asyncio.run(scenario())
+    assert before == [] and after == ["discord/user-1"] and code == 3
 
 
 def test_log_lines_go_to_the_log_channel_only(tmp_path: Path) -> None:

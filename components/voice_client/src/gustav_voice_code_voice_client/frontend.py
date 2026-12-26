@@ -59,7 +59,8 @@ class FrontEndStart(Protocol):
 
     def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
              alone: bool) -> RunningFrontEnd:
-        """Make the front end. It opens its conversations with ``client``. ``alone``: no other front end is on."""
+        """Make the front end. It opens its conversations with ``client`` only when it runs: the process loads
+        the models first. ``alone``: no other front end is on."""
         ...
 
 

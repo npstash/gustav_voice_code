@@ -73,7 +73,8 @@ class VoiceBot:
     """The Discord front end. ``self.client`` is the shared part of the voice client. ``self.voice`` is the
     conversation of DISCORD_USER."""
 
-    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore):
+    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore,
+                 channel_log: ChannelLogHandler | None = None):
         import aiohttp
         import discord
 
@@ -91,7 +92,8 @@ class VoiceBot:
                                               front=self, history=False, administrator=True)
         self.values = client.values
         self.exit_code = 0
-        self.channel_log = ChannelLogHandler()
+        # The handler of the front end holds the lines that waited before the bot was made.
+        self.channel_log = channel_log if channel_log is not None else ChannelLogHandler()
         client.on_agent_log(self.on_agent_log)
         self.menu = CommandChannel(self.voice.commands)
         self._downmixers: dict[str, Downmixer] = {}

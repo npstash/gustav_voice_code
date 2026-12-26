@@ -16,6 +16,7 @@ None.
 | REQ-006 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` |
 | REQ-006 | gustav_voice_code | engines | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` |
 | REQ-006 | gustav_voice_code | multilingual | `components/voice_client/src/gustav_voice_code_voice_client/multilingual.py` |
+| REQ-006 | gustav_voice_code | front end start | `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` |
 | REQ-007 | gustav_voice_code | transcriber | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` |
 | REQ-010 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-011 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |

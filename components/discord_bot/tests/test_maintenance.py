@@ -15,11 +15,16 @@ from typing import cast
 import pytest
 from aiohttp import web
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
+from maya_creds import CredentialStore
+from secrets_rig import CREDENTIALS
+from voice_rig import fake_engines, point_settings_at
 
 from gustav_voice_code_voice_client import downloader, settings
 from gustav_voice_code_discord_bot import logchannel
 from gustav_voice_code_discord_bot import settings as bot_settings
+from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart
 from gustav_voice_code_discord_bot.menus import CommandChannel
+from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.agent_client import AgentClient, AgentSettings
 from gustav_voice_code_voice_client.commands import Commands
@@ -418,6 +423,58 @@ def test_downloader_without_the_server_needs_a_completed_download(tmp_path: Path
     target.write_bytes(b"x" * 50)                         # the file changed after the download
     with pytest.raises(downloader.DownloadError):
         asyncio.run(downloader.fetch_all(models, ["m"], folder, attempts=1))
+
+
+def test_the_front_end_keeps_the_log_lines_and_opens_no_conversation_before_it_runs(tmp_path: Path,
+                                                                                     store: CredentialStore) -> None:
+    async def scenario() -> tuple[list[str], list[str]]:
+        point_settings_at(tmp_path=tmp_path)
+        conf = bot_settings.load(local_path=tmp_path / "local.yaml")
+        conf.set("discord.user", "user-1")
+        client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
+                             check=bot_settings.check, engines=fake_engines())
+        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store, alone=True)
+        assert isinstance(front, DiscordFrontEnd)
+        sent: list[str] = []
+
+        async def send(text: str) -> None:
+            sent.append(text)
+
+        try:
+            await asyncio.to_thread(client.load_models)
+            opened = [conversation.key for conversation in client.conversations()]
+            front.channel_log.attach(send=send)
+            await front.channel_log.flush_once()
+        finally:
+            logs.remove_handler(handler=front.channel_log)
+            await front.channel_log.close_async()
+            await client.close()
+        return opened, sent
+
+    opened, sent = asyncio.run(scenario())
+    assert opened == []                                      # the models are in memory before the conversation opens
+    assert "INFO watchdog All models loaded in" in "\n".join(sent)
+
+
+def test_a_front_end_that_stops_before_its_run_makes_no_bot(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario() -> tuple[int, list[str]]:
+        point_settings_at(tmp_path=tmp_path)
+        conf = bot_settings.load(local_path=tmp_path / "local.yaml")
+        conf.set("discord.user", "user-1")
+        client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
+                             check=bot_settings.check, engines=fake_engines())
+        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store, alone=True)
+        try:
+            await front.stop()
+            code = await asyncio.wait_for(front.run(), timeout=5)
+        finally:
+            assert isinstance(front, DiscordFrontEnd)
+            logs.remove_handler(handler=front.channel_log)
+            await client.close()
+        return code, [conversation.key for conversation in client.conversations()]
+
+    code, opened = asyncio.run(scenario())
+    assert code == 0 and opened == []                        # the run made no bot: the bot opens the conversation
 
 
 def test_model_plan(tmp_path: Path) -> None:
