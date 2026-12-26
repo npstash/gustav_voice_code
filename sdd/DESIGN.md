@@ -891,7 +891,7 @@ When a change applies:
 #### Known limits
 
 - livekit_bot, login endpoint, limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds.
-- livekit_bot, room protocol and LiveKit server: the path of the app is verified with one phone on a USB connection. It is not verified on other networks, with other audio devices or in a long run.
+- LiveKit server, media: the app has a media path only on a network that passes UDP to the media port (DC-03, section 9.5). The design has no TCP path and no TURN path for the media.
 
 ### 6.2 Component interfaces
 
@@ -2051,7 +2051,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 
 #### Known limits
 
-- The address that a login counts is not verified on the target host. The log holds the address of a client only at the start of a block (section 6.1).
+- The check after a deploy does not show the address that a login counts (section 6.1 gives the log lines). The block of an address needs the address of the client in `X-Forwarded-For` from each proxy.
 
 ## 10. Open issues
 
