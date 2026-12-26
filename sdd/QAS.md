@@ -71,11 +71,16 @@ None.
 | D-02 | QAS-001, QAS-002 |
 | D-03 | QAS-014 |
 | D-04 | none |
-| D-06 | none |
+| D-07 | none |
+| D-08 | none |
+| D-09 | none |
+| D-10 | none |
+| D-11 | none |
 | C-01 | none |
 | C-02 | none |
 | C-03 | none |
 | C-04 | QAS-013 |
+| C-05 | none |
 
 ## Open issues
 
