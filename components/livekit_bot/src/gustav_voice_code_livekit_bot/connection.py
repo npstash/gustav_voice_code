@@ -582,7 +582,7 @@ class Connection:
             self._spawn(self._send_content(item=self._state_item(conversation=conversation), load=self._load))
 
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
-        """A sentence of the speech of an entry is made: the app gets the times of its words (REQ-198)."""
+        """A sentence of the speech of an entry is made: the app gets the times of its words."""
         if self._hello and self.conversation is not None:
             self._timing_tail = self._spawn(self._send_timing(entry=entry, words=words, load=self._load,
                                                               previous=self._timing_tail))

@@ -1,4 +1,4 @@
-"""The history store: the conversation entries of all conversations in one SQLite file (REQ-183 to REQ-185).
+"""The history store: the conversation entries of all conversations in one SQLite file.
 
 A conversation entry is a spoken command, a typed command, a reply or a notice. A reply and a notice have their
 spoken text, and the times of their spoken words when their speech ended. One writer thread writes.

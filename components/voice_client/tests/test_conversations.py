@@ -66,7 +66,7 @@ def test_the_same_front_end_and_user_get_the_same_conversation(tmp_path: Path, s
 
 def test_two_conversations_run_a_command_at_the_same_time_with_no_output_in_the_wrong_one(
         tmp_path: Path, store: CredentialStore) -> None:
-    """QAS-015: each command and its outputs stay in the conversation that received the command."""
+    """Each command and its outputs stay in the conversation that received the command."""
     async def scenario(rig: Rig) -> None:
         discord, discord_front = await rig.open("discord", OWNER)
         app, app_front = await rig.open("livekit", GUEST)

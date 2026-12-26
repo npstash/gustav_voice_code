@@ -62,7 +62,7 @@ class VoiceClient(SharedPart):
         await self.close_shared()
 
     async def _cleanup_recordings(self) -> None:
-        """Delete old recordings at the start and every RECORDING_CLEANUP_INTERVAL (REQ-157)."""
+        """Delete old recordings at the start and every RECORDING_CLEANUP_INTERVAL."""
         while True:
             try:
                 await asyncio.to_thread(self.cleanup_recordings)
@@ -79,7 +79,7 @@ class VoiceClient(SharedPart):
             storage_max_mb=self.values.get_float("debug.recording.storage_max_mb"))
 
     async def _cleanup_history(self) -> None:
-        """Delete old history entries at the start and every HISTORY_CLEANUP_INTERVAL (REQ-185)."""
+        """Delete old history entries at the start and every HISTORY_CLEANUP_INTERVAL."""
         while True:
             try:
                 deleted = await self.history.delete_older(

@@ -46,8 +46,8 @@ class PiperVoices:
 
     Each voice uses ``threads`` threads of onnxruntime (SPEECH_THREADS; 0: the default of onnxruntime).
     The threads do not spin while they wait. ``noise_w`` is SPEECH_NOISE_W for each voice; None: the value
-    of the voice. ``alignments``: each voice also gives the time of each phoneme, for the times of the words
-    (REQ-198); without it, or when a voice gives no alignment, the times are estimated.
+    of the voice. ``alignments``: each voice also gives the time of each phoneme, for the times of the words;
+    without it, or when a voice gives no alignment, the times are estimated.
     """
 
     def __init__(self, threads: int = 0, noise_w: float | None = None, alignments: bool = True) -> None:

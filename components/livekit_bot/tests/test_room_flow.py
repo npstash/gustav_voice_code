@@ -575,7 +575,6 @@ def test_a_new_connection_of_the_user_replaces_the_earlier_one(tmp_path: Path, s
 
 def test_a_reply_while_the_app_is_away_is_in_the_history_of_the_next_connect_one_time(
         tmp_path: Path, store: CredentialStore) -> None:
-    """QAS-018."""
     async def scenario(rig: BotRig) -> None:
         session, sid, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
@@ -644,7 +643,7 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
 
 def test_livekit_bot_joins_again_after_a_restart_of_the_server_and_the_conversations_stay(
         tmp_path: Path, store: CredentialStore) -> None:
-    """QAS-017, with the fake room server."""
+    """With the fake room server."""
     async def scenario(rig: BotRig) -> None:
         session, _, _ = await rig.connect(user=OWNER)
         await rig.connect(user=GUEST, administrator=False)

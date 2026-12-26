@@ -109,7 +109,7 @@ class SharedPart:
         return voices.method if voices is not None else "none"
 
     def spoken_text(self, text: str, language: str, fallback: str) -> str:
-        """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS (REQ-197).
+        """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS.
 
         ``language``: the language of the text; ``fallback``: the language of the phrases when the language has
         no phrases, e.g. the current language of the conversation.
@@ -122,7 +122,7 @@ class SharedPart:
         return speech_filters.SpeechFilters.of(names).apply(text=text, context=context)
 
     async def speech(self, text: str, language: str) -> AsyncIterator[Speech]:
-        """The parts of the speech of one sentence (REQ-034, REQ-154), made one by one on the speech worker.
+        """The parts of the speech of one sentence, made one by one on the speech worker.
 
         The next part enters the queue of the worker only after the part before is made. Thus the parts of
         two conversations alternate.

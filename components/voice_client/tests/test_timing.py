@@ -1,4 +1,4 @@
-"""CI tests of the times of the spoken words (REQ-198): the word times of a text, and the channel voice that
+"""CI tests of the times of the spoken words: the word times of a text, and the channel voice that
 gives the times of each sentence and of the whole speech."""
 import asyncio
 from collections.abc import AsyncIterator, Sequence

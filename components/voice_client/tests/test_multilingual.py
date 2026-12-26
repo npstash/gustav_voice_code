@@ -1,4 +1,4 @@
-"""CI tests of the language of the words of a sentence (REQ-154), with fake word frequencies."""
+"""CI tests of the language of the words of a sentence, with fake word frequencies."""
 from collections.abc import Mapping
 
 from gustav_voice_code_voice_client.multilingual import Span, SplitRules, is_identifier, spans

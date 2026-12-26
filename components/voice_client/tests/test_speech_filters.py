@@ -1,4 +1,4 @@
-"""CI tests of the speech filters: the spoken text of a reply (REQ-197)."""
+"""CI tests of the speech filters: the spoken text of a reply."""
 from pathlib import Path
 
 import pytest

@@ -1,4 +1,4 @@
-"""CI tests of the recordings of the conversations (REQ-155 to REQ-158)."""
+"""CI tests of the recordings of the conversations."""
 import asyncio
 import json
 import re

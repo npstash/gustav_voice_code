@@ -1,4 +1,4 @@
-"""The speech filters: they make the spoken text of a reply or a notice from its text (REQ-197).
+"""The speech filters: they make the spoken text of a reply or a notice from its text.
 
 Each filter is one module of this package with one object ``FILTER`` of the interface ``SpeechFilter``. The
 configuration key ``speech.filters`` names the filters that run, in order. The text that the filters give goes to

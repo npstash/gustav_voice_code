@@ -1,4 +1,4 @@
-"""The recordings of the conversations, for debugging (REQ-155 to REQ-158).
+"""The recordings of the conversations, for debugging.
 
 A recording is one period with a voice connection of a conversation: from ``start`` to ``end``. Its folder
 ``<UTC yyyymmdd-HHMMSS>_<id>/`` holds the audio of each input (``0001.wav``…, 16 kHz mono PCM16)
@@ -92,7 +92,7 @@ class Recorder:
 
     def output(self, output: Output) -> None:
         """An output of the voice client: reply, notice, cue or message. A reply and a notice have their spoken
-        text (REQ-197)."""
+        text."""
         folder = self._folder()
         if folder is None:
             return
@@ -102,7 +102,7 @@ class Recorder:
         self._write(folder, entry)
 
     def speech(self, output: Output, words: Sequence[SpokenWord], complete: bool) -> None:
-        """The speech of an output ended: the words that were spoken, with their times (REQ-198)."""
+        """The speech of an output ended: the words that were spoken, with their times."""
         folder = self._folder()
         if folder is None:
             return

@@ -36,7 +36,7 @@ LOG_FILE = STATE_DIR / "logs" / "gustav_voice_code.log"
 MODELS_DIR = CACHE_DIR / "models"
 STATE_FILE = STATE_DIR / "state" / "agents.json"
 HISTORY_FILE = STATE_DIR / "state" / "history.sqlite" # the history store of all conversations
-RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings (REQ-155)
+RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings
 LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
 COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
               "server_client", "feedback", "downloader")

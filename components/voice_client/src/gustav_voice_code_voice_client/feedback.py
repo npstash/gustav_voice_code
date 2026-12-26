@@ -4,7 +4,7 @@
 ``parts(sentence, language)`` makes the parts of one sentence, each with the times of its words.
 The output channel ``voice`` makes the parts of a text in order and starts the playback after PREBUFFER
 of speech: the next parts are made while the stream plays. It tells the times of the words of each sentence
-when the sentence is made, and the times of all spoken words when the speech ends (REQ-198).
+when the sentence is made, and the times of all spoken words when the speech ends.
 Without a voice connection, the channel delivers nothing.
 During a hold, the channel plays nothing: it drops each output.
 """
@@ -86,7 +86,7 @@ async def _nothing() -> None:
 
 
 class SpeechChannel:
-    """The output channel ``voice``: each output is played as one stream of parts (REQ-034).
+    """The output channel ``voice``: each output is played as one stream of parts.
 
     ``parts(sentence, language)`` makes the parts of one sentence, in order. A part enters the buffer only
     when it is complete. The playback starts when the buffer holds at least PREBUFFER of speech, or when all

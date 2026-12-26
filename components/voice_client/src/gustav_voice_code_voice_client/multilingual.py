@@ -1,4 +1,4 @@
-"""Find the parts of a sentence that are in another supported language (REQ-154).
+"""Find the parts of a sentence that are in another supported language.
 
 Each word gets a language. A word is in another language when its Zipf frequency in that
 language is at least FOREIGN_MARGIN higher than in the language of the sentence, and its frequency in

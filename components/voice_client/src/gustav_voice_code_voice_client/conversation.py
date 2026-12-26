@@ -90,7 +90,7 @@ class FrontEnd(Protocol):
 
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         """One sentence of the speech of the history entry ``entry`` is made, before it plays: the times of its
-        words (REQ-198). Also for a replay of the entry."""
+        words. Also for a replay of the entry."""
 
 
 @dataclass
@@ -224,7 +224,7 @@ class Conversation:
 
     def start_connection(self) -> None:
         """A voice connection of the conversation starts, e.g. the front end joined the voice channel or the
-        room. A new recording starts (REQ-155)."""
+        room. A new recording starts."""
         self.connected = True
         self.recorder.start()
         log_capture.info("Connection of %s starts", self.key)
@@ -336,7 +336,7 @@ class Conversation:
         language = entry.language or self.language
         key: asyncio.Future[EntryKey | None] = asyncio.get_running_loop().create_future()
         key.set_result(entry.key)
-        # The speech filters of now make the spoken text again from the text of the entry (REQ-197).
+        # The speech filters of now make the spoken text again from the text of the entry.
         output = Output(kind=OutputKind.REPLY, text=entry.text, language=language, agent=entry.agent, entry=key,
                         spoken_text=self.shared.spoken_text(text=entry.text, language=language,
                                                             fallback=self.language))
@@ -470,7 +470,7 @@ class Conversation:
                       original: str | None = None, notice_kind: str | None = None,
                       command_id: str | None = None) -> Output:
         """An output that is a conversation entry: an input, a reply or a notice. A reply and a notice get their
-        spoken text from the speech filters (REQ-197)."""
+        spoken text from the speech filters."""
         entry = asyncio.get_running_loop().create_future() if self.history is not None else None
         text = clean_text(text=text)
         language = language or self.language

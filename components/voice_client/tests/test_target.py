@@ -1,8 +1,9 @@
 """Tests with the real models and the real audio service.
 
 Run them in the container of the voice client: run.sh qas. They need the model files
-(the first start of the bot downloads them). The time tests also need the target machine. QAS-001
-also needs the audio service at AUDIO_SERVICE_URL. They use no Discord and no Agent Broker.
+(the first start of the bot downloads them). The time tests also need the target machine. The test
+of the time from speech to command also needs the audio service at AUDIO_SERVICE_URL. They use no Discord
+and no Agent Broker.
 Each test writes its measured values to .local_assets/qas/report.json. A time test repeats
 the measure and compares the median with the limit; the report also gives the maximum.
 """
@@ -185,7 +186,7 @@ def test_qas_002_reply_to_speech(engines: Engines, language: str) -> None:
     assert median <= REPLY_TO_SPEECH_MAX
 
 
-# A first sentence with parts in the other language (QAS-002, REQ-154).
+# A first sentence with parts in the other language.
 MIXED = {
     "en": "I sent the summary to Paweł Wiśniewski, and the meeting is at Plac Grzybowski in Łódź on Monday.",
     "pl": ("Testy w GitHub Actions przeszły, a pull request jest zmergowany do main, "

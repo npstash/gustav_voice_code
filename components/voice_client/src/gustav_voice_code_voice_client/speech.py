@@ -40,7 +40,7 @@ class Speech:
 class VoiceSynthesizer(Protocol):
     """Text to speech. Each sentence language has one voice for each part language.
 
-    PiperVoices implements it; tests give a fake. Each speech has the times of its words (REQ-198): measured
+    PiperVoices implements it; tests give a fake. Each speech has the times of its words: measured
     when the voice gives them, else estimated.
     """
 
@@ -62,13 +62,13 @@ class VoiceSynthesizer(Protocol):
         ...
 
     def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
-        """The method phonemes (REQ-154): the voice of ``language`` speaks the sentence, each span of another
+        """The method phonemes: the voice of ``language`` speaks the sentence, each span of another
         language with the pronunciation rules of the voice that the sentence language has for that language.
         The word positions are in the text of the spans together."""
         ...
 
     def speak_span(self, span: Span, language: str) -> Speech:
-        """The method split (REQ-154): one span with the voice that the sentence language ``language`` has for
+        """The method split: one span with the voice that the sentence language ``language`` has for
         the language of the span, at the sample rate of the voice of ``language``, without long silence at
         its ends. The word positions are in the text of the span."""
         ...
@@ -84,7 +84,7 @@ def _span_part(voices: VoiceSynthesizer, span: Span, language: str, offset: int)
 
 def sentence_parts(voices: VoiceSynthesizer, words: WordFrequency, text: str, language: str,
                    method: str, rules: SplitRules) -> list[Part]:
-    """The parts of the speech of one sentence, in order (REQ-034, REQ-154).
+    """The parts of the speech of one sentence, in order.
 
     A sentence without a span in another language, and the methods phonemes and none, give one part.
     The method split gives one part for each span with a word. The word positions of each part are in ``text``.
