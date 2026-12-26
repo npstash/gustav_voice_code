@@ -6,15 +6,15 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | acb2f1113cbb |
-| Version of the image gustav_voice_code | 0.4.3 |
+| Commit | 30e7202bf53b |
+| Version of the image gustav_voice_code | 0.4.4 |
 | Date of the test run | 2026-12-26 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 369 |
+| pytest | 371 |
 
 ### 2.3 Skipped tests
 
@@ -23,7 +23,7 @@
 | `components/voice_client/tests/test_voice_logic.py`: each test of the file (39) | Mark `voice`: `run.sh test` does not run these tests. |
 | `components/voice_client/tests/test_client_flow.py`: each test of the file (25) | Mark `voice`: `run.sh test` does not run these tests. The runtime of the tests has no numpy. |
 | `components/voice_client/tests/test_target.py`: each test of the file (4 test functions) | Mark `target`: the target machine, the model files and the audio service were not available. The runtime of the tests has no numpy. |
-| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (11) | Mark `voice`: `run.sh test` does not run these tests. The runtime of the tests has no Pycord and no audio library. |
+| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (12) | Mark `voice`: `run.sh test` does not run these tests. The runtime of the tests has no Pycord and no audio library. |
 | `components/livekit_bot/tests/test_livekit_server.py`: each test of the file (4) | Marks `target`, `target_livekit`: the LiveKit server binary and the LiveKit SDK were not available. |
 
 ## 3. Line coverage
@@ -33,8 +33,8 @@ The values are the union of the test runs of the four components.
 | Scope | Line coverage |
 | --- | --- |
 | Project | 83 % |
-| `components/discord_bot/` | 31 % |
-| `components/discord_bot/src/gustav_voice_code_discord_bot/` | 31 % |
+| `components/discord_bot/` | 33 % |
+| `components/discord_bot/src/gustav_voice_code_discord_bot/` | 33 % |
 | `components/livekit_bot/` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/` | 92 % |
 | `components/process/` | 85 % |
@@ -46,14 +46,14 @@ The values are the union of the test runs of the four components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/audio.py` | 0 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` | 0 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/capture.py` | 0 % |
-| `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` | 85 % |
+| `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` | 91 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/install_pycord.py` | 0 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/logchannel.py` | 95 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/menus.py` | 96 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 95 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 97 % |
