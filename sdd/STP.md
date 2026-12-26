@@ -344,26 +344,22 @@ None.
 | `components/livekit_bot/tests/test_room_flow.py::test_the_end_of_the_connection_ends_the_guard_values_of_the_app` | With the guard of the configuration on: the app sets the guard off and gives an utterance without the guard phrase; then the app leaves, joins with no attributes, sends Hello and gives another such utterance. Expected: the first utterance is sent; the second one is dropped. | REQ-195 |
 | `components/livekit_bot/tests/test_room_flow.py::test_the_app_starts_and_stops_a_replay_of_a_reply_and_sees_it_in_the_state` | Sends a replay before Hello, during a hold, with an unknown ID and with a bad payload. Then starts the replay of a reply and stops it while it plays. Expected: the RPC errors 2002, 2007, 2006 and 2001; the state item shows the ID, and the two sentences are played; after the stop the state item shows `null`, the waiting audio is cleared and the state is Listening; no new entry comes. | REQ-193, REQ-192, REQ-176 |
 | `components/livekit_bot/tests/test_room_flow.py::test_an_error_log_line_of_an_agent_is_a_status_only_for_a_present_administrator` | Connects an administrator and a user that is no administrator, both with the agent `claude`. Gives an ERROR log line of that agent. Then removes the flag of the first user in the user store and gives the flag to the second, with no call of an app between. Expected: the line is the latest status only of the administrator; no content item of the other user has its text; no item of the type `log` exists; after the change the line is no status of the first user and is a status of the second. | REQ-167, REQ-037 |
-| STP-OI-02 | Sends a command through the Agent Broker and measures the time from an event of the agent to its receipt by the voice client. Expected: at most EVENT_PUSH_MAX (0.5 s). | Agent Broker (DESIGN 6.1) |
-| STP-OI-03 | Breaks the connection after the agent received a command and before the answer. The voice client sends the command again. Expected: the second request gets the status `duplicate`, and the agent runs the command one time. | REQ-027 |
-| STP-OI-04 | Breaks the session stream while a reply becomes ready, and measures the time between the tries. Expected: a new try every RECONNECT_INTERVAL (5 s), and the reply comes one time after the reconnect. | REQ-042, Agent Broker (DESIGN 6.1) |
-| STP-OI-05 | Breaks the voice connection and measures the time until the bot is in the channel again. Expected: a new try every VOICE_REJOIN (10 s) until the bot is back. | Discord (DESIGN 6.1) |
-| STP-OI-06 | Runs the voice client at the log level DEBUG with known secret values, then searches the log file and the log channel. Expected: no secret value is in a log line. | REQ-104 |
+| STP-OI-02 | Breaks the session stream while a reply becomes ready, and measures the time between the tries. Expected: a new try every RECONNECT_INTERVAL (5 s), and the reply comes one time after the reconnect. | REQ-042, Agent Broker (DESIGN 6.1) |
 | `components/voice_client/tests/test_conversations.py::test_two_conversations_run_a_command_at_the_same_time_with_no_output_in_the_wrong_one` | Opens the Discord conversation and an app conversation of another user, with the fake of the Agent Broker. Three times, each one gets a spoken command at the same time; both agent sessions give a status event and a reply while the other command runs. Then the app conversation gets a typed command. Expected: 0 texts of the other conversation in the text channel, in the speech and in the spoken commands of each front end; each front end has its own replies in order and its own states; each command went to the agent session of its conversation. | REQ-162 |
 | `components/livekit_bot/tests/test_room_flow.py::test_livekit_bot_joins_again_after_a_restart_of_the_server_and_the_conversations_stay` | With a fake room server and LIVEKIT_REJOIN 0.1 s: two users are connected and a command runs. The server stops; a login comes in the outage; the server starts again and the app connects again. Expected: the connections of the conversations end; the login is refused; livekit_bot tries each room again every LIVEKIT_REJOIN, more than five times; the running command ends in the outage; after the start livekit_bot is in both rooms again; the conversation and its agent session are the same; the connect gives the command and its reply from the history; the audio of the new track goes to the segmenter. | REQ-187 |
 | `components/livekit_bot/tests/test_room_flow.py::test_the_app_gets_the_spoken_text_of_a_reply_and_the_times_of_its_words` | Sends a typed command whose reply has two sentences, then connects again. Expected: the entry of the reply has its spoken text and no spoken words; the typed entry has neither; a `speech_timing` item with the ID of the reply comes for each sentence, in order, with the positions of the words in the spoken text and their times; the history has the words after the speech; the entry of the reply at the next connect has the spoken text and the words of both sentences. | REQ-176, REQ-184, REQ-197, REQ-198 |
 | `components/livekit_bot/tests/test_room_flow.py::test_a_reply_while_the_app_is_away_is_in_the_history_of_the_next_connect_one_time` | Sends a typed command and ends the connection of the app before the reply. The fake of the Agent Broker gives the reply and a notice. Then the app connects two times. Expected: nothing is sent without a connection; each connect gives the typed command, the reply and the notice 1 time, in the order of their IDs, with the texts that the Agent Broker gave and the notice kind; `history_end` follows the last entry with the count 3. | REQ-183, REQ-184 |
-| STP-OI-07 | Sends a command number in the command channel from a Discord user that is not in ALLOWED_USERS. Expected: the bot gives no answer and runs no command. | REQ-054 |
-| STP-OI-08 | Lists each network port that the container opens and each input that starts an action. Expected: only the command channel, the commands of the app and the API of the Agent Broker start an action. | REQ-068 |
-| STP-OI-09 | On the target machine: restarts the machine, then ends the process of the container. Expected: the container runs after the start of the machine with no login of a user; Docker starts the container again with the same image. | REQ-069, REQ-152 |
-| STP-OI-10 | On the target machine, with a newer release: restarts the container, then runs `deploy.sh`. Expected: the restart keeps the version; only `deploy.sh` gives the new version. | REQ-074 |
-| STP-OI-11 | Reads the requirement files and the package metadata of each component. Expected: each dependency of the image has one fixed version. | REQ-076 |
-| STP-OI-12 | Runs a spoken command with a reply, a notice, a status, a join and a leave, and collects the log lines. Expected: each one has a line at INFO. | REQ-084 |
-| STP-OI-13 | Runs the front ends with a short HEARTBEAT and collects the log lines. Expected: a health line at DEBUG in each interval, with the fields of its line. | REQ-093 |
-| STP-OI-14 | On the target machine: runs the command-line mode and types a command. Expected: the mode connects with its own configuration and credentials, and prints the events and the reply. | REQ-100 |
-| STP-OI-15 | Starts the bot with a fake of the Discord library and sends a typed command that starts with `/`. Expected: the bot registers no command at Discord; the text goes to the agent unchanged. | REQ-138 |
-| STP-OI-16 | Sends an utterance with OWNER_FILTER_ENABLED true and OWNER_IDENTITY set; the fake audio service gives the identity of the owner, another identity, and no identity. Expected: only the command of the owner goes to the agent; another identity is dropped with no message; no identity is rejected with a message. | REQ-143 |
-| STP-OI-17 | Starts the voice client with each value of SEGMENTER_PROVIDER. Expected: the voice client uses the segmenter of the value. | REQ-145 |
+| STP-OI-03 | Sends a command number in the command channel from a Discord user that is not in ALLOWED_USERS. Expected: the bot gives no answer and runs no command. | REQ-054 |
+| STP-OI-04 | Lists each network port that the container opens and each input that starts an action. Expected: only the command channel, the commands of the app and the API of the Agent Broker start an action. | REQ-068 |
+| STP-OI-05 | On the target machine: restarts the machine, then ends the process of the container. Expected: the container runs after the start of the machine with no login of a user; Docker starts the container again with the same image. | REQ-069, REQ-152 |
+| STP-OI-06 | On the target machine, with a newer release: restarts the container, then runs `deploy.sh`. Expected: the restart keeps the version; only `deploy.sh` gives the new version. | REQ-074 |
+| STP-OI-07 | Reads the requirement files and the package metadata of each component. Expected: each dependency of the image has one fixed version. | REQ-076 |
+| STP-OI-08 | Runs a spoken command with a reply, a notice, a status, a join and a leave, and collects the log lines. Expected: each one has a line at INFO. | REQ-084 |
+| STP-OI-09 | Runs the front ends with a short HEARTBEAT and collects the log lines. Expected: a health line at DEBUG in each interval, with the fields of its line. | REQ-093 |
+| STP-OI-10 | On the target machine: runs the command-line mode and types a command. Expected: the mode connects with its own configuration and credentials, and prints the events and the reply. | REQ-100 |
+| STP-OI-11 | Starts the bot with a fake of the Discord library and sends a typed command that starts with `/`. Expected: the bot registers no command at Discord; the text goes to the agent unchanged. | REQ-138 |
+| STP-OI-12 | Sends an utterance with OWNER_FILTER_ENABLED true and OWNER_IDENTITY set; the fake audio service gives the identity of the owner, another identity, and no identity. Expected: only the command of the owner goes to the agent; another identity is dropped with no message; no identity is rejected with a message. | REQ-143 |
+| STP-OI-13 | Starts the voice client with each value of SEGMENTER_PROVIDER. Expected: the voice client uses the segmenter of the value. | REQ-145 |
 
 ## 4. Integration tests
 
@@ -416,19 +412,15 @@ FLEURS: Conneau et al., "FLEURS: Few-shot Learning Evaluation of Universal Repre
 ## 8. Open issues
 
 - **STP-OI-01** — an integration test of the agent client with the real Agent Broker (marks `target`, `target_broker`).
-- **STP-OI-02** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the push time of the events.
-- **STP-OI-03** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of a command that the agent received before a network failure.
-- **STP-OI-04** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the reconnect of the session stream.
-- **STP-OI-05** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the voice rejoin.
-- **STP-OI-06** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the secrets in the logs.
-- **STP-OI-07** — a test of the command channel with a user that is not allowed.
-- **STP-OI-08** — a test of the remote control paths.
-- **STP-OI-09** — a test of the start at boot and of the restart after an end.
-- **STP-OI-10** — a test of the manual update.
-- **STP-OI-11** — a test of the dependency pins.
-- **STP-OI-12** — a test of the content of INFO.
-- **STP-OI-13** — a test of the health line.
-- **STP-OI-14** — a test of the command-line mode with a live Agent Broker.
-- **STP-OI-15** — a test that the bot registers no Discord commands.
-- **STP-OI-16** — a test of the owner check.
-- **STP-OI-17** — a test of the segmenter selection.
+- **STP-OI-02** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the reconnect of the session stream.
+- **STP-OI-03** — a test of the command channel with a user that is not allowed.
+- **STP-OI-04** — a test of the remote control paths.
+- **STP-OI-05** — a test of the start at boot and of the restart after an end.
+- **STP-OI-06** — a test of the manual update.
+- **STP-OI-07** — a test of the dependency pins.
+- **STP-OI-08** — a test of the content of INFO.
+- **STP-OI-09** — a test of the health line.
+- **STP-OI-10** — a test of the command-line mode with a live Agent Broker.
+- **STP-OI-11** — a test that the bot registers no Discord commands.
+- **STP-OI-12** — a test of the owner check.
+- **STP-OI-13** — a test of the segmenter selection.

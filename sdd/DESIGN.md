@@ -29,7 +29,7 @@
 - **Requirements:** REQ-006, REQ-020, REQ-023
 - **ADRs:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md), [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
 
-The voice client has no speech-to-text model. It sends each utterance in one HTTP request to the audio service, in the Docker network of the target host, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) and the priority flag. The voice client loads all its own models one time at the start and loads nothing on demand. The checks of the text, the owner check and the guard run in the voice client, on the result of the one request. Then the command goes to the Agent Broker.
+The voice client has no speech-to-text model. It sends each utterance in one HTTP request to the audio service, in the Docker network of the target host, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) and the priority flag. The voice client loads all its own models one time at the start and loads nothing on demand. The checks of the text and the guard run in the voice client, on the result of the one request. The owner check is not made (DESIGN-OI-08). Then the command goes to the Agent Broker.
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +40,7 @@ sequenceDiagram
     FE->>VC: utterance (16 kHz mono PCM), at the end of the utterance
     VC->>AS: POST /v1/audio/transcriptions (WAV, TRANSCRIPTION_MODEL, priority)
     AS-->>VC: result (text, language)
-    VC->>VC: filters of made-up texts, owner check, guard
+    VC->>VC: filters of made-up texts, guard
     VC->>AB: POST /agents/{agent}/sessions/{id}/commands (mode voice)
 ```
 
@@ -71,7 +71,7 @@ sequenceDiagram
 - **Requirements:** REQ-095
 - **ADRs:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
 
-The API of voice_client has no dependency on a front end. Each part that needs a library of Discord, of LiveKit or of audio, or a secret, is behind an interface. The tests give a fake for it. Only the modules that implement these interfaces load the libraries, and they load them when they are used. The command-line mode uses only the agent selection: it loads no such library and no model.
+The API of voice_client has no dependency on a front end. Each part that needs a library of Discord, of LiveKit or of audio, or a secret, is behind an interface. The tests give a fake for it. The modules that need these libraries are loaded only when a front end or the engines are made. The command-line mode uses only the agent selection: it loads no such library and no model.
 
 ```mermaid
 flowchart TD
@@ -698,8 +698,6 @@ Owner check:
 | Text chat of the voice channel | Not used (REQ-139). |
 | Command channel | Numbered commands in; answers and menus out (UI-02). |
 | Log channel | Log lines out (UI-03). |
-
-- When the voice connection of the bot ends while an allowed user is in the voice channel, the bot watchdog joins again every VOICE_REJOIN (10 s) and logs each try.
 
 **livekit_bot: login endpoint.** HTTP/1.1 with JSON bodies, on each address of LOGIN_LISTEN (`0.0.0.0`), port LOGIN_PORT (38447). The reverse proxy gives the public HTTPS with its certificate on a host name of the target host (section 9.5). livekit_bot has no other route. The schemas are in section 8.9.
 
@@ -1559,21 +1557,22 @@ sequenceDiagram
     participant DB as discord_bot
     participant LB as livekit_bot
     DK->>P: start the container: at boot, after a deploy, after an end of the process
-    P->>VC: load the configuration, set up the log file
-    P->>VC: open the credential store
+    P->>VC: prepare: load the configuration, set up the log file, open the credential store, fetch the models
     VC->>K: preload each secret of voice_client and of each front end that is on, Unix socket
     K-->>VC: secrets
-    P->>VC: fetch the models
     VC->>H: download each missing model file, HTTPS
-    P->>VC: make the shared part, load the models one time, start
-    P->>DB: start, if discord_bot is on
-    P->>LB: start, if livekit_bot is on
+    P->>VC: make the shared part
+    P->>DB: make the front end, if discord_bot is on
+    P->>LB: make the front end, if livekit_bot is on
+    P->>VC: load the models one time, start
+    P->>DB: run, if discord_bot is on
+    P->>LB: run, if livekit_bot is on
     Note over P,LB: the front ends run until one of them ends, or until SIGTERM
     P->>DB: stop, if it still runs
     P->>LB: stop, if it still runs
     P->>VC: close
     P-->>DK: exit code: 0 after SIGTERM, 3 after Restart bot, 1 after an error
-    DK->>P: start the container again (restart policy unless-stopped)
+    DK->>P: start the container again, unless the owner stopped it
 ```
 
 ## 8. Data model
@@ -2103,6 +2102,8 @@ The LiveKit server is an external image. The deployment project of the target ho
 - **DESIGN-OI-08** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): the implementation of the owner check (REQ-143).
 
 ## 11. Default values
+
+This document uses also the values of [SRS.md](SRS.md#default-values) and of [QAS.md](QAS.md#default-values). The design of the project gustav_agent_broker defines HEARTBEAT_TIMEOUT, RECONNECT_INTERVAL and REPLY_REPLAY.
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
