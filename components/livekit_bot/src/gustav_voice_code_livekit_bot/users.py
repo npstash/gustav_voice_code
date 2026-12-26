@@ -25,7 +25,7 @@ from ruamel.yaml.error import MarkedYAMLError
 log = logs.get("watchdog")
 
 PASSWORD_MIN = 8                 # PASSWORD_MIN: the minimum length of a password
-ERROR_REPEAT_S = 60.0            # USER_STORE_ERROR_REPEAT: the same error comes into the log again after this time
+ERROR_REPEAT_S = 60.0            # the same error comes into the log again after this time
 FILE_PROVIDER = "file"
 PROVIDERS = (FILE_PROVIDER,)
 

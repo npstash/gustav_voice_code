@@ -2,6 +2,109 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Administrator:** a user with the administrator flag in the user store.
+- **Agent:** a coding agent that the Agent Broker gives by its name.
+- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **Agent kit:** a git repository with an `AGENTS.md`.
+- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
+- **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
+- **Command channel:** the Discord text channel for the commands that control and maintain the system.
+- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
+- **Current agent:** the agent that a conversation uses.
+- **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
+- **Health line:** a log line that shows the state of the connections and of the conversations.
+- **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
+- **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
+- **Log channel:** the Discord text channel that shows the log.
+- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
+- **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
+- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
+- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
+- **Session stream:** the stream of the events of one agent session, from the Agent Broker.
+- **Sound 1:** the sound that the voice client plays when it starts to listen.
+- **Sound 2:** the sound that the voice client plays when it accepts an utterance.
+- **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
+- **Status cue:** the latest status of the work of the agent, spoken while the agent works.
+- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
+- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
+- **User:** a person or a client program that voice code knows by a user ID.
+- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
+- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
+- **Verified fake:** a fake of an API that the owner of the API supplies and tests against the contract of the API.
+
+## Test environment
+
+The tests of gustav_voice_code are the tests of the components voice_client, discord_bot, livekit_bot and process. Each component has its own runtime and its own test run.
+
+### Test doubles
+
+| Test double | Stands for | Source |
+| --- | --- | --- |
+| Verified fake of the Agent Broker (`gustav_agent_broker_client.testing`) | The HTTP API of the Agent Broker, as a server on a loopback address | gustav_agent_broker supplies it. The test requirements install the wheel of the client library with the extra `testing`. |
+| Scripted broker (`components/voice_client/tests/broker_fake.py`) | The Agent Broker with an agent that answers each command from a script | This project: an extension of the verified fake |
+| Fake credential store (`components/voice_client/tests/secrets_rig.py`, fixture `store` in `conftest.py` of each component) | The credential store of maya-creds with the secrets of the vault | maya-creds supplies the fake store. The secrets are values of the tests. |
+| Fake engines, fake transcriber and fake front end (`components/voice_client/tests/voice_rig.py`) | The Piper voices, the word frequencies, the Silero model, the transcriber of the audio service, and a front end with its text channel | This project |
+| Fake audio service (`components/voice_client/tests/test_transcriber.py`) | The HTTP API of the audio service, as a server on a loopback address | This project |
+| Fake room server, fake app and fake user store (`components/livekit_bot/tests/fake_livekit.py`) | The LiveKit server behind the interface `sdk`, the app and the provider of the user store | This project |
+| Fake LiveKit SDK (`components/livekit_bot/tests/fake_rtc.py`) | The module `livekit.rtc` of the LiveKit Python SDK | This project |
+| Fake Discord objects (`components/discord_bot/tests/test_bot_flow.py`) | The Discord client, the guild, the channels and the voice connection | This project |
+| Fake file host (`components/discord_bot/tests/test_maintenance.py`) | The file host of Hugging Face, as a server on a loopback address | This project |
+| Fake front end (`components/process/tests/test_start.py`) | A front end that process starts | This project |
+
+- The tests of livekit_bot use the fake room server in place of the LiveKit SDK. They need no LiveKit server. The token library `livekit-api` is in the test requirements: it makes tokens with no server.
+- Each process of the tests has one fake credential store of maya-creds. A session fixture in `conftest.py` of each component makes it and preloads each secret of the tests.
+- The tests of discord_bot, livekit_bot and process use the test doubles of `components/voice_client/tests/`.
+
+### Marks
+
+- Tests of the voice logic have the mark `voice`. `run.sh test` does not run them. `run.sh qas` of process runs those of discord_bot in the container.
+- A test that needs an element of the target environment has the mark `target` and a mark `target_<element>` for each element. `run.sh test` does not run them. `run.sh qas` of process runs those of voice_client in the container.
+
+| Mark | The test needs |
+| --- | --- |
+| `voice` | The audio libraries: `requirements-audio.txt` of the component. |
+| `target` | An element of the target environment. The marks below name the element. |
+| `target_machine` | The hardware of the target machine. The time limits of the QAS apply only there. |
+| `target_models` | The model files of the voice client. |
+| `target_audio` | The audio service. |
+| `target_broker` | The real Agent Broker. |
+| `target_livekit` | A LiveKit server binary (GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives its path) and the LiveKit SDK (`requirements-sdk.txt` of livekit_bot). The test runs in a network namespace of its own; its file gives the command. `run.sh qas` does not run it. |
+
+### Test data
+
+The samples of the QAS tests are in `components/voice_client/tests/fixtures/audio/`. All files are 16 kHz, mono, 16-bit WAV.
+
+| File | Content | Source and licence |
+| --- | --- | --- |
+| `car_noise_prius.wav` | 6 s of noise in a moving car, no speech | A recording of the owner |
+| `fleurs_en_1.wav` to `fleurs_en_6.wav` | Read English speech, 5 to 12 s each | FLEURS (Google, CC BY 4.0), dev set `en_us` |
+| `fleurs_pl_1.wav` to `fleurs_pl_6.wav` | Read Polish speech, 5 to 12 s each | FLEURS (Google, CC BY 4.0), dev set `pl_pl` |
+| `fleurs.json` | The transcript, the length and the FLEURS file of each speech sample | As above |
+
+FLEURS: Conneau et al., "FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech", 2022. The samples are converted from 32-bit float to 16-bit. The content is not changed.
+
+Each other test makes its data in its code.
+
+### Isolation
+
+- The tests of a component write only into `.local_assets/` of the component: the temporary folders, the cache of pytest, the coverage report and the bytecode. The test doubles put the state file, the language file, the history file and the recordings into the temporary folder of the test.
+- The tests with the mark `target` write their report `qas/report.json` into the state folder.
+- A server of a test listens only on a loopback address. No test needs a network outside the machine. The test with the real LiveKit server runs in a network namespace of its own.
+- No test reads a vault or a real secret.
+- The type check of each component starts mypy as a process. The test with the real LiveKit server starts the server binary as a process.
+
+### How to run
+
+- `run.sh test` of a component installs the test requirements and runs the tests of the component without the marks `voice` and `target`. CI runs it for each component.
+- `run.sh test` of the project runs `run.sh test` of each component and writes one coverage report for all of them.
+- `run.sh test -m voice` of a component runs its tests of the voice logic. The tests of a file that needs an audio library are skipped when the library is not installed.
+- `run.sh qas` of process runs, in a container of the image on the target machine, the tests with the mark `target` of voice_client and the tests with the mark `voice` of discord_bot.
+- The test with the real LiveKit server runs by hand, with the command in its file.
+
 ## 1. Unit tests
 
 | Test | Description | Verifies |
@@ -100,16 +203,16 @@
 | `components/livekit_bot/tests/test_units.py::test_one_try_each_15_s_from_one_address_gets_few_password_checks_in_a_day` | Sends one login each 15 s from one address for a day, with a fake clock, and counts the logins that are not refused. Expected: at most 240 logins get a password check. | `login`, REQ-170 |
 | `components/livekit_bot/tests/test_units.py::test_the_login_limit_limits_a_user_id_to_its_known_addresses` | With LOGIN_USER_ATTEMPTS_MAX 20, three known addresses at most and a fake clock: a login of a user succeeds from one address, then 20 logins of the user fail from five other addresses. Then five logins fail from the known address. After LOGIN_BLOCK, logins succeed from three more addresses and 20 logins fail again. Expected: the failed login number 20 starts the limit; a new address is refused for LOGIN_BLOCK, the known address and another user ID are not; the known address gets its own block; after LOGIN_BLOCK nothing is refused; the oldest known address is not known any more. | `login`, REQ-170 |
 | `components/livekit_bot/tests/test_units.py::test_many_addresses_get_few_password_checks_of_one_user_id_in_a_day` | Sends one login of one user ID each 10 s for a day, each from a new address, with a fake clock, and counts the logins that are not refused. Expected: at most 960 logins get a password check. | `login`, REQ-170 |
-| `components/livekit_bot/tests/test_units.py::test_the_address_of_a_login_is_the_last_one_of_the_header_that_a_trusted_proxy_gives` | Gives the address function senders and `X-Forwarded-For` values with a list of trusted proxies. With a known address: a client with no proxy, a first address that a client wrote, two headers, a second trusted proxy, IPv6 addresses, IPv4 in the IPv6 form and a sender with no address. With no known address: a sender that is not trusted with the header, a text that is no address, an address with a port, only trusted proxies, an empty and a missing header. Expected: the address is the last one that is no trusted proxy; an IPv6 address gives its network of 64 bits; each case of the second group gives no address and a cause with the key `login.trusted_proxies` and the sender, and with no text of the header. | `addresses`, REQ-170 |
+| `components/livekit_bot/tests/test_units.py::test_the_address_of_a_login_is_the_last_one_of_the_header_that_a_trusted_proxy_gives` | Gives the address function senders and `X-Forwarded-For` values with a list of trusted proxies. With a known address: a client with no proxy, a first address that a client wrote, two headers, a second trusted proxy, IPv6 addresses, IPv4 in the IPv6 form and a sender with no address. With no known address: a sender that is not trusted with the header, a text that is no address, an address with a port, only trusted proxies, an empty and a missing header. Expected: the address is the last one that is no trusted proxy; an IPv6 address gives its network of 64 bits; each case of the second group gives no address and a cause with the key `login.trusted_proxies` and the sender, and with no text of the header. | `login`, REQ-170 |
 | `components/livekit_bot/tests/test_units.py::test_a_login_with_no_known_address_has_only_the_limit_of_its_user_id` | With LOGIN_ATTEMPTS_MAX 2 and LOGIN_USER_ATTEMPTS_MAX 5 and a fake clock: counts five failed logins of a user ID with no address, with a login that succeeds before the fifth. Expected: no address gets a count or a block; the fifth failed login starts the limit of the user ID; the login with no address is then refused: it made no known address; another user ID is not refused. | `login`, REQ-170 |
 | `components/livekit_bot/tests/test_units.py::test_the_trusted_proxies_are_a_list_of_addresses_or_networks` | Gives the validator of `login.trusted_proxies` an empty list, addresses and networks, and then a text, a host name, a number, a network that is not valid, no value, and the IPv4 and the IPv6 network with the prefix length 0. Expected: it accepts the first ones and refuses each other one with the reason. | `settings` |
 | `components/livekit_bot/tests/test_units.py::test_the_login_limit_has_a_maximum_of_addresses_and_of_user_ids_and_keeps_the_users_that_exist` | With a maximum of 100 entries and a fake clock: limits a user ID that exists, then counts failed logins of 5000 random user IDs from 5000 addresses and blocks 500 other ones. Then lets each block end, and counts a failed login of the user that exists before and after 200 random ones. Expected: never more than 100 addresses and never more than 100 user IDs; the limit of the user that exists stays, the oldest limit and the oldest block of the others go; after LOGIN_BLOCK no entry is left; the count of the user that exists stays in the flood. | `login` |
 | `components/livekit_bot/tests/test_units.py::test_the_file_provider_checks_the_users_and_reads_a_changed_file_again` | Reads a user store file with an administrator, a user without the flag, a user with a password of 7 characters and a user ID that is not valid. Checks right and wrong passwords, then changes the file. Expected: the right password gives the user with its flag; a wrong password and an unknown user ID give no user; the two bad users are skipped with an ERROR that gives the number of the entry and no text of the file; the change applies at the next check; an unknown provider is refused. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_a_file_that_is_missing_or_not_valid_refuses_each_login_and_keeps_no_earlier_content` | Checks a user with a missing file, a valid file, a file without a mapping of users, a file that is no YAML, and a valid file again. Expected: the missing file and each file that is not valid give an error of the user store and an ERROR in the log; the earlier users do not stay; the valid file works again. | `users` |
-| `components/livekit_bot/tests/test_units.py::test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` | Reads twelve user store files with a mistake and checks a user: a wrong tag (`!!bool`), an anchor two times, a deep nesting, a key two times, an open quote, a colon in the value, a leading `@`, `*` and `!`, a tab, and a password as a key, one that is a user ID and one that is not. Expected: an ERROR comes into the log; no part of the password is in a log record or its traceback, or in the error with its causes; the YAML library shows no warning. | `users` |
+| `components/livekit_bot/tests/test_units.py::test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` | Reads twelve user store files with a mistake and checks a user: a wrong tag (`!!bool`), an anchor two times, a deep nesting, a key two times, an open quote, a colon in the value, a leading `@`, `*` and `!`, a tab, and a password as a key, one that is a user ID and one that is not. Expected: an ERROR comes into the log; no part of the password is in a log record or its traceback, or in the error with its causes; the YAML library shows no warning. | `users`, REQ-199 |
 | `components/livekit_bot/tests/test_units.py::test_a_file_that_is_no_utf_8_gives_the_error_of_the_store_and_the_place_of_a_yaml_error` | Reads a file that is no UTF-8, then a file with a YAML mistake. Expected: each one gives the error of the user store; the log has the class `UnicodeDecodeError`, then the class `ScannerError` with the line and the column. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_a_password_that_utf_8_cannot_hold_skips_its_user_only` | Reads a file with a user whose password has an escaped half of a surrogate pair, and a valid user. Checks both, also with a given password with such a half. Expected: the first user is skipped with an ERROR that has no part of the password; the half gives no user and no error; the valid user works. | `users` |
-| `components/livekit_bot/tests/test_units.py::test_the_same_error_of_the_user_store_is_in_the_log_one_time_in_a_minute` | Checks a user 50 times with a missing file and a fake clock, then one time after 60 s. Expected: each check gives the error of the user store; the log has one line, and a second line after USER_STORE_ERROR_REPEAT. | `users` |
+| `components/livekit_bot/tests/test_units.py::test_the_same_error_of_the_user_store_is_in_the_log_one_time_in_a_minute` | Checks a user 50 times with a missing file and a fake clock, then one time after the repeat time of the line. Expected: each check gives the error of the user store; the log has one line, and a second line after the repeat time. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_a_user_store_file_that_others_can_read_gives_a_warning` | Reads a file with the mode 644, then a changed file with the mode 640, and finds a user and an unknown user ID. Expected: one WARNING for the mode 644 and none for 640; the user has its administrator flag; the unknown user ID gives no user. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_the_warning_for_the_mode_of_the_user_store_comes_one_time_in_a_minute` | Finds a user four times in a file with the mode 644 that is not valid, at 0, 1, 2 and 62 s of a fake clock. Expected: each call gives the error of the user store; the log has two WARNINGs for the mode. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_the_committed_configuration_addresses_livekit_by_container_name` | Loads the committed configuration of voice_client and livekit_bot. Expected: LIVEKIT_URL is `ws://livekit:7880` and LOGIN_LISTEN is `0.0.0.0`. | DESIGN 8.4 |
@@ -294,7 +397,7 @@ None.
 | `components/voice_client/tests/test_commands.py::test_the_command_delete_chat_keeps_its_choice_only_for_its_list_and_tells_each_new_current_agent_chat` | Runs the command Delete chat with the fake of the Agent Broker. Confirms an agent chat that is not current while the agent session is `working`. Goes back, sends a choice without a list, and lists again. Selects an agent chat, changes the current agent, and confirms. Then confirms the current agent chat while the Agent Broker answers the deletion with `503`, and confirms again. Expected: `working` gives a line, keeps the choices and deletes nothing; after Back a choice is refused until a new list; the change of agent gives a line, ends the command and deletes nothing; the `503` gives a line with the error and a line with the new current agent chat, and keeps the choices; the next confirmation deletes the earlier agent chat and keeps the new one. | REQ-196 |
 | `components/voice_client/tests/test_commands.py::test_each_front_end_gets_the_same_list_and_only_an_administrator_gets_the_global_commands` | Reads the command list of a Discord conversation, of an app conversation and of an app conversation without the administrator flag. Runs each global command, an unknown command and a choice without a list in that conversation. Then runs Status there and Restart bot as an administrator. Expected: both front ends get the twelve commands of UI-02 with their numbers and IDs; without the flag, the list has only the commands 1, 6, 10, 11 and 12, and each global command is refused with no effect; Status shows the current agent chat; Restart bot asks for the restart of the process. | REQ-167, REQ-178, REQ-057, REQ-061 |
 | `components/voice_client/tests/test_commands.py::test_a_command_with_a_next_step_gives_its_choices_and_acts_only_on_its_conversation` | Runs the command Agent in one of two conversations: the list, an unknown name, a number that is not in the list, and a valid choice. Then runs Edit configuration: the list, a change and Back. Expected: the list has Back as the choice 0 and one choice for each agent; the unknown name gives an error line and the same choices; the bad number is refused; the valid choice changes the agent only of that conversation and ends the command; a configuration choice has its current value, a note that tells when a change applies and a text input; Back ends the command. | REQ-178, REQ-141, REQ-065 |
-| `components/livekit_bot/tests/test_login.py::test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only` | Sends logins to the endpoint: a right password two times, a wrong password, an unknown user ID, five bodies that are not valid, another method and another path, a login with a user store that is not readable, and a login while the room server is down. Expected: `200` with LIVEKIT_PUBLIC_URL, the room, the identity, `expires_in_s` 60 and a token for this room; livekit_bot joined the room one time; the wrong password and the unknown user ID give the same `401` `invalid_login`; each bad body gives `400` `bad_request`; the two failures give `503` `unavailable`; the log has the logins and no password and no token. | REQ-168, REQ-169, REQ-187 |
+| `components/livekit_bot/tests/test_login.py::test_a_login_gives_the_address_the_room_and_a_token_for_this_room_only` | Sends logins to the endpoint: a right password two times, a wrong password, an unknown user ID, five bodies that are not valid, another method and another path, a login with a user store that is not readable, and a login while the room server is down. Expected: `200` with LIVEKIT_PUBLIC_URL, the room, the identity, `expires_in_s` 60 and a token for this room; livekit_bot joined the room one time; the wrong password and the unknown user ID give the same `401` `invalid_login`; each bad body gives `400` `bad_request`; the two failures give `503` `unavailable`; the log has the logins and no password and no token. | REQ-168, REQ-169, REQ-187, REQ-199 |
 | `components/livekit_bot/tests/test_login.py::test_failed_logins_block_their_address_for_each_user_id_and_no_other_address` | With LOGIN_ATTEMPTS_MAX 3 and the test client as trusted proxy: sends from one address two failed logins, a login that succeeds, bad bodies and a third failed login; then the right password, a wrong one, another user and an unknown user from that address; then the right password from another address. Sends four failed logins of a user that exists and of an unknown one from two more addresses. Expected: the success and the bad bodies change no count; the third failed login starts the block; each login from the blocked address gives `429` `blocked` with `Retry-After` and `retry_after_s`; the login from the other address gives `200`; both user IDs get the same answers; the log has one WARNING with the blocked address and no limit of a user ID. | REQ-170 |
 | `components/livekit_bot/tests/test_login.py::test_many_addresses_limit_a_user_id_to_its_known_addresses` | With LOGIN_ATTEMPTS_MAX 3 and LOGIN_USER_ATTEMPTS_MAX 6: a user logs in from one address, then six logins of the user fail from three other addresses. Sends the right password from a new address and from the known address, a wrong one from the known address, and a login of another user from the new address. Does the same six failed logins with an unknown user ID. Expected: the new address gets `429` also with the right password; the known address gets `200` and `401`; the other user gets `200`; the unknown user ID gets the answer of the user that exists; the log has one WARNING for the limit of the user and one for an unknown user ID, and no blocked address. | REQ-170 |
 | `components/livekit_bot/tests/test_login.py::test_the_log_gets_no_unknown_user_id_and_an_address_only_at_the_start_of_its_block` | With LOGIN_ATTEMPTS_MAX 3: sends from one address a failed login of a user that exists and failed logins with a password in the field of the user ID, until a refused one. Sends a login that succeeds from another address. Expected: no log line has the text of the unknown user ID; its lines say `an unknown user ID`; the address is only in the WARNING of the start of its block; the address of the login that succeeds is in no line. | REQ-170 |
@@ -359,6 +462,8 @@ None.
 | STP-OI-10 | On the target machine: runs the command-line mode and types a command. Expected: the mode connects with its own configuration and credentials, and prints the events and the reply. | REQ-100 |
 | STP-OI-11 | Starts the bot with a fake of the Discord library and sends a typed command that starts with `/`. Expected: the bot registers no command at Discord; the text goes to the agent unchanged. | REQ-138 |
 | STP-OI-12 | Sends an utterance with OWNER_FILTER_ENABLED true and OWNER_IDENTITY set; the fake audio service gives the identity of the owner, another identity, and no identity. Expected: only the command of the owner goes to the agent; another identity is dropped with no message; no identity is rejected with a message. | REQ-143 |
+| STP-OI-14 | Runs a spoken command, a typed command, a login and a failed login with each secret of the tests, at each log level. Reads the log, the text of the Discord channels and the room messages. Expected: no secret value is in them. | REQ-199 |
+| STP-OI-15 | Ends the voice connection of the bot while an allowed user is in the voice channel, with a short VOICE_REJOIN. Expected: discord_bot tries to join the voice channel again in each interval. | REQ-200 |
 | STP-OI-13 | Starts the voice client with each value of SEGMENTER_PROVIDER. Expected: the voice client uses the segmenter of the value. | REQ-145 |
 
 ## 4. Integration tests
@@ -380,17 +485,6 @@ None.
 | `components/voice_client/tests/test_target.py::test_qas_002_mixed_reply_to_speech` | For each language: finds the spans in the other language of a sentence with real word frequencies, and makes its parts with the MULTILINGUAL_METHOD of the language, SPEECH_THREADS and SPEECH_NOISE_W until they give PREBUFFER (1 s), once to warm up, then five times. Expected: the sentence has a span in the other language, and the median time to the start of the stream is at most REPLY_TO_SPEECH_MAX (0.25 s). | QAS-002 |
 | `components/voice_client/tests/test_target.py::test_qas_014_silence_detection` | With the real Silero model: runs car noise alone, speech with a pause of SAMPLE_PAUSE (1.0 s) in car noise at 10 dB, and clips in car noise at 20, 10 and 5 dB. Expected: at most NOISE_SPEECH_MAX (1 %) of the noise frames are speech and the noise gives no utterance; the speech with the pause gives exactly one utterance; each clip gives an utterance, and its detected end of speech is within END_TOLERANCE (500 ms) of the end without noise; the report gets the end error of each clip. | QAS-014 |
 
-The samples of the QAS tests are in `components/voice_client/tests/fixtures/audio/`. All files are 16 kHz, mono, 16-bit WAV.
-
-| File | Content | Source and licence |
-| --- | --- | --- |
-| `car_noise_prius.wav` | 6 s of noise in a moving car, no speech | A recording of the owner |
-| `fleurs_en_1.wav` to `fleurs_en_6.wav` | Read English speech, 5 to 12 s each | FLEURS (Google, CC BY 4.0), dev set `en_us` |
-| `fleurs_pl_1.wav` to `fleurs_pl_6.wav` | Read Polish speech, 5 to 12 s each | FLEURS (Google, CC BY 4.0), dev set `pl_pl` |
-| `fleurs.json` | The transcript, the length and the FLEURS file of each speech sample | As above |
-
-FLEURS: Conneau et al., "FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech", 2022. The samples are converted from 32-bit float to 16-bit. The content is not changed.
-
 ## 6. Manual tests
 
 | Test | Description | Verifies |
@@ -402,12 +496,12 @@ FLEURS: Conneau et al., "FLEURS: Few-shot Learning Evaluation of Universal Repre
 
 ## 7. Other tests
 
-| Test | Description |
-| --- | --- |
-| `components/voice_client/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of the component. Expected: mypy reports no error and the code has no explicit Any. |
-| `components/discord_bot/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of discord_bot. Expected: no error and no explicit Any. |
-| `components/livekit_bot/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of livekit_bot, without the test with the real LiveKit server. Expected: no error and no explicit Any. |
-| `components/process/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of process. Expected: no error and no explicit Any. |
+| Test | Description | Verifies |
+| --- | --- | --- |
+| `components/voice_client/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of the component. Expected: mypy reports no error and the code has no explicit Any. | `none` |
+| `components/discord_bot/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of discord_bot. Expected: no error and no explicit Any. | `none` |
+| `components/livekit_bot/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of livekit_bot, without the test with the real LiveKit server. Expected: no error and no explicit Any. | `none` |
+| `components/process/tests/test_types.py::test_mypy_strict` | Runs mypy in strict mode over the source and the tests of process. Expected: no error and no explicit Any. | `none` |
 
 ## 8. Open issues
 
@@ -424,3 +518,5 @@ FLEURS: Conneau et al., "FLEURS: Few-shot Learning Evaluation of Universal Repre
 - **STP-OI-11** — a test that the bot registers no Discord commands.
 - **STP-OI-12** — a test of the owner check.
 - **STP-OI-13** — a test of the segmenter selection.
+- **STP-OI-14** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test that no secret value is in an output, for the secrets that are not passwords of users.
+- **STP-OI-15** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the voice rejoin.

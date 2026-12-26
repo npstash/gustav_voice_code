@@ -53,18 +53,15 @@ jobs:
           TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-      # The base image floats: pull its tag, then build from the digest of the pulled image.
-      # The label gustav.base.image of the image thus records the digest.
+      # The Dockerfile names the base image by its tag and its digest. The build uses this digest.
+      # The label gustav.base.image of the image records it.
       - name: Build the image
         env:
           VERSION: ${{ steps.version.outputs.version }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          base_tag="$(sed -n 's/^ARG[[:space:]]\{1,\}BASE_IMAGE=//p' components/process/Dockerfile | head -n 1)"
-          docker pull -q "$base_tag"
-          base_ref="$base_tag@$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$base_tag" \
-              | sed -n "s|^${base_tag%:*}@||p" | head -n 1)"
-          [[ "$base_ref" == *@sha256:* ]] || { echo "The digest of $base_tag is unknown." >&2; exit 1; }
+          base_ref="$(sed -n 's/^ARG[[:space:]]\{1,\}BASE_IMAGE=//p' components/process/Dockerfile | head -n 1)"
+          [[ "$base_ref" == *@sha256:* ]] || { echo "BASE_IMAGE of the Dockerfile has no digest." >&2; exit 1; }
           docker build \
               --build-arg "BASE_IMAGE=$base_ref" \
               --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

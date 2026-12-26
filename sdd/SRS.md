@@ -4,6 +4,39 @@
 
 **Requirement format:** Structured
 
+## Terms
+
+- **Administrator:** a user with the administrator flag in the user store.
+- **Agent:** a coding agent that the Agent Broker gives by its name.
+- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **Agent kit:** a git repository with an `AGENTS.md`.
+- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
+- **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
+- **Command channel:** the Discord text channel for the commands that control and maintain the system.
+- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
+- **Current agent:** the agent that a conversation uses.
+- **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
+- **Health line:** a log line that shows the state of the connections and of the conversations.
+- **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
+- **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
+- **Log channel:** the Discord text channel that shows the log.
+- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
+- **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
+- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
+- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
+- **Session stream:** the stream of the events of one agent session, from the Agent Broker.
+- **Sound 1:** the sound that the voice client plays when it starts to listen.
+- **Sound 2:** the sound that the voice client plays when it accepts an utterance.
+- **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
+- **Status cue:** the latest status of the work of the agent, spoken while the agent works.
+- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
+- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
+- **User:** a person or a client program that voice code knows by a user ID.
+- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
+- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
+
 ---
 
 ## 1. Audio
@@ -44,6 +77,12 @@
 - **Trigger:** No user is in the Discord voice channel.
 - **Basic Flow:** discord_bot shall leave the voice channel. Other bots do not count as users.
 
+#### REQ-200 — Voice rejoin
+
+- **Pre-condition:** An allowed user is in the Discord voice channel.
+- **Trigger:** The voice connection of the bot ends.
+- **Basic Flow:** discord_bot shall try to join the voice channel again every VOICE_REJOIN (10 s).
+
 #### REQ-013 — Allowed users
 
 - **Basic Flow:** discord_bot shall accept speech and commands only from the Discord users in ALLOWED_USERS (the owner). The value `*` allows all Discord users. livekit_bot accepts only users that log in (REQ-169).
@@ -72,7 +111,7 @@
 
 - **Basic Flow:** The voice client shall get the text of each utterance from the audio service at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), on the same machine. It shall send the utterance as WAV, 16 kHz mono, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`). It shall load no speech recognition model.
 - **Alternative Flow:** The audio service answers `429` → the voice client tries again until DELIVERY_TIMEOUT (30 s) ends. It waits the time of the header `Retry-After` before each try.
-- **Exception Flow:** The audio service is not reachable or answers with an error → the voice client speaks the message "error", drops the utterance and logs an ERROR. The listening ends as for an accepted utterance: the conversation is in Working, and the speech after the utterance is discarded. The voice client plays no sound 2.
+- **Exception Flow:** The audio service is not reachable or answers with an error → the voice client speaks the message "error" and drops the utterance. The listening ends as for an accepted utterance: the conversation is in Working, and the speech after the utterance is discarded. The voice client plays no sound 2.
 
 #### REQ-022 — Vocabulary
 
@@ -96,7 +135,7 @@
   8. The text of a model is a phrase of HALLUCINATION_PHRASES, and the models give different words.
   9. The texts of the models have less than AGREE_MIN_RATIO (0.5) of their words in common. Digits, FILLER_WORDS and NUMBER_WORDS do not count.
 - The lists of the cases 8 and 9 are the lists of the language that the audio service detects. They apply to the text of each model. Without a detected language, the lists of the current language of the conversation apply.
-- The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The log gives the reason, and the recording keeps the utterance (REQ-155).
+- The voice client shall send nothing to the agent for a dropped utterance. It shall speak no message and make no conversation entry. The recording keeps the utterance (REQ-155).
 - **Alternative Flow:** The audio service gives the text of only one model → only the cases 1, 3, 4 and 7 apply.
 
 #### REQ-143 — Owner check
@@ -108,7 +147,7 @@
   2. The voice client shall do the owner check before the guard (REQ-021). It shall not apply the guard to a command that the owner check drops or rejects.
 - **Alternative Flow:** OWNER_IDENTITY (empty) is empty, or OWNER_FILTER_ENABLED (false) is false → the voice client does no owner check. It sends no `speakers` field and accepts the command of each speaker.
 - **Exception Flow:**
-  - The identity is another identity → the voice client drops the command with no spoken message and logs it at INFO.
+  - The identity is another identity → the voice client drops the command with no spoken message.
   - The result says that the identification is not possible, or the identity is missing → the voice client rejects the command and says so.
 
 #### REQ-145 — Segmenter provider
@@ -120,7 +159,7 @@
 - **Pre-condition:** GUARD_ENABLED (false) is true.
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
 - **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) in the transcription. Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start; the words after it are the command.
-- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The log and the recording keep the input (REQ-155).
+- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
 
 #### REQ-025 — Send a spoken command
 
@@ -251,7 +290,7 @@
 
 #### REQ-052 — Spoken commands, replies and notices in the text channel
 
-- **Basic Flow:** The voice client shall write only spoken commands, replies and notices into the text channel. It shall not write its own messages, status cues or sounds there.
+- **Basic Flow:** The voice client shall write only spoken commands, replies, notices and the reply to the kit command (REQ-194) into the text channel. It shall not write its own messages, status cues or sounds there.
 - The voice client shall write each spoken command as text before it sends it to the agent, in a form that differs from a reply. It shall write no line for an utterance that the segmenter drops or that REQ-161 drops.
 
 #### REQ-053 — Always on
@@ -342,7 +381,7 @@
 - **Trigger:** The voice client starts.
 - **Basic Flow:**
   1. The voice client shall check each model file that its configuration uses. A model is a Hugging Face repository at a fixed revision (all its files, or the files that the configuration names), or a list of file URLs. A model of the host is a list of file paths on the host.
-  2. The voice client shall download each missing or incomplete file to the file `[name].download`, and log the progress.
+  2. The voice client shall download each missing or incomplete file to the file `[name].download`.
   3. The voice client shall rename the file to `[name]` when it is complete, and write the marker `[name].done` with the size of the file.
   4. The voice client shall copy each file of a model of the host from its path when the copy is missing or has a different content.
 - **Alternative Flow:** The file has the size that the server gives, and the correct SHA-256 when the repository or the configuration gives one → the voice client does not download it again.
@@ -429,12 +468,16 @@
 
 - **Trigger:** A container starts with new code.
 - **Basic Flow:** The system shall keep the local values. A key that is new in the default values gets its default value.
-- **Exception Flow:** A local value has a key that the default values do not have → the system logs a WARNING and does not use the value.
+- **Exception Flow:** A local value has a key that the default values do not have → the system does not use the value.
 
 #### REQ-104 — Secrets
 
 - **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. Exception: the file of the user store holds the passwords of the users (REQ-168). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
-- **Exception Flow:** A secret is missing → the start fails, and the log tells which secret.
+- **Exception Flow:** A secret is missing → the start fails.
+
+#### REQ-199 — No secret in an output
+
+- **Basic Flow:** The system shall not write a secret value into a log, a Discord channel, a room message or the repository. A secret is a token or a password.
 
 ### 4.5 Recording
 
@@ -494,18 +537,18 @@
 - **Alternative Flow:**
   - The conversation has no stored agent session ID for the agent, or the agent session is gone → the voice client creates an agent session. The agent session gets a new agent chat. The agent session is gone when the Agent Broker answers `404` for the session stream or for a command. The agent session gets the client ID CLIENT_ID (`voice_code`) and the user of the conversation. The new agent chat gets the workspace WORKSPACE (`voice_code_workspace`) and the model AGENT_MODEL (`default`). With `default`, the voice client sends the default model of the agent. The voice client stores the new agent session ID for the conversation and the agent. After a `404` for a command, the voice client drops that command and says so. It does not send the command to the new agent session.
   - The new agent chat uses the default value of WORKSPACE (`voice_code_workspace`) → the voice client sends `force`. For another value, it does not send `force`.
-  - The session stream gives a new current agent chat, e.g. after `/clear` of the agent → the voice client uses the new agent chat. It writes the ID and the workspace of the agent chat to the log at INFO. It gives no output.
-  - The stored agent session belongs to another user than the user of the conversation → the voice client treats it as gone. It deletes that agent session at the agent; its agent chat stays there. It creates a new agent session for the user of the conversation, as above. It writes a WARNING with both users.
+  - The session stream gives a new current agent chat, e.g. after `/clear` of the agent → the voice client uses the new agent chat. It gives no output.
+  - The stored agent session belongs to another user than the user of the conversation → the voice client treats it as gone. It deletes that agent session at the agent; its agent chat stays there. It creates a new agent session for the user of the conversation, as above.
 - **Exception Flow:**
-  - The user of the conversation is not a user ID of the Agent Broker → the conversation does not open. The log tells the reason.
-  - DISCORD_USER is empty, or it is not a user ID of the Agent Broker → the start of discord_bot fails. The log tells the reason.
+  - The user of the conversation is not a user ID of the Agent Broker → the conversation does not open.
+  - DISCORD_USER is empty, or it is not a user ID of the Agent Broker → the start of discord_bot fails.
 
 #### REQ-159 — Instructions of an agent session
 
 - **Trigger:** The voice client creates an agent session, or opens a stored agent session.
 - **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT.
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
-- **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client writes a WARNING and uses the agent session.
+- **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client uses the agent session.
 
 #### REQ-194 — Kit command of a new agent chat
 
@@ -517,7 +560,7 @@
   3. The voice client shall write the reply to the kit command to the text channel. It shall not speak it.
   4. The voice client shall send the kit command to each agent chat one time.
 - **Alternative Flow:** The agent works on a command → the kit command waits until the agent is idle.
-- **Exception Flow:** The kit command does not go to the agent, or the agent reports a failure of the command → the voice client writes a WARNING. It uses the agent chat. It does not send the kit command again.
+- **Exception Flow:** The kit command does not go to the agent, or the agent reports a failure of the command → the voice client uses the agent chat. It does not send the kit command again.
 
 #### REQ-160 — New chat
 
@@ -585,7 +628,7 @@
 
 - **Trigger:** The process starts.
 - **Basic Flow:** The process shall load the models one time (REQ-006). It shall start each front end that the configuration turns on: discord_bot with DISCORD_ENABLED (true), livekit_bot with LIVEKIT_ENABLED (false). Both front ends shall run at the same time.
-- **Exception Flow:** No front end is on → the start fails. The log tells the reason.
+- **Exception Flow:** No front end is on → the start fails.
 
 #### REQ-167 — Global commands
 
@@ -628,7 +671,7 @@
   - The file changed since the last read → the next login reads the new content.
   - The administrator flag of a connected user changed → the change applies to the next command of the user.
   - A connected user is not in the file any more → livekit_bot ends its connection.
-- **Exception Flow:** The file is missing or not valid → livekit_bot refuses each login and logs an ERROR. discord_bot does not use the user store.
+- **Exception Flow:** The file is missing or not valid → livekit_bot refuses each login. discord_bot does not use the user store.
 
 #### REQ-169 — Login
 
@@ -727,7 +770,7 @@
 - **Alternative Flow:**
   - The app gives no value → the configuration of the service applies.
   - The end of the connection → the configuration of the service applies until the next Hello.
-- **Exception Flow:** The guard phrase of the app is not a valid regular expression → GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) of the configuration applies, and the voice client logs a WARNING.
+- **Exception Flow:** The guard phrase of the app is not a valid regular expression → GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) of the configuration applies.
 - The guard values of the app do not change the configuration and the other conversations.
 
 #### REQ-193 — Replay from the app
@@ -742,7 +785,7 @@
 
 - **Pre-condition:** The history store of the conversation is on. livekit_bot turns it on. discord_bot does not.
 - **Basic Flow:** The voice client shall store each conversation entry of the conversation when it occurs, also without a connection: spoken and typed commands, replies and notices. An entry keeps the original text: the text that the agent gave, and for a spoken command also the text of the transcription before the guard. An entry of a reply or a notice also keeps its spoken text (REQ-197), and the times of its spoken words when its speech ended (REQ-198).
-- **Exception Flow:** The store fails → the voice client writes a WARNING. The command continues.
+- **Exception Flow:** The store fails → the command continues.
 
 #### REQ-184 — History at the connect
 
@@ -830,7 +873,7 @@ Principles:
 - **Shows:** Each event of the session stream as its type and JSON body (REQ-096).
 - **Actions:** Type one command on each line (REQ-096).
 - **Feedback:** The events of the session stream.
-- **Realization:** `run.sh cli` of the voice client. It runs the command-line mode in the container of the voice client.
+- **Realization:** `run.sh cli` of the component process. It runs the command-line mode in a container of the system.
 
 ---
 
@@ -838,10 +881,10 @@ Principles:
 
 | Story | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, UI-01 |
-| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-076, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-095, REQ-096, REQ-100, REQ-101, REQ-102, REQ-103, REQ-104, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03, UI-04 |
+| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, UI-01 |
+| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03, UI-04 |
 | S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, UI-01, UI-02 |
-| no story | none |
+| no story | REQ-076, REQ-095, REQ-096, REQ-100, REQ-104, REQ-199 |
 
 ---
 
@@ -907,6 +950,7 @@ None.
 | LOG_FILE_SIZE | 5 | MB | — | Size of a log file before a new file starts |
 | LOG_FILE_COUNT | 5 | files | — | Old log files kept |
 | HEARTBEAT | 60 | s | client `watchdog.heartbeat_s` | Interval of the health line |
+| VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
 | RECORDING_ENABLED | true | — | client `debug.recording.enabled` | Recording of each voice connection on or off |
 | RECORDING_RETENTION | 30 | days | client `debug.recording.retention_days` | Age of a recording before it is deleted |
 | RECORDING_STORAGE_MAX | 500 | MB | client `debug.recording.storage_max_mb` | Maximum size of all recordings |
@@ -934,7 +978,7 @@ None.
 | OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
 | AGENT | `claude` | — | client `agents.default` | Default agent |
 | CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
-| DISCORD_USER | empty | — | client `discord.user` | The user of the Discord front end at the Agent Broker: a user ID of the Agent Broker (API of the Agent Broker, section 6.1.1). The local configuration of the host gives it. Empty stops the start |
+| DISCORD_USER | empty | — | client `discord.user` | The user of the Discord front end at the Agent Broker: a user ID of the Agent Broker. The local configuration of the host gives it. Empty stops the start |
 | WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new chat, for each agent |
 | AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
 | SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
