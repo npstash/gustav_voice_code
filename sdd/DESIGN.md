@@ -22,7 +22,11 @@
 | D-02 | AC-01, AC-02 |
 | D-03 | AC-04 |
 | D-04 | 5.2, KF-05 |
-| D-06 | none |
+| D-07 | 6.1, KF-12, 9.5 |
+| D-08 | 8.1, 8.7, 8.8 |
+| D-09 | 5.1, 6.1 |
+| D-10 | 8.5, 9.4 |
+| D-11 | 9.2 |
 | C-01 | 3, 9.3 |
 | C-02 | 9.1, 9.2 |
 | C-03 | 5.1, 6.1 |
@@ -169,7 +173,7 @@ flowchart TD
 - **App user:** A user of the user store (section 8.8). The owner is one of them. Speaks, types and maintains through the app.
 - **Android app:** The phone app of an app user. It logs in at livekit_bot and joins the LiveKit room of its user.
 - **Discord:** Carries the voice channel, the text channel, the log channel and the command channel.
-- **Reverse proxy:** The reverse proxy of the target host. It gives HTTPS with a public certificate for the login endpoint and for the signalling of the LiveKit server.
+- **Reverse proxy:** The reverse proxy of the target host: Traefik. It gives HTTPS with a public certificate for the login endpoint and for the signalling of the LiveKit server.
 - **LiveKit server:** The WebRTC server. It carries the audio and the data of each room. The deployment project of the target host holds it.
 - **STUN servers:** Public servers. The LiveKit server finds its public address with them. The app uses them for its own candidates.
 - **Audio service:** Changes each clip to text. On request, it tells who spoke.
@@ -218,7 +222,7 @@ flowchart TD
 | gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output and the history. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
 
 - The code of the container is Python: one package for each component, in `components/<component>/src/`.
-- The container runs on the target machine in the Docker network `gustav` of the gustav services.
+- The container runs on the target machine in two Docker networks: `gustav`, the network of the gustav services, and `edge`, the network of the reverse proxy.
 - It has its own Docker image, configuration files, state folder, log file and watchdog.
 - Docker Compose defines the container with the restart policy `unless-stopped` (section 9.2).
 
@@ -1935,7 +1939,7 @@ flowchart TD
             AS["Audio service container<br/><i>other project</i>"]
             LK["LiveKit server container<br/><i>deployment project</i>"]
         end
-        subgraph BR["Docker, network of the reverse proxy"]
+        subgraph BR["Docker network edge, also with gustav_voice_code and the LiveKit server"]
             CA["Reverse proxy container<br/><i>deployment project</i>"]
         end
         K["Credential daemon<br/><i>host daemon of maya-creds</i>"]
@@ -1967,12 +1971,12 @@ flowchart TD
 
 - `compose.yaml` of gustav_voice_code defines the container `gustav_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
 - The image holds the code. A restart of the container does not update the code.
-- The container is in the Docker network `gustav` of the gustav services. It publishes no port. It has no GPU device and no CPU limit.
+- The container is in the Docker networks `gustav` and `edge`. `gustav` is the network of the gustav services. `edge` is the network of the reverse proxy. The container publishes no port. It has no GPU device and no CPU limit.
 - The voice client connects to the Agent Broker at BROKER_URL (`http://gustav_agent_broker:38443`), with no TLS. It connects to the audio service at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`). The names are the container names in the network `gustav`.
 - The container runs as the service user `gustav`: `SERVICE_USER` of `config/service.env` in the folder of gustav_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustav_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.
 - Connections to public services (Discord, Hugging Face) use the certificate check of the OS through `truststore`.
-- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`0.0.0.0`): each address of the container. The reverse proxy of the host reaches it through a Docker network that both containers are in. The reverse proxy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
+- livekit_bot listens on LOGIN_PORT (38447) on each address of LOGIN_LISTEN (`0.0.0.0`): each address of the container. The reverse proxy of the host reaches it through the Docker network `edge`. The reverse proxy is the trusted proxy of the endpoint: the local file gives LOGIN_TRUSTED_PROXIES (section 9.5).
 - livekit_bot connects to the LiveKit server at LIVEKIT_URL (`ws://livekit:7880`) and to its UDP media port.
 
 | Mount (host → container) | Access |
@@ -2034,12 +2038,12 @@ The LiveKit server is an external image. The deployment project of the target ho
 | Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container |
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
-- The reverse proxy reaches LOGIN_PORT and the signalling port through a Docker network that it shares with the containers. No port of the host is published for them.
-- livekit_bot sees the address of the container of the reverse proxy in its Docker network as the sender of each login. LOGIN_TRUSTED_PROXIES of the host holds the subnet of that Docker network. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
+- The reverse proxy reaches LOGIN_PORT and the signalling port through the Docker network `edge`. The containers `gustav_voice_code` and `livekit` are in it. No port of the host is published for them.
+- livekit_bot sees the address of the container of the reverse proxy in the network `edge` as the sender of each login. LOGIN_TRUSTED_PROXIES of the host holds the subnet of the network `edge`. It is not the one address of the container: Docker can give the container another address of the subnet at a restart.
 - A CDN proxy can be in front of the reverse proxy for the host name of the login. Then LOGIN_TRUSTED_PROXIES also holds the address ranges of that CDN proxy, and the reverse proxy keeps `X-Forwarded-For` only from these ranges. From each other sender, the reverse proxy replaces the header with the address of the sender.
-- The configuration of the host gives the subnet two times, with the same value: to the Docker network of the reverse proxy, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
+- The configuration of the host gives the subnet two times, with the same value: to the network `edge`, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
 - A check after a deploy: the INFO line of the start of the endpoint names the trusted proxies, and a login gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its network is missing in LOGIN_TRUSTED_PROXIES.
-- Each container of this Docker network, and each process of the host that sends from an address of the subnet, can give an address in the header (DESIGN-OI-04).
+- Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (DESIGN-OI-04).
 - Not verified on the target host: the address that a login counts. No log line shows it.
 - The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
@@ -2053,7 +2057,7 @@ The LiveKit server is an external image. The deployment project of the target ho
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
   - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
   - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
-  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the Docker network of the reverse proxy, or a process of the host with an address of that network.
+  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the network `edge`, or a process of the host with an address of that network.
   - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
   - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - **DESIGN-OI-06** — Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).

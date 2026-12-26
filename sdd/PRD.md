@@ -77,7 +77,11 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **D-02** — The communication must be smooth: the time from speech to command and the time from reply to speech are short.
 - **D-03** — The user speaks in a moving car. The noise of the car is in the audio.
 - **D-04** — The owner has no access to the machine while the system runs. The maintenance is remote.
-- **D-06** — The system has a few users. Each user has own conversations. PRD-OI-05
+- **D-07** — The system is reachable from the internet.
+- **D-08** — Several persons use one system.
+- **D-09** — The microphone hears each person near it.
+- **D-10** — The system holds secrets of other systems. No image, repository file, log or client gets them.
+- **D-11** — A fault in the system container must not give access to the host.
 
 ## 7. Constraints
 
@@ -92,4 +96,3 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **PRD-OI-02** — [#33](https://github.com/npstash/gustav_voice_code/issues/33): the owner fills the section "Out of scope" later.
 - **PRD-OI-03** — [#34](https://github.com/npstash/gustav_voice_code/issues/34): the current state of the metric "An app created hands-free by voice".
 - **PRD-OI-04** — [#5](https://github.com/npstash/gustav_voice_code/issues/5): a measurement of the time from speech to command with the audio service.
-- **PRD-OI-05** — [#79](https://github.com/npstash/gustav_voice_code/issues/79): the driver D-06 is an assumption about scale. It must go, with the design that depends on it.
