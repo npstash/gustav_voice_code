@@ -1,20 +1,8 @@
 # Software Requirements Specification (SRS) — Voice Code
 
-The required behaviour of Voice Code. The container is the **voice client** with two front ends: the Discord bot (discord_bot) and the LiveKit front end of the Android app (livekit_bot). See [DESIGN.md](DESIGN.md), section 4. The agents are behind the Agent Broker. Their own designs give their behaviour. The voice client uses the agents through the Agent Broker and the speech to text of the audio service ([DESIGN.md](DESIGN.md), section 3). The app is the project gustav_voice_code_android. Its own SRS gives its views.
-
-Terms:
-
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user (REQ-162).
-- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
-- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
-- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation (REQ-155).
-- **User:** a person or a client program that voice code knows by a user ID (REQ-168).
-- **Current agent:** the agent that a conversation uses (REQ-140).
+**SDD template version:** 2
 
 **Requirement format:** Structured
-
-Values are uppercase names. Their defaults are in [Default values](#default-values), in [DESIGN.md](DESIGN.md#12-default-values), or in the document that the table names.
 
 ---
 
@@ -240,7 +228,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 
 #### REQ-044 — Language of the messages
 
-- **Basic Flow:** The voice client shall speak its own messages in the current language of the conversation. The texts are in [DESIGN.md](DESIGN.md), section 8.3.
+- **Basic Flow:** The voice client shall speak its own messages in the current language of the conversation.
 
 ## 2. Text interaction
 
@@ -312,7 +300,7 @@ Values are uppercase names. Their defaults are in [Default values](#default-valu
 #### REQ-065 — Edit the configuration
 
 - **Trigger:** The user sends a parameter number and a value in the configuration menu.
-- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot, as [DESIGN.md](DESIGN.md), section 6.1 says. The menu shows for each entry when a change applies.
+- **Basic Flow:** The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after Restart bot. The menu shows for each entry when a change applies.
 - **Exception Flow:** The voice client cannot start with the value, for example a model name that is not in `models` → the voice client refuses the value and keeps the old value.
 
 #### REQ-066 — Server configuration
@@ -846,6 +834,23 @@ Principles:
 
 ---
 
+## Story map
+
+| Story | Requirements |
+| --- | --- |
+| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, UI-01 |
+| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-076, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-095, REQ-096, REQ-100, REQ-101, REQ-102, REQ-103, REQ-104, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03, UI-04 |
+| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, UI-01, UI-02 |
+| no story | none |
+
+---
+
+## Open issues
+
+None.
+
+---
+
 ## Default values
 
 | Name | Default | Unit | Configuration key | Meaning |
@@ -923,3 +928,17 @@ Principles:
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
 | VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |
+| SEGMENTER_PROVIDER | `silero` | — | client; the implementation selects it | Segmenter provider |
+| AUDIO_SERVICE_URL | `http://gustav_audio_service:38445` | — | client `transcription.service_url` | Address of the audio service |
+| OWNER_IDENTITY | empty | — | client; the implementation selects it | Speaker identity of the owner in the results of the audio service; empty means no check |
+| OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
+| AGENT | `claude` | — | client `agents.default` | Default agent |
+| CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
+| DISCORD_USER | empty | — | client `discord.user` | The user of the Discord front end at the Agent Broker: a user ID of the Agent Broker (API of the Agent Broker, section 6.1.1). The local configuration of the host gives it. Empty stops the start |
+| WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new chat, for each agent |
+| AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
+| SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
+| AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
+| KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
+| LOGIN_LISTEN | `0.0.0.0` | — | livekit_bot `login.listen` | Addresses of the login endpoint; a list |
+| RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |
