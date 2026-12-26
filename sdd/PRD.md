@@ -1,12 +1,22 @@
-# Product Requirements Document (Living PRD) — Voice Code
+# Product Requirements Document (PRD) — Voice Code
 
-Change the stable core of this document only through a pull request. User stories are GitHub Issues. They are linked below.
+**SDD template version:** 2
 
 ## 1. Goal and context
 
 - **Problem:** The owner cannot develop software while driving. A coding agent needs a keyboard and a screen.
-- **Why now:** **MISSING:** the reason to do this now ([#32](https://github.com/npstash/gustav_voice_code/issues/32)).
+- **Why now:** PRD-OI-01
 - **Vision:** Speak to a coding agent while you drive, and hear the result. The communication is smooth and clear enough to develop software hands-free, by voice only.
+
+### Terms
+
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
+- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
+- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
+- **User:** a person or a client program that voice code knows by a user ID.
+- **Current agent:** the agent that a conversation uses.
 
 ## 2. Target group
 
@@ -18,9 +28,9 @@ Change the stable core of this document only through a pull request. User storie
 
 | Metric | Current state | Target |
 | :-: | :-: | :-: |
-| An app created hands-free by voice, from the design to the implementation | **MISSING** ([#34](https://github.com/npstash/gustav_voice_code/issues/34)) | 1 app, a complete success |
-| Time from speech to command | **MISSING:** a measurement with the audio service ([#5](https://github.com/npstash/gustav_voice_code/issues/5)). Before the audio service, with Whisper in the voice client: 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, tests on the target machine, 2026-10-28) | QAS-001 |
-| Time from reply to speech | 0.18–0.28 s to the first sentence (median, tests on the target machine, 2026-10-28) | QAS-002 |
+| An app created hands-free by voice, from the design to the implementation | PRD-OI-03 | 1 app, a complete success |
+| Time from speech to command | PRD-OI-04. Before the audio service, with Whisper in the voice client: 1.3–1.6 s for 10 s of speech, 0.9–2.0 s for 24–30 s of speech (median, tests on the target machine, 2026-10-28) | At most 1 s for 10 s of speech, at most 2 s for 30 s of speech |
+| Time from reply to speech | 0.18–0.28 s to the first sentence (median, tests on the target machine, 2026-10-28) | At most 0.25 s |
 
 ## 4. Scope
 
@@ -40,29 +50,40 @@ Change the stable core of this document only through a pull request. User storie
 
 ### Out of scope (non-goals)
 
-**MISSING:** the owner fills this section later ([#33](https://github.com/npstash/gustav_voice_code/issues/33)).
+PRD-OI-02
 
-## 5. Functional requirements
+## 5. User stories
 
-Write the required behaviour of the system as requirements in [SRS.md](SRS.md).
+### S-01 — Voice conversation with a coding agent
 
-## 6. Non-functional requirements
+As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive.
 
-Write measurable quality attributes as scenarios in [QAS.md](QAS.md). Each line links to its QAS.
+### S-02 — Remote maintenance
 
-- **Performance:** QAS-001, QAS-002, QAS-003, QAS-014
-- **Security:** QAS-011
-- **Scalability:** A few users, each with own conversations: QAS-015
-- **Availability:** QAS-007, QAS-008, QAS-017
-- **Reliability:** QAS-004, QAS-015, QAS-018
-- **Testability:** QAS-013
+As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine.
 
-## 7. User stories (living layer — GitHub Issues)
+### S-03 — Own Android app
 
-Add them progressively. Each entry links to its issue.
+As a user, I talk with a coding agent through my own Android app, with my own conversation and history.
 
-| # | Story | Requirements | Link |
-| :-: | :-: | :-: | :-: |
-| 1 | As the owner, I talk hands-free with a coding agent by voice, so that I can develop software while I drive. | REQ-001 to REQ-053, REQ-138 to REQ-145, REQ-154, REQ-159 to REQ-161 | [#16](https://github.com/npstash/gustav_voice_code/issues/16) |
-| 2 | As the owner, I do maintenance actions and troubleshooting remotely, so that the system stays usable without access to the machine. | REQ-054 to REQ-105, REQ-152, REQ-153, REQ-155 to REQ-158 | — |
-| 3 | As a user, I talk with a coding agent through my own Android app, with my own conversation and history. | REQ-162 to REQ-193, REQ-195 | — |
+## 6. Drivers
+
+- **D-01** — The owner drives. Commands and replies need no hands and no screen.
+- **D-02** — The communication must be smooth: the time from speech to command and the time from reply to speech are short.
+- **D-03** — The user speaks in a moving car. The noise of the car is in the audio.
+- **D-04** — The owner has no access to the machine while the system runs. The maintenance is remote.
+- **D-05** — The tests of the system run without Discord, without audio and without secrets.
+- **D-06** — The system has a few users. Each user has own conversations.
+
+## 7. Constraints
+
+- **C-01** — All components are free. Discord is the only remote service of Voice Code for the conversation. The clients of the LiveKit rooms use public STUN servers. GitHub and Hugging Face are used only for git and for model downloads.
+- **C-02** — The system runs on one Ubuntu Server machine, in Docker containers.
+- **C-03** — The system uses the agents only through the Agent Broker.
+
+## 8. Open issues
+
+- **PRD-OI-01** — [#32](https://github.com/npstash/gustav_voice_code/issues/32): the reason to do this now.
+- **PRD-OI-02** — [#33](https://github.com/npstash/gustav_voice_code/issues/33): the owner fills the section "Out of scope" later.
+- **PRD-OI-03** — [#34](https://github.com/npstash/gustav_voice_code/issues/34): the current state of the metric "An app created hands-free by voice".
+- **PRD-OI-04** — [#5](https://github.com/npstash/gustav_voice_code/issues/5): a measurement of the time from speech to command with the audio service.
