@@ -727,7 +727,7 @@ Owner check:
 - A known address of a user ID is the address of a login of that user ID that succeeded. livekit_bot keeps the last LOGIN_KNOWN_ADDRESSES_MAX (20) of each user ID.
 - A login with `429` is not checked with the user store, counts nothing and does not extend a block or a limit. During a limit, a failed login from a known address counts only for the address.
 - A login that succeeds changes no count. Thus a user cannot clear the count of an address for guesses of the password of another user ID.
-- An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table "The answer to a login in each state" shows each case; the remaining risk is in REQ-170 and in DESIGN-OI-04.
+- An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table "The answer to a login in each state" shows each case.
 - The counts and the blocks of the addresses hold at most LOGIN_TRACKED_MAX (100000) addresses. The counts and the limits of the user IDs hold at most LOGIN_TRACKED_MAX (100000) user IDs. An ended entry goes at the next login. When one of the two is full, its oldest count goes, then its oldest block or limit. The count and the limit of a user ID of the user store always stay.
 - The log is the audit record of the logins. It gets each login that succeeds at INFO with its user ID. It gets the start of a block at WARNING with the address, and the start of a limit at WARNING with the user ID. No other line holds the address of a client. It never gets a password or a token.
 - A log line holds a user ID only when the user store has it: a person can type a password into the field of the user ID. For each other user ID the line has the text `an unknown user ID`.
@@ -891,6 +891,7 @@ When a change applies:
 #### Known limits
 
 - livekit_bot, login endpoint, limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds.
+- livekit_bot, login endpoint, limit of failed logins: the limit counts the failed logins by address and by user ID. It does not stop each guess of a password, and it can refuse a user. REQ-170 lists the remaining risk; the design accepts it.
 - LiveKit server, media: the app has a media path only on a network that passes UDP to the media port (DC-03, section 9.5). The design has no TCP path and no TURN path for the media.
 
 ### 6.2 Component interfaces
@@ -2044,7 +2045,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 - A CDN proxy can be in front of the reverse proxy for the host name of the login. Then LOGIN_TRUSTED_PROXIES also holds the address ranges of that CDN proxy, and the reverse proxy keeps `X-Forwarded-For` only from these ranges. From each other sender, the reverse proxy replaces the header with the address of the sender.
 - The configuration of the host gives the subnet two times, with the same value: to the network `edge`, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
 - A check after a deploy: the INFO line of the start of the endpoint names the trusted proxies, and a login gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its network is missing in LOGIN_TRUSTED_PROXIES.
-- Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (DESIGN-OI-04).
+- Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (section 6.1, "Known limits").
 - The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
@@ -2057,13 +2058,6 @@ The LiveKit server is an external image. The deployment project of the target ho
 
 - **DESIGN-OI-02** — [#62](https://github.com/npstash/gustav_voice_code/issues/62): the health line (REQ-093) has no design for these parts: the line of the voice client when discord_bot is off, the line of livekit_bot, and the configuration key of HEARTBEAT (60 s) for both.
 - **DESIGN-OI-03** — The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustav_voice_code/issues/44)).
-- **DESIGN-OI-04** — The remaining risk of the login limit (REQ-170, KF-12, [#56](https://github.com/npstash/gustav_voice_code/issues/56)):
-  - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
-  - A person with 4 or more addresses can keep a user ID limited to its known addresses. The user then cannot log in from a new address. After a restart of the process, no address is known.
-  - The clients of one shared address share its block. A person at a known address of a user ID is held only by the block of the address, and can see there that the user ID exists.
-  - Each sender in LOGIN_TRUSTED_PROXIES can give each address: a container in the network `edge`, or a process of the host with an address of that network.
-  - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
-  - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - **DESIGN-OI-06** — Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 - **DESIGN-OI-09** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): the key and the texts of the message for a command that the owner check rejects (REQ-143) have no design.
 
