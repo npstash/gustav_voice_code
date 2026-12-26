@@ -891,6 +891,7 @@ When a change applies:
 #### Known limits
 
 - livekit_bot, login endpoint, limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds.
+- LiveKit server, media: the app has a media path only on a network that passes UDP to the media port (DC-03, section 9.5). The design has no TCP path and no TURN path for the media.
 
 ### 6.2 Component interfaces
 
@@ -2044,10 +2045,13 @@ The LiveKit server is an external image. The deployment project of the target ho
 - The configuration of the host gives the subnet two times, with the same value: to the network `edge`, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
 - A check after a deploy: the INFO line of the start of the endpoint names the trusted proxies, and a login gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its network is missing in LOGIN_TRUSTED_PROXIES.
 - Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (DESIGN-OI-04).
-- Not verified on the target host: the address that a login counts. No log line shows it.
 - The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
+
+#### Known limits
+
+- The check after a deploy does not show the address that a login counts (section 6.1 gives the log lines). The block of an address needs the address of the client in `X-Forwarded-For` from each proxy.
 
 ## 10. Open issues
 
@@ -2061,7 +2065,6 @@ The LiveKit server is an external image. The deployment project of the target ho
   - A host with a proxy and an empty or wrong LOGIN_TRUSTED_PROXIES blocks no address: only the limit of each user ID holds, and each login gives a WARNING.
   - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - **DESIGN-OI-06** — Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
-- **DESIGN-OI-07** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
 - **DESIGN-OI-09** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): the key and the texts of the message for a command that the owner check rejects (REQ-143) have no design.
 
 ## 11. Default values
