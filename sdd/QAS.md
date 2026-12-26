@@ -4,14 +4,7 @@
 
 ## Terms
 
-- **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
-- **Current agent:** the agent that a conversation uses.
-- **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
-- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
-- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **User:** a person or a client program that voice code knows by a user ID.
-- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
+None.
 
 ---
 
@@ -74,9 +67,6 @@
 
 | PRD entry | Scenarios |
 | --- | --- |
-| S-01 | QAS-001, QAS-002, QAS-014 |
-| S-02 | none |
-| S-03 | QAS-001, QAS-002 |
 | D-01 | none |
 | D-02 | QAS-001, QAS-002 |
 | D-03 | QAS-014 |

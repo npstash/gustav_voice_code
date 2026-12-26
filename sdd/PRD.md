@@ -7,8 +7,10 @@
 - **Administrator:** a user with the administrator flag in the user store.
 - **Agent:** a coding agent that the Agent Broker gives by its name.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
 - **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
+- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
 - **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
 - **Status cue:** the latest status of the work of the agent, spoken while the agent works.
 - **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.

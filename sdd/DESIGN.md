@@ -4,35 +4,6 @@
 
 ## Terms
 
-- **Administrator:** a user with the administrator flag in the user store.
-- **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
-- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
-- **Command channel:** the Discord text channel for the commands that control and maintain the system.
-- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
-- **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
-- **Current agent:** the agent that a conversation uses.
-- **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
-- **Health line:** a log line that shows the state of the connections and of the conversations.
-- **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
-- **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
-- **Log channel:** the Discord text channel that shows the log.
-- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
-- **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
-- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
-- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
-- **Session stream:** the stream of the events of one agent session, from the Agent Broker.
-- **Sound 1:** the sound that the voice client plays when it starts to listen.
-- **Sound 2:** the sound that the voice client plays when it accepts an utterance.
-- **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
-- **Status cue:** the latest status of the work of the agent, spoken while the agent works.
-- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
-- **User:** a person or a client program that voice code knows by a user ID.
-- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
-- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
 - **Verified fake:** a fake of an API that the owner of the API supplies and tests against the contract of the API.
 
 ## 1. Constraints
@@ -43,10 +14,15 @@
 - **DC-02** — pip installs the Python dependencies. The image adds the system packages.
 - **DC-03** — The media path of the rooms is UDP only. ICE over TCP fails with the Android SDK of LiveKit 2.32.0.
 
-### 1.2 Constraint map
+### 1.2 PRD map
 
-| Constraint | DESIGN items |
+| Entry | DESIGN items |
 | --- | --- |
+| D-01 | none |
+| D-02 | AC-01, AC-02 |
+| D-03 | AC-04 |
+| D-04 | 5.2, KF-05 |
+| D-06 | none |
 | C-01 | 3, 9.3 |
 | C-02 | 9.1, 9.2 |
 | C-03 | 5.1, 6.1 |
@@ -596,7 +572,7 @@ flowchart TD
 
 - livekit_bot uses only the conversation API and the shared API of voice_client. Each behaviour of a conversation comes from voice_client.
 - livekit_bot keeps no state on disk. The login counts, the blocks, the limits and the known addresses are in memory: a restart of the process clears them.
-- The LiveKit Python SDK gives up after about 50 s of outage, and a room that it got back did not always carry the text streams (integration test of 2026-12-15). Thus the room link does not use its reconnect: when the SDK reports a broken connection, livekit_bot leaves the room, ends the connection of the conversation and joins again with its own loop.
+- The LiveKit Python SDK gives up after about 50 s of outage, and a room that it got back did not always carry the text streams (test with a real LiveKit server, 2026-12-15). Thus the room link does not use its reconnect: when the SDK reports a broken connection, livekit_bot leaves the room, ends the connection of the conversation and joins again with its own loop.
 - After a restart of the process, the list of the rooms is empty. livekit_bot joins a room again only at a login. The app sees that livekit_bot left the room and logs in again.
 - The track IDs change after a full reconnect. The audio in and the audio out attach again to the new tracks.
 
@@ -809,7 +785,7 @@ What a person gets:
 - Each Hello starts the connection again: the Welcome, then the start items with `seq` from 1. A second Hello on the same connection is allowed, e.g. after a reconnect of the SDK of the app, after the error `no_hello`, when the first item of a load did not come, or when livekit_bot joined the room again. A repeated Hello runs no command again and gives the start items of its own load only. The audio track `speech` stays.
 - Each accepted Hello gets a load number: `load` of the Welcome. One counter of the process gives the numbers; a number is never used again in the life of the process. Each content item carries the `load` of the Hello that was the last one when the item was made. livekit_bot sends no item of an earlier load after a new Hello: a sender of an earlier load stops. The app drops an item whose `load` is not the `load` of its last Welcome.
 - A new Hello ends the output that plays, as a replaced connection does (REQ-172): the output is not played again. Its reply is a history entry of the new load. The delivery result of a typed command of an earlier load is not sent; the command is a history entry of the new load.
-- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the integration test, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for the first Hello after a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot sends nothing again: the app can have no items, and a new Hello gives them. A second Hello with a known participant can come from an app that replaces it, and the events of the room can come after the Hello. Thus, when the known participant leaves in JOIN_EVENT_WAIT (10 s) after such a Hello, the connection stays and the start items wait for the join event. Without a join event in this time, the connection ends. A repeated Hello of the same app waits PRESENCE_GRACE (2 s) for its start items. A later join event is a new connection: it ends the earlier one and waits for its Hello (KF-09).
+- The LiveKit server tells livekit_bot the join of a participant some time after the join (about 3 s in the test with a real LiveKit server, with no STUN server). LiveKit sends a text stream only to a participant that the sender knows. Thus a Hello can come before the join event of its app. livekit_bot answers it at once and sends the start items when it knows the participant: at once for the first Hello after a join event in the last FRESH_PRESENCE (10 s); else after the next join event, at most JOIN_EVENT_WAIT (10 s) with no known participant and PRESENCE_GRACE (2 s) with an older one. A join event in JOIN_EVENT_WAIT (10 s) after a Hello is the participant of that Hello: it ends no connection. If the start items went before it, livekit_bot sends nothing again: the app can have no items, and a new Hello gives them. A second Hello with a known participant can come from an app that replaces it, and the events of the room can come after the Hello. Thus, when the known participant leaves in JOIN_EVENT_WAIT (10 s) after such a Hello, the connection stays and the start items wait for the join event. Without a join event in this time, the connection ends. A repeated Hello of the same app waits PRESENCE_GRACE (2 s) for its start items. A later join event is a new connection: it ends the earlier one and waits for its Hello (KF-09).
 - The SDK can give a call to livekit_bot after the leave event of its app. livekit_bot then knows an app only from a call, and no leave event comes for it. Thus an app that is known only from a call must get its join event in JOIN_EVENT_WAIT (10 s); each Hello starts this time again. Without the join event, the connection ends, no start item is sent and ROOM_KEEP (60 s) starts.
 - While livekit_bot is not in the room, e.g. it leaves a lost room, it refuses each call with `bad_request`: no item can follow a Welcome. The app sends Hello again.
 - A new entry waits for its history write before livekit_bot selects its load. Thus an entry that comes with no connection, and whose write ends after the history read of the next Hello, goes out as a new entry of that Hello. An entry that the read holds is not sent again.
@@ -844,7 +820,7 @@ What a person gets:
 
 - When a second device replaces a connection (KF-09), the conversation stays the same. Its agent session and its running command continue (REQ-172).
 - The order of the Hello of device 2, the leave of device 1 and the join event of device 2 can differ: section 6.1 gives the behaviour.
-- A join with an identity in the room ends the earlier participant: verified with LiveKit server 1.14.0 and two clients of the Python SDK (integration test of 2026-12-15).
+- A join with an identity in the room ends the earlier participant: verified with LiveKit server 1.14.0 and two clients of the Python SDK (test with a real LiveKit server, 2026-12-15).
 
 - The hold is the operation "Hold" of the conversation API (section 6.2.1). The channel `voice` of the conversation does the work (REQ-190).
 - The content items of the entries go to the app during the hold, as in KF-08. Only the speech is dropped.
