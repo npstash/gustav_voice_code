@@ -2,6 +2,24 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Agent:** a coding agent that the Agent Broker gives by its name.
+- **Agent Broker:** the external system that gives the agents by their names, with their sessions, chats, commands and events.
+- **App:** the Android app of the project gustav_voice_code_android.
+- **Audio service:** the external system that changes the audio of an utterance to text.
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Current agent:** the agent that a conversation uses.
+- **Guard:** the check that accepts a spoken command only if its text has a match of the guard phrase.
+- **Owner:** the developer who uses the coding agents and maintains the system.
+- **Owner check:** the check that accepts a spoken command only from the speaker identity of the owner.
+- **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
+- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
+- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
+- **User:** a person or a client program that voice code knows by a user ID.
+- **Utterance:** the audio of one spoken input of a user, from its first speech to the silence that ends it.
+- **Voice client:** the part of the system that does the voice work for each conversation: the component voice_client.
+
 ---
 
 ## QAS-001 — Time from speech to command
@@ -70,11 +88,11 @@
 | D-02 | QAS-001, QAS-002 |
 | D-03 | QAS-014 |
 | D-04 | none |
-| D-05 | QAS-013 |
 | D-06 | none |
 | C-01 | none |
 | C-02 | none |
 | C-03 | none |
+| C-04 | QAS-013 |
 
 ## Open issues
 

@@ -2,6 +2,12 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Health line:** a log line that shows the state of the connections and of the conversations.
+- **Segmenter:** the helper that finds the start and the end of each utterance in the audio of one speaker.
+
 ## 1. Requirements
 
 | Requirement | Container | Component | Module |
@@ -16,6 +22,7 @@
 | REQ-010 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-011 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-012 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
+| REQ-200 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-013 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-013 | gustav_voice_code | settings | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` |
 | REQ-014 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
@@ -31,8 +38,8 @@
 | REQ-023 | gustav_voice_code | transcriber | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` |
 | REQ-161 | gustav_voice_code | voice_client | `components/voice_client/src/gustav_voice_code_voice_client/filters.py` |
 | REQ-161 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
-| REQ-143 | gustav_voice_code | owner check | — |
-| REQ-145 | gustav_voice_code | segmenter | — |
+| REQ-143 | gustav_voice_code | owner check | TRACE-OI-01 |
+| REQ-145 | gustav_voice_code | segmenter | TRACE-OI-02 |
 | REQ-021 | gustav_voice_code | guard | `components/voice_client/src/gustav_voice_code_voice_client/guard.py` |
 | REQ-021 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-025 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
@@ -131,6 +138,7 @@
 | REQ-105 | gustav_voice_code | config | `components/voice_client/src/gustav_voice_code_voice_client/config.py` |
 | REQ-104 | gustav_voice_code | credentials | `components/voice_client/src/gustav_voice_code_voice_client/credentials.py` |
 | REQ-104 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
+| REQ-199 | gustav_voice_code | — | — |
 | REQ-155 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
 | REQ-155 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-156 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |

@@ -2,21 +2,30 @@
 
 **SDD template version:** 2
 
+## Terms
+
+- **Administrator:** a user with the administrator flag in the user store.
+- **Agent:** a coding agent that the Agent Broker gives by its name.
+- **Agent Broker:** the external system that gives the agents by their names, with their sessions, chats, commands and events.
+- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
+- **App:** the Android app of the project gustav_voice_code_android.
+- **Audio service:** the external system that changes the audio of an utterance to text.
+- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
+- **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
+- **Owner:** the developer who uses the coding agents and maintains the system.
+- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
+- **Status cue:** the latest status of the work of the agent, spoken while the agent works.
+- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
+- **Text channel:** the Discord text channel for the typed commands, the replies and the notices of the conversation.
+- **User:** a person or a client program that voice code knows by a user ID.
+- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
+- **Voice client:** the part of the system that does the voice work for each conversation: the component voice_client.
+
 ## 1. Goal and context
 
 - **Problem:** The owner cannot develop software while driving. A coding agent needs a keyboard and a screen.
 - **Why now:** PRD-OI-01
 - **Vision:** Speak to a coding agent while you drive, and hear the result. The communication is smooth and clear enough to develop software hands-free, by voice only.
-
-### Terms
-
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
-- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
-- **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
-- **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
-- **User:** a person or a client program that voice code knows by a user ID.
-- **Current agent:** the agent that a conversation uses.
 
 ## 2. Target group
 
@@ -72,14 +81,14 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **D-02** — The communication must be smooth: the time from speech to command and the time from reply to speech are short.
 - **D-03** — The user speaks in a moving car. The noise of the car is in the audio.
 - **D-04** — The owner has no access to the machine while the system runs. The maintenance is remote.
-- **D-05** — The tests of the system run without Discord, without audio and without secrets.
-- **D-06** — The system has a few users. Each user has own conversations.
+- **D-06** — The system has a few users. Each user has own conversations. PRD-OI-05
 
 ## 7. Constraints
 
 - **C-01** — All components are free. Discord is the only remote service of Voice Code for the conversation. The clients of the LiveKit rooms use public STUN servers. GitHub and Hugging Face are used only for git and for model downloads.
 - **C-02** — The system runs on one Ubuntu Server machine, in Docker containers.
 - **C-03** — The system uses the agents only through the Agent Broker.
+- **C-04** — The automatic tests run on a GitHub runner. It has no Discord account, no audio device and no secret.
 
 ## 8. Open issues
 
@@ -87,3 +96,4 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **PRD-OI-02** — [#33](https://github.com/npstash/gustav_voice_code/issues/33): the owner fills the section "Out of scope" later.
 - **PRD-OI-03** — [#34](https://github.com/npstash/gustav_voice_code/issues/34): the current state of the metric "An app created hands-free by voice".
 - **PRD-OI-04** — [#5](https://github.com/npstash/gustav_voice_code/issues/5): a measurement of the time from speech to command with the audio service.
+- **PRD-OI-05** — [#79](https://github.com/npstash/gustav_voice_code/issues/79): the driver D-06 is an assumption about scale. It must go, with the design that depends on it.

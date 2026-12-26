@@ -3,10 +3,10 @@
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
 # maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.
 # A host mounts the socket folder /run/gustav of the credential daemon (compose.override.yaml of the host).
-# The base image floats: ARG BASE_IMAGE names it by tag. The release workflow pulls the tag and gives
-# BASE_IMAGE with the digest of the pulled image, so the label gustav.base.image records the digest.
+# ARG BASE_IMAGE names the base image by its tag and its digest: each build uses the image of the digest.
+# The label gustav.base.image records it. The owner changes the digest by hand.
 # Each build upgrades the apt packages from the live Ubuntu archive. For fixes of OS packages, release again.
-ARG BASE_IMAGE=ubuntu:26.04
+ARG BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 LABEL gustav.base.image=${BASE_IMAGE}
