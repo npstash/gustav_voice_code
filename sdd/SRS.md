@@ -430,25 +430,6 @@
 
 - **Basic Flow:** The system shall write a health line at DEBUG every HEARTBEAT (60 s). The voice client line shows the connection to the Agent Broker and the free memory. It shows the voice connection and the state of each conversation. The livekit_bot line shows the connection to the LiveKit server and the number of connections.
 
-### 4.3 Command-line mode
-
-#### REQ-095 — Command-line mode
-
-- **Basic Flow:** The voice client shall have a command-line mode. It loads no Discord library, no LiveKit library, no audio library and no model. It opens its own conversation for DISCORD_USER. In this mode, it shall give no maintenance channels, no configuration changes and no log output.
-
-#### REQ-096 — Commands from standard input
-
-- **Pre-condition:** The voice client is in the command-line mode.
-- **Basic Flow:**
-  1. The voice client shall read one command from each line of standard input and send it with the mode `text`.
-  2. The voice client shall print each event of the session stream as the event type and its JSON body.
-  3. The voice client shall wait for the end of the command before it sends the next command.
-
-#### REQ-100 — Live Agent Broker
-
-- **Pre-condition:** The voice client is in the command-line mode.
-- **Basic Flow:** The voice client shall connect to a live Agent Broker with its own configuration and credentials. It shall select the agent and the agent session as REQ-140 and REQ-142 say.
-
 ### 4.4 Configuration
 
 #### REQ-101 — Default and local values
@@ -867,14 +848,6 @@ Principles:
 - **Feedback:** —
 - **Realization:** The Discord log channel.
 
-### UI-04 — Command line
-
-- **Purpose:** Test the connection to an agent through the Agent Broker, without Discord and without audio.
-- **Shows:** Each event of the session stream as its type and JSON body (REQ-096).
-- **Actions:** Type one command on each line (REQ-096).
-- **Feedback:** The events of the session stream.
-- **Realization:** `run.sh cli` of the component process. It runs the command-line mode in a container of the system.
-
 ---
 
 ## Story map
@@ -882,9 +855,9 @@ Principles:
 | Story | Requirements |
 | --- | --- |
 | S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, UI-01 |
-| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03, UI-04 |
+| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03 |
 | S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, UI-01, UI-02 |
-| no story | REQ-076, REQ-095, REQ-096, REQ-100, REQ-104, REQ-199 |
+| no story | REQ-076, REQ-104, REQ-199 |
 
 ---
 

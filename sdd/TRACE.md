@@ -124,10 +124,6 @@ None.
 | REQ-087 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/start.py` |
 | REQ-092 | gustav_voice_code | logs | `components/voice_client/src/gustav_voice_code_voice_client/logs.py` |
 | REQ-093 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
-| REQ-095 | gustav_voice_code | cli | `components/voice_client/src/gustav_voice_code_voice_client/cli.py` |
-| REQ-095 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/__main__.py` |
-| REQ-096 | gustav_voice_code | cli | `components/voice_client/src/gustav_voice_code_voice_client/cli.py` |
-| REQ-100 | gustav_voice_code | cli | `components/voice_client/src/gustav_voice_code_voice_client/cli.py` |
 | REQ-101 | gustav_voice_code | config | `components/voice_client/src/gustav_voice_code_voice_client/config.py` |
 | REQ-101 | gustav_voice_code | settings | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` |
 | REQ-101 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/settings.py` |
@@ -230,8 +226,6 @@ None.
 | UI-02 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | UI-03 | gustav_voice_code | logchannel | `components/discord_bot/src/gustav_voice_code_discord_bot/logchannel.py` |
 | UI-03 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
-| UI-04 | gustav_voice_code | cli | `components/voice_client/src/gustav_voice_code_voice_client/cli.py` |
-| UI-04 | gustav_voice_code | process | `components/process/run.sh` |
 
 ## 2. Open issues
 

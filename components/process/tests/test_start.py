@@ -1,4 +1,5 @@
 """Tests of the start of the process: the configuration of all components and the front ends."""
+import ast
 import asyncio
 import logging
 import os
@@ -13,10 +14,9 @@ from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, fake_engines, point_settings_at
 
 from gustav_voice_code_process import settings, start
-from gustav_voice_code_voice_client import cli, logs
+from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_discord_bot import settings as discord_settings
 from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
 from gustav_voice_code_voice_client.credentials import Credentials
 
@@ -224,20 +224,40 @@ def test_sigterm_stops_each_front_end_and_the_process_ends_with_0(tmp_path: Path
     assert code == 0 and sorted(events[2:]) == ["discord ended", "discord stops", "livekit ended", "livekit stops"]
 
 
-def test_cli_stops_with_an_empty_discord_user(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    local = local_file(tmp_path, "server:\n  client_id: voice_code\n")
-    code = cli.main(load=lambda: settings.load(local_path=local), user=discord_settings.user)
-    err = capsys.readouterr().err
-    assert code == 1 and err.startswith("error ") and "discord.user is empty" in err
-
-
-def test_the_cli_path_of_the_process_loads_no_front_end_library_and_no_audio_library() -> None:
+def test_the_start_of_the_process_loads_no_front_end_library_and_no_audio_library() -> None:
     code = ("import sys, gustav_voice_code_process.start, gustav_voice_code_process.settings\n"
             "bad = [m for m in ('discord', 'livekit', 'numpy', 'soxr', 'onnxruntime', 'openvino', 'openvino_genai',"
             " 'piper', 'davey', 'nacl') if m in sys.modules]\n"
             "print(bad)\n")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
+
+
+def test_the_process_imports_only_the_front_end_start_of_a_front_end() -> None:
+    own = ("gustav_voice_code_process", "gustav_voice_code_voice_client")
+    source = Path(start.__file__).resolve().parent
+    modules: set[str] = set()
+    for path in sorted(source.glob("**/*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                modules.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
+                modules.add(node.module)
+    of_front_ends = sorted(name for name in modules
+                           if name.startswith("gustav_voice_code_") and name.split(".")[0] not in own)
+    assert of_front_ends == [f"{type(front).__module__}" for front in settings.FRONT_ENDS]
+    assert all(name.endswith(".frontend") for name in of_front_ends)
+
+
+def test_the_launcher_refuses_an_unknown_command(tmp_path: Path) -> None:
+    deploy = tmp_path / "containers" / "gustav_voice_code"
+    deploy.mkdir(parents=True)
+    (deploy / "compose.yaml").write_text("services: {}\n", encoding="utf-8")
+    launcher = Path(__file__).resolve().parents[1] / "run.sh"
+    result = subprocess.run([str(launcher), "other"], capture_output=True, text=True, check=False,
+                            env={**os.environ, "HOME": str(tmp_path)})
+    assert result.returncode == 2
+    assert result.stderr.strip() == "usage: run.sh test|qas|download"
 
 
 def test_each_launcher_is_executable() -> None:

@@ -1,8 +1,8 @@
-"""CI tests of the agent client and the command-line mode, with the verified fake of the Agent Broker."""
+"""CI tests of the agent client, with the verified fake of the Agent Broker."""
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -10,14 +10,11 @@ import pytest
 from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
-from maya_creds import CredentialStore
-from secrets_rig import CREDENTIALS
+from voice_rig import close_agent_client, start_agent_client
 
-from gustav_voice_code_voice_client import cli, logs, settings
+from gustav_voice_code_voice_client import logs, settings
 from gustav_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
-                                                        BrokerLink, DeliveryFailed, Event, StateFile,
-                                                        event_body,
-                                                        event_name)
+                                                        BrokerLink, DeliveryFailed, Event, StateFile)
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 
 WAIT_S = 5.0
@@ -42,9 +39,11 @@ class Setup:
         self.client: AgentClient | None = None
 
     def make_client(self) -> AgentClient:
-        self.client = AgentClient.http(
-            self.broker.url, USERNAME, PASSWORD, "voice_code", self.state_path, "claude",
-            lambda: self.agent_settings, user=USER, conversation=KEY, reconnect_s=0.2,
+        link = BrokerLink.http(url=self.broker.url, username=USERNAME, password=PASSWORD, client_id="voice_code",
+                               reconnect_s=0.2)
+        self.client = AgentClient(
+            link, StateFile(self.state_path).conversation(key=KEY), "claude",
+            lambda: self.agent_settings, user=USER,
             on_event=self.events.append, on_connection=self.connections.append)
         return self.client
 
@@ -91,7 +90,7 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
             await scenario(setup)
         finally:
             if setup.client is not None:
-                await setup.client.close()
+                await close_agent_client(client=setup.client)
             await setup.broker.stop()
 
     asyncio.run(main())
@@ -101,7 +100,7 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
 async def started(setup: Setup) -> AgentClient:
     """Start the client and wait for the first state of its session and for the read of the session at the connect."""
     client = setup.make_client()
-    await client.start()
+    await start_agent_client(client=client)
     await client.wait_state(lambda s: s is not None, WAIT_S)
     await until(lambda: any(r.method == "GET" and r.path == f"/agents/{client.agent}/sessions/{client.session_id}"
                             for r in setup.broker.requests))
@@ -151,7 +150,7 @@ def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_pa
         assert first_chat in setup.broker.chats and setup.broker.owner(chat_id=first_chat) is None   # it stays
         await until(lambda: any(isinstance(e, ChatEvent) for e in setup.events))
         assert setup.broker.stream_connects[session_id] == 1 and setup.broker.open_streams(session_id) == 1
-        await client.close()
+        await close_agent_client(client=client)
         setup.agent_settings = AgentSettings(system_prompt="Speak long.")
         again = await started(setup)                            # a restart: the stored session gets the new text
         assert again.session_id == session_id and again.chat_id == chat.id and len(setup.creates()) == 1
@@ -215,7 +214,7 @@ def test_each_new_chat_gets_the_kit_command_one_time(tmp_path: Path) -> None:
         assert setup.commands()[3]["text"] == "next"                    # the older chat got no kit command
         setup.broker.change_chat(session_id=session_id, chat_id=made)   # a chat that has the kit command already
         await until(lambda: client.chat_id == made)
-        await client.close()
+        await close_agent_client(client=client)
         again = await started(setup)                                    # a restart: the stored session and its chat
         assert again.session_id == session_id and again.chat_id == made
         await again.send_command("after the restart", "text")
@@ -252,7 +251,7 @@ def test_the_first_command_follows_the_kit_command(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         answer_each_command(setup=setup)
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         await client.send_command("first", "text", timeout_s=WAIT_S)    # at once, before the session connects
         assert [c["text"] for c in setup.commands()] == [KITS.kit_command, "first"]
 
@@ -294,7 +293,7 @@ def test_new_chat_without_a_session_creates_one_session_with_one_chat(tmp_path: 
     async def scenario(setup: Setup) -> None:
         setup.broker.fail_next = (503, "agent_unavailable")     # no session at the start
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         assert client.session is None and setup.creates() == []
         chat = await client.new_chat()
         assert client.session_id is not None and client.chat_id == chat.id
@@ -391,9 +390,7 @@ def test_chat_event_changes_the_current_chat_and_goes_to_the_log(tmp_path: Path)
         finally:
             logging.getLogger(logs.ROOT).removeHandler(handler)
         event = next(e for e in setup.events if isinstance(e, ChatEvent))
-        assert event_name(event) == "chat"
-        body = event_body(event)["chat"]
-        assert isinstance(body, dict) and body["id"] == new and body["created_at"] == "2026-11-16T10:00:00+00:00"
+        assert event.chat.id == new
         lines = [r.getMessage() for r in records if r.levelno == logging.INFO and new in r.getMessage()]
         assert lines and "voice_code_workspace" in lines[0]
 
@@ -461,9 +458,9 @@ def test_an_older_read_of_the_session_does_not_overwrite_a_newer_chat(tmp_path: 
         broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code",
                             reconnect_interval=0.2)
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
-                             lambda: setup.agent_settings, user=USER, owns_link=True)
+                             lambda: setup.agent_settings, user=USER)
         setup.client = client
-        await client.start()
+        await start_agent_client(client=client)
         await client.wait_state(lambda s: s is not None, WAIT_S)
         session_id = client.session_id
         assert session_id is not None
@@ -549,9 +546,9 @@ def test_a_session_of_another_user_is_replaced_also_when_the_broker_is_down_at_t
                               reconnect_interval=0.2)
         broker.failures = 3                                          # the open, the connect, the first check
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
-                             lambda: setup.agent_settings, user=USER, on_event=setup.events.append, owns_link=True)
+                             lambda: setup.agent_settings, user=USER, on_event=setup.events.append)
         setup.client = client
-        await client.start()
+        await start_agent_client(client=client)
         assert client.session_id == session_id and client.state is None      # the user is not known yet
         await client.send_command("run the tests", "text", timeout_s=WAIT_S)
         assert client.session_id not in (None, session_id) and session_id not in setup.broker.sessions
@@ -633,7 +630,7 @@ def test_delivery_to_an_unreachable_agent_gives_notices_then_fails(tmp_path: Pat
     async def scenario(setup: Setup) -> None:
         setup.broker.stream_status = 503
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         waits: list[str] = []
         with pytest.raises(DeliveryFailed) as failed:
             await client.send_command("x", "voice", on_wait=waits.append, timeout_s=0.7, notice_s=0.2)
@@ -796,49 +793,3 @@ def test_broker_log_event_goes_to_the_caller_and_not_to_the_log(tmp_path: Path) 
         assert not [r for r in records if "it failed" in r.getMessage()]
 
     run(tmp_path, scenario)
-
-
-async def lines_of(*items: str) -> AsyncIterator[str]:
-    for item in items:
-        yield item + "\n"
-
-
-def test_cli_conversation(tmp_path: Path, store: CredentialStore) -> None:
-    out: list[str] = []
-    err: list[str] = []
-    codes: list[int] = []
-
-    async def scenario(setup: Setup) -> None:
-        client = setup.make_client()
-
-        async def agent() -> None:
-            """Answer each command: a reply, then the state idle."""
-            answered = 0
-            while True:
-                await asyncio.sleep(0.02)
-                commands = setup.commands()
-                if len(commands) > answered and client.session is not None:
-                    session_id = client.session.session_id
-                    command = commands[answered]
-                    answered += 1
-                    setup.broker.sessions[session_id]["state"] = "idle"
-                    setup.broker.push(session_id, "reply", {
-                        "agent": "claude", "session": session_id, "command_id": command["id"],
-                        "message": f"done: {command['text']}", "language": "en"})
-                    setup.broker.push(session_id, "state", {"agent": "claude", "session": session_id,
-                                                            "state": "idle"})
-
-        task = asyncio.create_task(agent())
-        conf = settings.load(local_path=None)
-        try:
-            codes.append(await cli.run(conf, CREDENTIALS, store, lines_of("first", "", "second"), out.append,
-                                       err.append, user=USER, command_timeout_s=WAIT_S, client=client))
-        finally:
-            task.cancel()
-        setup.client = None     # cli.run closed it
-
-    run(tmp_path, scenario)
-    assert codes == [0] and err == []
-    replies = [json.loads(line.partition(" ")[2])["message"] for line in out if line.startswith("reply ")]
-    assert replies == ["done: first", "done: second"]
-    assert out[0].startswith("state ")

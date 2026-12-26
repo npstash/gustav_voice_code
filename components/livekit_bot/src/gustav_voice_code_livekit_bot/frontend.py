@@ -28,7 +28,7 @@ class LivekitBot:
 
     def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
                  server: RoomServer | None = None, users: UserStore | None = None, alone: bool = False):
-        # The token library and the SDK load only here: the command-line mode does not need them.
+        # The token library and the SDK load only here: a process without this front end does not load them.
         from .login import LoginEndpoint, LoginLimit
         from .rooms import RoomLink
         from .tokens import TokenMaker

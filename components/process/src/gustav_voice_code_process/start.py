@@ -10,8 +10,7 @@ import asyncio
 import signal
 from collections.abc import Sequence
 
-from gustav_voice_code_discord_bot import settings as discord_settings
-from gustav_voice_code_voice_client import cli, gitinfo, logs
+from gustav_voice_code_voice_client import gitinfo, logs
 from gustav_voice_code_voice_client.client import VoiceClient, download_main as voice_download_main, prepare
 from gustav_voice_code_voice_client.config import ConfigFile
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
@@ -100,11 +99,6 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - write the cause to the log, then let Docker restart
         log_watchdog.exception("The process stopped with an error")
         return 1
-
-
-def cli_main() -> int:
-    """The command-line mode, with the configuration of the process and DISCORD_USER as its user."""
-    return cli.main(load=settings.load, user=discord_settings.user)
 
 
 def download_main() -> int:

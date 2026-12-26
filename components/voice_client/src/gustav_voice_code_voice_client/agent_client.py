@@ -11,12 +11,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import datetime
-import enum
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from gustav_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
                                         ChatInUseError, CommandMode, ErrorCode, ExistingChat,
@@ -49,35 +46,6 @@ type Event = SessionEvent | BrokerEvent
 type EventHandler = Callable[[Event], Awaitable[None] | None]
 type ConnectionHandler = Callable[[bool], Awaitable[None] | None]
 type BrokerHandler = Callable[[BrokerEvent], Awaitable[None] | None]
-
-
-EVENT_NAMES: dict[type[object], str] = {StateEvent: "state", StatusEvent: "status", ReplyEvent: "reply",
-                                NoticeEvent: "notice", ChatEvent: "chat", LogEvent: "log"}
-
-
-def event_name(event: Event) -> str:
-    """The type of an event in the message schema, e.g. reply."""
-    return EVENT_NAMES[type(event)]
-
-
-def _json_value(value: object) -> JsonValue:
-    """A field as a JSON value. Enums give their value, times give ISO 8601, a nested object gives an object."""
-    if isinstance(value, enum.Enum):
-        return _json_value(value=value.value)
-    if isinstance(value, datetime.datetime):
-        return value.isoformat()
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(key): _json_value(value=item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_value(value=item) for item in value]
-    return str(value)
-
-
-def event_body(event: Event) -> dict[str, JsonValue]:
-    """The fields of an event as JSON values. Enums give their value, times give ISO 8601."""
-    return {key: _json_value(value=value) for key, value in dataclasses.asdict(event).items()}
 
 
 def clean_event[T](event: T) -> T:
@@ -273,7 +241,6 @@ class AgentClient:
     the Agent Broker: the user of each new session.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
-    ``owns_link``: the agent selection starts and closes the broker link, e.g. in the command-line mode.
     """
 
     def __init__(
@@ -286,12 +253,10 @@ class AgentClient:
         user: str,
         on_event: EventHandler | None = None,
         on_connection: ConnectionHandler | None = None,
-        owns_link: bool = False,
     ):
         self.link = link
         self.broker = link.broker
         self.stored = stored
-        self._owns_link = owns_link
         self.default_agent = default_agent
         self.settings = settings
         self.user = user
@@ -316,17 +281,6 @@ class AgentClient:
         self._selecting: set[str] = set()        # the chats that this client selects now; they get no kit command
         # False: the user of the stored session is not known yet, e.g. the broker did not answer at the open.
         self._verified = True
-
-    @classmethod
-    def http(cls, url: str, username: str, password: str, client_id: str, state_path: Path,
-             default_agent: str, settings: Callable[[], AgentSettings], *, user: str, conversation: str,
-             reconnect_s: float = 5.0, on_event: EventHandler | None = None,
-             on_connection: ConnectionHandler | None = None) -> AgentClient:
-        """An agent selection with its own broker link, for a program with one conversation."""
-        link = BrokerLink.http(url=url, username=username, password=password, client_id=client_id,
-                               reconnect_s=reconnect_s)
-        return cls(link, StateFile(state_path).conversation(key=conversation), default_agent, settings, user=user,
-                   on_event=on_event, on_connection=on_connection, owns_link=True)
 
     @property
     def session_id(self) -> str | None:
@@ -355,8 +309,6 @@ class AgentClient:
         self.agent = self.stored.agent or self.default_agent
         self.link.unsubscribe(self._broker_event)      # a second start after a failure
         self.link.subscribe(self._broker_event)
-        if self._owns_link:
-            self.link.start()
         try:
             await self._open_session()
         except BrokerError as exc:
@@ -369,9 +321,7 @@ class AgentClient:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         self.link.unsubscribe(self._broker_event)
-        if self._owns_link:
-            await self.link.close()
-        elif self.session is not None:
+        if self.session is not None:
             with contextlib.suppress(BrokerError):
                 await self.session.close()
 
@@ -959,5 +909,5 @@ class AgentClient:
 
 
 __all__ = ["AgentBusyError", "AgentChatGoneError", "AgentChatInUseError", "AgentClient", "AgentClientError",
-           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent",
+           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "LogEvent",
            "NoticeEvent", "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]

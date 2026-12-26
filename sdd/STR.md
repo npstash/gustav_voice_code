@@ -6,8 +6,8 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 30e7202bf53b |
-| Version of the image gustav_voice_code | 0.4.4 |
+| Commit | 4b139180dd5f |
+| Version of the image gustav_voice_code | 0.5.0 |
 | Date of the test run | 2026-12-26 |
 
 ## 2. Results
@@ -37,10 +37,10 @@ The values are the union of the test runs of the four components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/` | 33 % |
 | `components/livekit_bot/` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/` | 92 % |
-| `components/process/` | 85 % |
-| `components/process/src/gustav_voice_code_process/` | 85 % |
-| `components/voice_client/` | 87 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/` | 87 % |
+| `components/process/` | 88 % |
+| `components/process/src/gustav_voice_code_process/` | 88 % |
+| `components/voice_client/` | 88 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/` | 88 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/` | 99 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/__init__.py` | 100 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/audio.py` | 0 % |
@@ -66,10 +66,9 @@ The values are the union of the test runs of the four components.
 | `components/process/src/gustav_voice_code_process/__init__.py` | 100 % |
 | `components/process/src/gustav_voice_code_process/__main__.py` | 0 % |
 | `components/process/src/gustav_voice_code_process/settings.py` | 100 % |
-| `components/process/src/gustav_voice_code_process/start.py` | 89 % |
+| `components/process/src/gustav_voice_code_process/start.py` | 90 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/__init__.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` | 91 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/cli.py` | 67 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 65 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 88 % |

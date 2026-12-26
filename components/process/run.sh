@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Commands of gustav_voice_code.
 #   run.sh test [pytest args]   in a venv: install the dev requirements and run the tests (CI)
-#   run.sh cli                  on the host: the command-line mode in the container of the deploy folder
 #   run.sh qas [pytest args]    on the host, in the container: the tests on the target machine of voice_client,
 #                               then the bot flow tests of discord_bot. The pytest args go to both runs.
 #   run.sh download             on the host: only the model download, in the container
@@ -42,7 +41,6 @@ fi
 deploy_dir="${HOME:?HOME is not set}/containers/gustav_voice_code"
 [[ -f "$deploy_dir/compose.yaml" ]] || { echo "run.sh: no deploy folder $deploy_dir: deploy first" >&2; exit 1; }
 case "${1:-}" in
-    cli) exec docker compose --project-directory "$deploy_dir" run --rm voice_code cli ;;
     download) exec docker compose --project-directory "$deploy_dir" run --rm voice_code download ;;
     qas)
         shift
@@ -58,5 +56,5 @@ case "${1:-}" in
         flow=$?
         (( target == 0 && flow == 0 )) || exit 1
         exit 0 ;;
-    *) echo "usage: run.sh test|cli|qas|download" >&2; exit 2 ;;
+    *) echo "usage: run.sh test|qas|download" >&2; exit 2 ;;
 esac
