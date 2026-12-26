@@ -1,5 +1,6 @@
 # ADR-20261214-conversations_livekit_bot: Conversations, users and a LiveKit front end for an Android app
 
+- SDD template version: 2
 - ADL entry: `20261214-16` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: c718619be270
