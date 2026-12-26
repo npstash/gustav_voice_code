@@ -6,20 +6,15 @@
 
 - **Administrator:** a user with the administrator flag in the user store.
 - **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Agent Broker:** the external system that gives the agents by their names, with their sessions, chats, commands and events.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
-- **App:** the Android app of the project gustav_voice_code_android.
-- **Audio service:** the external system that changes the audio of an utterance to text.
 - **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
-- **Owner:** the developer who uses the coding agents and maintains the system.
 - **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
 - **Status cue:** the latest status of the work of the agent, spoken while the agent works.
 - **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **Text channel:** the Discord text channel for the typed commands, the replies and the notices of the conversation.
+- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
 - **User:** a person or a client program that voice code knows by a user ID.
 - **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
-- **Voice client:** the part of the system that does the voice work for each conversation: the component voice_client.
 
 ## 1. Goal and context
 

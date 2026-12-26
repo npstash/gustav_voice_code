@@ -6,12 +6,9 @@
 
 - **Administrator:** a user with the administrator flag in the user store.
 - **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Agent Broker:** the external system that gives the agents by their names, with their sessions, chats, commands and events.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
 - **Agent kit:** a git repository with an `AGENTS.md`.
 - **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **App:** the Android app of the project gustav_voice_code_android.
-- **Audio service:** the external system that changes the audio of an utterance to text.
 - **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
 - **Command channel:** the Discord text channel for the commands that control and maintain the system.
 - **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
@@ -19,31 +16,25 @@
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
 - **Current agent:** the agent that a conversation uses.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
-- **Guard:** the check that accepts a spoken command only if its text has a match of the guard phrase.
 - **Health line:** a log line that shows the state of the connections and of the conversations.
-- **History store:** the store of the conversation entries of the conversations.
 - **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
 - **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
 - **Log channel:** the Discord text channel that shows the log.
-- **Notice:** a message of the Agent Broker about an agent session that is not a reply to a command, e.g. a failed command or the result of a background task.
-- **Owner:** the developer who uses the coding agents and maintains the system.
-- **Owner check:** the check that accepts a spoken command only from the speaker identity of the owner.
+- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
 - **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
 - **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
 - **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
-- **Segmenter:** the helper that finds the start and the end of each utterance in the audio of one speaker.
 - **Session stream:** the stream of the events of one agent session, from the Agent Broker.
 - **Sound 1:** the sound that the voice client plays when it starts to listen.
 - **Sound 2:** the sound that the voice client plays when it accepts an utterance.
 - **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
 - **Status cue:** the latest status of the work of the agent, spoken while the agent works.
 - **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **Text channel:** the Discord text channel for the typed commands, the replies and the notices of the conversation.
+- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
 - **User:** a person or a client program that voice code knows by a user ID.
 - **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
-- **Utterance:** the audio of one spoken input of a user, from its first speech to the silence that ends it.
+- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
 - **Verified fake:** a fake of an API that the owner of the API supplies and tests against the contract of the API.
-- **Voice client:** the part of the system that does the voice work for each conversation: the component voice_client.
 
 ## Test environment
 
@@ -221,7 +212,7 @@ Each other test makes its data in its code.
 | `components/livekit_bot/tests/test_units.py::test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password` | Reads twelve user store files with a mistake and checks a user: a wrong tag (`!!bool`), an anchor two times, a deep nesting, a key two times, an open quote, a colon in the value, a leading `@`, `*` and `!`, a tab, and a password as a key, one that is a user ID and one that is not. Expected: an ERROR comes into the log; no part of the password is in a log record or its traceback, or in the error with its causes; the YAML library shows no warning. | `users`, REQ-199 |
 | `components/livekit_bot/tests/test_units.py::test_a_file_that_is_no_utf_8_gives_the_error_of_the_store_and_the_place_of_a_yaml_error` | Reads a file that is no UTF-8, then a file with a YAML mistake. Expected: each one gives the error of the user store; the log has the class `UnicodeDecodeError`, then the class `ScannerError` with the line and the column. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_a_password_that_utf_8_cannot_hold_skips_its_user_only` | Reads a file with a user whose password has an escaped half of a surrogate pair, and a valid user. Checks both, also with a given password with such a half. Expected: the first user is skipped with an ERROR that has no part of the password; the half gives no user and no error; the valid user works. | `users` |
-| `components/livekit_bot/tests/test_units.py::test_the_same_error_of_the_user_store_is_in_the_log_one_time_in_a_minute` | Checks a user 50 times with a missing file and a fake clock, then one time after 60 s. Expected: each check gives the error of the user store; the log has one line, and a second line after 60 s. | `users` |
+| `components/livekit_bot/tests/test_units.py::test_the_same_error_of_the_user_store_is_in_the_log_one_time_in_a_minute` | Checks a user 50 times with a missing file and a fake clock, then one time after the repeat time of the line. Expected: each check gives the error of the user store; the log has one line, and a second line after the repeat time. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_a_user_store_file_that_others_can_read_gives_a_warning` | Reads a file with the mode 644, then a changed file with the mode 640, and finds a user and an unknown user ID. Expected: one WARNING for the mode 644 and none for 640; the user has its administrator flag; the unknown user ID gives no user. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_the_warning_for_the_mode_of_the_user_store_comes_one_time_in_a_minute` | Finds a user four times in a file with the mode 644 that is not valid, at 0, 1, 2 and 62 s of a fake clock. Expected: each call gives the error of the user store; the log has two WARNINGs for the mode. | `users` |
 | `components/livekit_bot/tests/test_units.py::test_the_committed_configuration_addresses_livekit_by_container_name` | Loads the committed configuration of voice_client and livekit_bot. Expected: LIVEKIT_URL is `ws://livekit:7880` and LOGIN_LISTEN is `0.0.0.0`. | DESIGN 8.4 |

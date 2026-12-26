@@ -4,7 +4,7 @@ Run them in the container of the voice client: run.sh qas. They need the model f
 (the first start of the bot downloads them). The time tests also need the target machine. The test
 of the time from speech to command also needs the audio service at AUDIO_SERVICE_URL. They use no Discord
 and no Agent Broker.
-Each test writes its measured values to .local_assets/qas/report.json. A time test repeats
+Each test writes its measured values to qas/report.json in the state folder. A time test repeats
 the measure and compares the median with the limit; the report also gives the maximum.
 """
 from __future__ import annotations

@@ -6,12 +6,8 @@
 
 - **Administrator:** a user with the administrator flag in the user store.
 - **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Agent Broker:** the external system that gives the agents by their names, with their sessions, chats, commands and events.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
-- **Agent kit:** a git repository with an `AGENTS.md`.
 - **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **App:** the Android app of the project gustav_voice_code_android.
-- **Audio service:** the external system that changes the audio of an utterance to text.
 - **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
 - **Command channel:** the Discord text channel for the commands that control and maintain the system.
 - **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
@@ -19,32 +15,25 @@
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
 - **Current agent:** the agent that a conversation uses.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
-- **Guard:** the check that accepts a spoken command only if its text has a match of the guard phrase.
 - **Health line:** a log line that shows the state of the connections and of the conversations.
-- **History store:** the store of the conversation entries of the conversations.
 - **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
 - **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
 - **Log channel:** the Discord text channel that shows the log.
-- **Notice:** a message of the Agent Broker about an agent session that is not a reply to a command, e.g. a failed command or the result of a background task.
-- **Owner:** the developer who uses the coding agents and maintains the system.
-- **Owner check:** the check that accepts a spoken command only from the speaker identity of the owner.
+- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
 - **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
 - **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
 - **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
-- **Segmenter:** the helper that finds the start and the end of each utterance in the audio of one speaker.
 - **Session stream:** the stream of the events of one agent session, from the Agent Broker.
 - **Sound 1:** the sound that the voice client plays when it starts to listen.
 - **Sound 2:** the sound that the voice client plays when it accepts an utterance.
-- **Speech filter:** a step that changes the text of a reply or a notice for the speech, e.g. it removes the Markdown markup.
 - **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
 - **Status cue:** the latest status of the work of the agent, spoken while the agent works.
 - **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **Text channel:** the Discord text channel for the typed commands, the replies and the notices of the conversation.
+- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
 - **User:** a person or a client program that voice code knows by a user ID.
 - **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
-- **Utterance:** the audio of one spoken input of a user, from its first speech to the silence that ends it.
+- **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
 - **Verified fake:** a fake of an API that the owner of the API supplies and tests against the contract of the API.
-- **Voice client:** the part of the system that does the voice work for each conversation: the component voice_client.
 
 ## 1. Constraints
 
@@ -596,7 +585,7 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| login endpoint (`login`, `addresses`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each address and of each user ID; blocks an address and limits a user ID to its known addresses (REQ-170, KF-12). `addresses` gives the address of a login: the sender of the connection, or the client that a trusted proxy names. Limits the memory of the counts. Asks the room link to join the room of the user. Gives the token of the token maker. |
+| login endpoint (`login`, `addresses`) | The HTTP endpoint `POST /v1/login` (section 6.1). Checks the user with the user store provider. Counts the failed logins of each address and of each user ID; blocks an address and limits a user ID to its known addresses (REQ-170, KF-12). `addresses` gives the address of a login: the sender of the connection, or the client that a trusted proxy names. Limits the memory of the counts and the log lines of refused logins. Asks the room link to join the room of the user. Gives the token of the token maker. |
 | token maker (`tokens`) | Makes the token of the app for one room and one identity with TOKEN_TTL (60 s) (REQ-169). Makes the token of livekit_bot for each room that it joins. Uses the API key and the API secret of the LiveKit server (section 8.5). |
 | user store provider (`users`) | The interface of the user store: check a user ID and a password, find a user with its administrator flag. USER_STORE_PROVIDER (`file`) selects the provider. The provider `file` reads USERS_FILE (`users.yaml`) again when the file changed (section 8.8). It compares the passwords in constant time. No text of the file goes to the log. |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
@@ -757,7 +746,7 @@ Owner check:
 - An IPv4 address in the IPv6 form counts as the IPv4 address. The addresses of one IPv6 network with a prefix of 64 bits count as one address: one client has all the addresses of such a network.
 - The address of the client is not known in two cases: a sender that is not in LOGIN_TRUSTED_PROXIES sends the header, or the header of a sender in LOGIN_TRUSTED_PROXIES is missing, holds a text that is no address, or holds only trusted proxies. Such a sender is a proxy, and all its clients would count as its one address: the failed logins of one client would block each client.
 - For a login with no known address, the block and the count of an address do not apply. The limit of the user ID applies, and no address is a known address for it. The login makes no known address.
-- Each such login gives a WARNING with the cause, the key `login.trusted_proxies` and the address of the sender. The sender is a proxy of the host, not a client. The line comes again as long as the cause stays, at most LOGIN_LOG_LINES (5) lines in LOGIN_LOG_INTERVAL (60 s).
+- Each such login gives a WARNING with the cause, the key `login.trusted_proxies` and the address of the sender. The sender is a proxy of the host, not a client. The line counts as a line of a refused login: it comes again as long as the cause stays, at most LOGIN_LOG_LINES (5) lines in LOGIN_LOG_INTERVAL (60 s).
 - The cost: a program that reaches an address of LOGIN_LISTEN directly gets no block of its address when it sends the header. LOGIN_LISTEN is not reachable from the internet (section 9.5).
 - A network with the prefix length 0 in LOGIN_TRUSTED_PROXIES stops the start: each sender would be a trusted proxy. At its start, the endpoint writes LOGIN_TRUSTED_PROXIES to the log at INFO.
 - Block of an address: a failed login counts for its address in a sliding time of LOGIN_WINDOW (30 min). The failed login number LOGIN_ATTEMPTS_MAX (5) of an address starts a block of LOGIN_BLOCK (30 min). Each login from a blocked address gives `429`, for each user ID and each password.
@@ -767,9 +756,10 @@ Owner check:
 - A login that succeeds changes no count. Thus a user cannot clear the count of an address for guesses of the password of another user ID.
 - An unknown user ID gets the same counts, the same limit and the same answers as a user ID of the user store. The table "The answer to a login in each state" shows each case; the remaining risk is in REQ-170 and in DESIGN-OI-04.
 - The counts and the blocks of the addresses hold at most LOGIN_TRACKED_MAX (100000) addresses. The counts and the limits of the user IDs hold at most LOGIN_TRACKED_MAX (100000) user IDs. An ended entry goes at the next login. When one of the two is full, its oldest count goes, then its oldest block or limit. The count and the limit of a user ID of the user store always stay.
-- A log line holds the address of a client only at the start of a block of that address. No log line holds a password or a token.
-- A log line holds a user ID only when the user store has it: a person can type a password into the field of the user ID.
-- A body that is not readable, e.g. a client that ends in the body or a wrong content encoding, gives `400` `bad_request`. A request that is no valid HTTP gets the answer of the HTTP server. No log line holds a text of such a request.
+- The log is the audit record of the logins. It gets each login that succeeds at INFO with its user ID. It gets the start of a block at WARNING with the address, and the start of a limit at WARNING with the user ID. No other line holds the address of a client. It never gets a password or a token.
+- A log line holds a user ID only when the user store has it: a person can type a password into the field of the user ID. For each other user ID the line has the text `an unknown user ID`.
+- The log gets at most LOGIN_LOG_LINES (5) lines of refused logins in LOGIN_LOG_INTERVAL (60 s). Then one WARNING gives the number of the others. While the flood goes on, the log gets only this number. The start of a block counts as such a line. The start of a limit of a user of the user store always comes into the log.
+- A body that is not readable, e.g. a client that ends in the body or a wrong content encoding, gives `400` `bad_request`. A request that is no valid HTTP gets the answer of the HTTP server. The log gets only the class and the place of such an error, never a text of the request or a traceback. These lines count as refused logins.
 - After a body that is not complete, livekit_bot closes the connection in LOGIN_LINGER (1 s).
 - A connection that gives no complete request in LOGIN_IDLE_TIMEOUT (15 s) closes with no answer. This limits the time for the headers of a request. It closes also an idle connection of the proxy.
 - The endpoint listens with no TLS on each address of LOGIN_LISTEN. livekit_bot tries an address that is not available again every LOGIN_LISTEN_RETRY (30 s); the process and discord_bot continue. Only when livekit_bot is the only front end and no address is available, the start fails.
@@ -918,6 +908,11 @@ When a change applies:
 **gustav_voice_code: release and deploy.** A tag `gustav_voice_code-vX.Y.Z` builds the image and the deploy bundle (section 9.4). `deploy.sh` of the folder of gustav_voice_code in the deployment project deploys a release.
 
 - Only `deploy.sh` changes the code of the container. A restart of the container does not update the code.
+- `deploy.sh` does these steps in this order (REQ-074, REQ-152):
+  1. `deploy-release.sh` downloads the deploy bundle of IMAGE_VERSION and checks it with `SHA256SUMS`.
+  2. `prepare.sh` of the bundle makes the host folders, the deploy folder, `.env` and the grants files.
+  3. `sync-config.sh` copies the configuration files of the host.
+  4. `docker compose up -d` starts the container.
 - `docker compose up -d` pulls the image of the release from the registry.
 - The Compose file defines the container gustav_voice_code (section 9.4). Each other project has its own Compose file.
 
@@ -1421,7 +1416,7 @@ sequenceDiagram
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
     Note over APP,LB: the failed login number LOGIN_ATTEMPTS_MAX of the address in LOGIN_WINDOW
-    LB->>LB: block the address for LOGIN_BLOCK
+    LB->>LB: block the address for LOGIN_BLOCK, WARNING in the log
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
     APP->>CA: POST /v1/login (each user, also the right password)
@@ -1447,7 +1442,7 @@ sequenceDiagram
     participant LB as login endpoint
     participant US as user store provider
     Note over APP,LB: the failed login number LOGIN_USER_ATTEMPTS_MAX of the user ID in LOGIN_WINDOW
-    LB->>LB: limit the user ID for LOGIN_BLOCK
+    LB->>LB: limit the user ID for LOGIN_BLOCK, WARNING in the log
     APP->>CA: POST /v1/login (user, each password), from an address that is not known
     CA->>LB: POST /v1/login, X-Forwarded-For
     LB-->>CA: 429 blocked, Retry-After
@@ -2126,8 +2121,8 @@ This document uses also the values of [SRS.md](SRS.md#default-values) and of [QA
 | LOGIN_LINGER | 1 | s | — | Time until the connection of a body that is not complete closes |
 | LOGIN_IDLE_TIMEOUT | 15 | s | — | Time after which a connection of the login endpoint with no complete request closes |
 | LOGIN_TRACKED_MAX | 100000 | entries | — | Maximum addresses with a count of failed logins or a block; the same maximum of user IDs with a count or a limit |
-| LOGIN_LOG_LINES | 5 | lines | — | Maximum lines of the WARNING of a login with no known address in LOGIN_LOG_INTERVAL |
-| LOGIN_LOG_INTERVAL | 60 | s | — | Time of the limit LOGIN_LOG_LINES |
+| LOGIN_LOG_LINES | 5 | lines | — | Log lines of refused logins in LOGIN_LOG_INTERVAL |
+| LOGIN_LOG_INTERVAL | 60 | s | — | Time after which one log line gives the number of the other refused logins |
 | LOGIN_LISTEN_RETRY | 30 | s | — | Interval of the tries to open an address of LOGIN_LISTEN that is not available |
 | USER_CHECK | 5 | s | — | Interval of the check that the user of a connection exists |
 | USER_MISSES | 2 | checks | — | Checks in a row without the user that end its connection |

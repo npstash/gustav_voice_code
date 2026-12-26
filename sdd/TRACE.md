@@ -4,9 +4,7 @@
 
 ## Terms
 
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
-- **Health line:** a log line that shows the state of the connections and of the conversations.
-- **Segmenter:** the helper that finds the start and the end of each utterance in the audio of one speaker.
+None.
 
 ## 1. Requirements
 
