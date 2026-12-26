@@ -124,6 +124,7 @@ None.
 | REQ-087 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/start.py` |
 | REQ-092 | gustav_voice_code | logs | `components/voice_client/src/gustav_voice_code_voice_client/logs.py` |
 | REQ-093 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
+| REQ-093 | gustav_voice_code | — | TRACE-OI-03 |
 | REQ-101 | gustav_voice_code | config | `components/voice_client/src/gustav_voice_code_voice_client/config.py` |
 | REQ-101 | gustav_voice_code | settings | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` |
 | REQ-101 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/settings.py` |
@@ -231,4 +232,4 @@ None.
 
 - **TRACE-OI-01** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): REQ-143 has no implementation in the code. The row gives the component of the design.
 - **TRACE-OI-02** — [#61](https://github.com/npstash/gustav_voice_code/issues/61): the selection of REQ-145 has no implementation in the code. The code has one segmenter.
-- **TRACE-OI-03** — [#62](https://github.com/npstash/gustav_voice_code/issues/62): the health line of REQ-093 for each conversation and for livekit_bot has no implementation in the code. The row gives the health line of discord_bot.
+- **TRACE-OI-03** — [#62](https://github.com/npstash/gustav_voice_code/issues/62): the health line of REQ-093 for each conversation and for livekit_bot has no implementation in the code. The row with a file gives the health line of discord_bot.
