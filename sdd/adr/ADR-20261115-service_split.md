@@ -1,5 +1,6 @@
 # ADR-20261115-service_split: Use an agent broker and an audio service; move the Claude server to its own project; move Voice Code into the group gustav
 
+- SDD template version: 2
 - ADL entry: `20261115-01` to `20261115-27`, `20261117-09`, `20261117-12`, `20261117-13`, `20261206-01` to `20261206-16` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: 40d86ef1d4e4

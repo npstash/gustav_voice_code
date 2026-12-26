@@ -1,5 +1,6 @@
 # ADR-20261029-images_from_registry: Run the containers from a local image registry on nuc15
 
+- SDD template version: 2
 - ADL entry: n/a
 - Name: Nestor
 - Commit: b5dfed22cc44

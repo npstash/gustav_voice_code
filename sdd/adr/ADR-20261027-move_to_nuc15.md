@@ -1,5 +1,6 @@
 # ADR-20261027-move_to_nuc15: Move Voice Code to nuc15, Ubuntu and Docker, with new speech models
 
+- SDD template version: 2
 - ADL entry: `20261027-01` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: 9704e122230a

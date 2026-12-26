@@ -1,5 +1,6 @@
 # ADR-20261003-server_client_split — Split the system into a Claude server and a voice client
 
+- SDD template version: 2
 - ADL entry: `20261003-54` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Status: Accepted

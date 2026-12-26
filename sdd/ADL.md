@@ -1,3 +1,9 @@
+# Architecture Decision Log (ADL)
+
+**SDD template version:** 2
+
+## Log
+
 - 20261003-01 Nestor 056e7fece2a1 All components are free; Discord and Claude Code are the only remote services
 - 20261003-02 Nestor 056e7fece2a1 Transcribe speech with whisper.cpp
 - 20261003-03 Nestor 056e7fece2a1 Repair the transcript with a small local LLM before it goes to Claude

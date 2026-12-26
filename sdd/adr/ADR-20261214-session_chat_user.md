@@ -1,5 +1,6 @@
 # ADR-20261214-session_chat_user: The voice client names a user; a session has a current chat; New chat keeps the session
 
+- SDD template version: 2
 - ADL entry: `20261214-03` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: c49634a32708
