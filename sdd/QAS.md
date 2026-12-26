@@ -80,7 +80,6 @@ None.
 | C-02 | none |
 | C-03 | none |
 | C-04 | QAS-013 |
-| C-05 | none |
 
 ## Open issues
 

@@ -80,8 +80,8 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **D-07** — The system is reachable from the internet.
 - **D-08** — Several persons use one system.
 - **D-09** — The microphone hears each person near it.
-- **D-10** — The service holds secrets of other systems. No image, repository file, log or client gets them.
-- **D-11** — A fault in the service container must not give access to the host.
+- **D-10** — The system holds secrets of other systems. No image, repository file, log or client gets them.
+- **D-11** — A fault in the system container must not give access to the host.
 
 ## 7. Constraints
 
@@ -89,7 +89,6 @@ As a user, I talk with a coding agent through my own Android app, with my own co
 - **C-02** — The system runs on one Ubuntu Server machine, in Docker containers.
 - **C-03** — The system uses the agents only through the Agent Broker.
 - **C-04** — The automatic tests run on a GitHub runner. It has no Discord account, no audio device and no secret.
-- **C-05** — The service publishes no port. Only the containers of its Docker networks reach it. These containers are trusted: the service has no TLS. Only the login endpoint and the room link are reachable from outside, through the reverse proxy.
 
 ## 8. Open issues
 

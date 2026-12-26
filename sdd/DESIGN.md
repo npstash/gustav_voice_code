@@ -31,7 +31,6 @@
 | C-02 | 9.1, 9.2 |
 | C-03 | 5.1, 6.1 |
 | C-04 | AC-03 |
-| C-05 | 6.1, 9.2, 9.5 |
 | DC-01 | 9.1, 9.4 |
 | DC-02 | 9.3, 9.4 |
 | DC-03 | 6.1, 9.5 |
@@ -2028,7 +2027,7 @@ The host folders are the XDG folders of the process user. The secrets that the c
 
 ### 9.5 LiveKit server and public path
 
-The LiveKit server is an external image. The deployment project of the target host holds all its files and the configuration of the reverse proxy. The reverse proxy is Traefik. This section gives what livekit_bot and the app need.
+The LiveKit server is an external image. The deployment project of the target host holds all its files and the configuration of the reverse proxy. This section gives what livekit_bot and the app need.
 
 | Need | Value |
 | --- | --- |

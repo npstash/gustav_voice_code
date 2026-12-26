@@ -598,7 +598,4 @@
 - 20261226-01 Nestor 303d2378ac84 The Dockerfile names the base image by its tag and its digest; the base image does not float
 - 20261226-02 Nestor 33bc096d9750 The command-line mode is removed completely, with no backward compatibility
 - 20261226-03 Nestor ebf1951c2042 The PRD has the driver that several persons use one system; it has no driver about the number of the users
-- 20261226-04 Nestor ebf1951c2042 The service holds secrets of other systems; no image, repository file, log or client gets them
-- 20261226-05 Nestor ebf1951c2042 A fault in the service container must not give access to the host
-- 20261226-06 Nestor ebf1951c2042 The service publishes no port; only the containers of its Docker networks reach it, they are trusted and the service has no TLS; only the login endpoint and the room link are reachable from outside, through the reverse proxy
-- 20261226-07 Nestor ebf1951c2042 The container is in the Docker networks gustav and edge; the reverse proxy Traefik reaches the login endpoint through edge
+- 20261226-04 Nestor ebf1951c2042 The container is in the Docker networks gustav and edge; the reverse proxy of the host reaches the login endpoint through edge
