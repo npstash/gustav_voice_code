@@ -7,7 +7,7 @@
 - REQ-096 is removed: the voice client reads no commands from standard input.
 - REQ-100 is removed: only the front ends connect the voice client to the Agent Broker.
 - AC-03 names no requirement.
-- gustav_voice_code, process, command line: `run.sh` and the image have no command `cli`.
+- gustav_voice_code, process, command line: the launcher and the image do not start a command-line mode.
 
 ### UI changes
 - UI-04 is removed: the system has no command line for commands to an agent.

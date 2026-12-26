@@ -17,7 +17,7 @@ from aiohttp import web
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
 from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
-from voice_rig import fake_engines, point_settings_at
+from voice_rig import close_agent_client, fake_engines, point_settings_at, start_agent_client
 
 from gustav_voice_code_voice_client import downloader, settings
 from gustav_voice_code_discord_bot import logchannel
@@ -26,7 +26,7 @@ from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart
 from gustav_voice_code_discord_bot.menus import CommandChannel
 from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_voice_client.plan import ModelPlan
-from gustav_voice_code_voice_client.agent_client import AgentClient, AgentSettings
+from gustav_voice_code_voice_client.agent_client import AgentClient, AgentSettings, BrokerLink, StateFile
 from gustav_voice_code_voice_client.commands import Commands
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
@@ -53,11 +53,16 @@ USER = "user-1"          # DISCORD_USER of the tests
 KEY = f"discord/{USER}"  # the key of the Discord conversation
 
 
+def agent_client(tmp_path: Path, url: str, reconnect_s: float) -> AgentClient:
+    link = BrokerLink.http(url=url, username=USERNAME, password=PASSWORD, client_id="voice_code",
+                           reconnect_s=reconnect_s)
+    return AgentClient(link, StateFile(tmp_path / "state" / "agents.json").conversation(key=KEY), "claude",
+                       AgentSettings, user=USER)
+
+
 async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
-    client = AgentClient.http(broker.url, USERNAME, PASSWORD, "voice_code",
-                              tmp_path / "state" / "agents.json", "claude", AgentSettings, user=USER,
-                              conversation=KEY, reconnect_s=0.2)
-    await client.start()
+    client = agent_client(tmp_path=tmp_path, url=broker.url, reconnect_s=0.2)
+    await start_agent_client(client=client)
     await client.wait_state(lambda s: s is not None, 5)
     return client
 
@@ -83,7 +88,7 @@ def test_new_chat_command(tmp_path: Path) -> None:
             assert busy.startswith("The agent claude works on a command: no new chat.")
             assert client.chat_id == current and broker.sessions[session_id]["chat"] == current
         finally:
-            await client.close()
+            await close_agent_client(client=client)
             await broker.stop()
 
     asyncio.run(scenario())
@@ -141,7 +146,7 @@ def test_menus(tmp_path: Path) -> None:
             out["unknown"] = await menu.handle("42")
             return out, restarts, conf, broker, client.agent, session_id, chat_id
         finally:
-            await client.close()
+            await close_agent_client(client=client)
             await broker.stop()
 
     out, restarts, conf, broker, agent, session_id, chat_id = asyncio.run(scenario())
@@ -197,15 +202,14 @@ def test_status_when_the_broker_is_down(tmp_path: Path) -> None:
         await broker.start()
         url = broker.url
         await broker.stop()
-        client = AgentClient.http(url, USERNAME, PASSWORD, "voice_code", tmp_path / "state" / "agents.json",
-                                  "claude", AgentSettings, user=USER, conversation=KEY, reconnect_s=5)
-        await client.start()
+        client = agent_client(tmp_path=tmp_path, url=url, reconnect_s=5)
+        await start_agent_client(client=client)
         menu = CommandChannel(Commands(agents=client, conf=copy_config(tmp_path), status=lambda: [],
                                        restart=lambda: None))
         try:
             return await menu.handle("1"), await menu.handle("2")
         finally:
-            await client.close()
+            await close_agent_client(client=client)
 
     status, start = asyncio.run(scenario())
     assert "session: ID none, state unknown, stream not connected" in status and "status not available" in status

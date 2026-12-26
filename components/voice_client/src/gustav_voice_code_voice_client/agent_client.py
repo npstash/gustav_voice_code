@@ -14,7 +14,6 @@ import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from gustav_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
                                         ChatInUseError, CommandMode, ErrorCode, ExistingChat,
@@ -242,7 +241,6 @@ class AgentClient:
     the Agent Broker: the user of each new session.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
-    ``owns_link``: the agent selection starts and closes the broker link.
     """
 
     def __init__(
@@ -255,12 +253,10 @@ class AgentClient:
         user: str,
         on_event: EventHandler | None = None,
         on_connection: ConnectionHandler | None = None,
-        owns_link: bool = False,
     ):
         self.link = link
         self.broker = link.broker
         self.stored = stored
-        self._owns_link = owns_link
         self.default_agent = default_agent
         self.settings = settings
         self.user = user
@@ -285,17 +281,6 @@ class AgentClient:
         self._selecting: set[str] = set()        # the chats that this client selects now; they get no kit command
         # False: the user of the stored session is not known yet, e.g. the broker did not answer at the open.
         self._verified = True
-
-    @classmethod
-    def http(cls, url: str, username: str, password: str, client_id: str, state_path: Path,
-             default_agent: str, settings: Callable[[], AgentSettings], *, user: str, conversation: str,
-             reconnect_s: float = 5.0, on_event: EventHandler | None = None,
-             on_connection: ConnectionHandler | None = None) -> AgentClient:
-        """An agent selection with its own broker link, for a program with one conversation."""
-        link = BrokerLink.http(url=url, username=username, password=password, client_id=client_id,
-                               reconnect_s=reconnect_s)
-        return cls(link, StateFile(state_path).conversation(key=conversation), default_agent, settings, user=user,
-                   on_event=on_event, on_connection=on_connection, owns_link=True)
 
     @property
     def session_id(self) -> str | None:
@@ -324,8 +309,6 @@ class AgentClient:
         self.agent = self.stored.agent or self.default_agent
         self.link.unsubscribe(self._broker_event)      # a second start after a failure
         self.link.subscribe(self._broker_event)
-        if self._owns_link:
-            self.link.start()
         try:
             await self._open_session()
         except BrokerError as exc:
@@ -338,9 +321,7 @@ class AgentClient:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         self.link.unsubscribe(self._broker_event)
-        if self._owns_link:
-            await self.link.close()
-        elif self.session is not None:
+        if self.session is not None:
             with contextlib.suppress(BrokerError):
                 await self.session.close()
 

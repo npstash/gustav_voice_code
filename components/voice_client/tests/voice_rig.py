@@ -13,6 +13,7 @@ from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
 
 from gustav_voice_code_voice_client import logs, settings
+from gustav_voice_code_voice_client.agent_client import AgentClient
 from gustav_voice_code_voice_client.client import LISTENING, Conversation, VoiceClient
 from gustav_voice_code_voice_client.config import ConfigFile
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
@@ -225,6 +226,18 @@ class Rig:
     async def close(self) -> None:
         await self.client.close()
         await self.broker.stop()
+
+
+async def start_agent_client(client: AgentClient) -> None:
+    """Start the broker link of the agent client, then the agent client."""
+    client.link.start()
+    await client.start()
+
+
+async def close_agent_client(client: AgentClient) -> None:
+    """Close the agent client, then its broker link."""
+    await client.close()
+    await client.link.close()
 
 
 def point_settings_at(tmp_path: Path) -> None:

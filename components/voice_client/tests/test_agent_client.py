@@ -10,6 +10,7 @@ import pytest
 from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
+from voice_rig import close_agent_client, start_agent_client
 
 from gustav_voice_code_voice_client import logs, settings
 from gustav_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
@@ -38,9 +39,11 @@ class Setup:
         self.client: AgentClient | None = None
 
     def make_client(self) -> AgentClient:
-        self.client = AgentClient.http(
-            self.broker.url, USERNAME, PASSWORD, "voice_code", self.state_path, "claude",
-            lambda: self.agent_settings, user=USER, conversation=KEY, reconnect_s=0.2,
+        link = BrokerLink.http(url=self.broker.url, username=USERNAME, password=PASSWORD, client_id="voice_code",
+                               reconnect_s=0.2)
+        self.client = AgentClient(
+            link, StateFile(self.state_path).conversation(key=KEY), "claude",
+            lambda: self.agent_settings, user=USER,
             on_event=self.events.append, on_connection=self.connections.append)
         return self.client
 
@@ -87,7 +90,7 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
             await scenario(setup)
         finally:
             if setup.client is not None:
-                await setup.client.close()
+                await close_agent_client(client=setup.client)
             await setup.broker.stop()
 
     asyncio.run(main())
@@ -97,7 +100,7 @@ def run(tmp_path: Path, scenario: Callable[[Setup], Awaitable[None]],
 async def started(setup: Setup) -> AgentClient:
     """Start the client and wait for the first state of its session and for the read of the session at the connect."""
     client = setup.make_client()
-    await client.start()
+    await start_agent_client(client=client)
     await client.wait_state(lambda s: s is not None, WAIT_S)
     await until(lambda: any(r.method == "GET" and r.path == f"/agents/{client.agent}/sessions/{client.session_id}"
                             for r in setup.broker.requests))
@@ -147,7 +150,7 @@ def test_a_session_gets_the_instructions_and_a_new_chat_keeps_the_session(tmp_pa
         assert first_chat in setup.broker.chats and setup.broker.owner(chat_id=first_chat) is None   # it stays
         await until(lambda: any(isinstance(e, ChatEvent) for e in setup.events))
         assert setup.broker.stream_connects[session_id] == 1 and setup.broker.open_streams(session_id) == 1
-        await client.close()
+        await close_agent_client(client=client)
         setup.agent_settings = AgentSettings(system_prompt="Speak long.")
         again = await started(setup)                            # a restart: the stored session gets the new text
         assert again.session_id == session_id and again.chat_id == chat.id and len(setup.creates()) == 1
@@ -211,7 +214,7 @@ def test_each_new_chat_gets_the_kit_command_one_time(tmp_path: Path) -> None:
         assert setup.commands()[3]["text"] == "next"                    # the older chat got no kit command
         setup.broker.change_chat(session_id=session_id, chat_id=made)   # a chat that has the kit command already
         await until(lambda: client.chat_id == made)
-        await client.close()
+        await close_agent_client(client=client)
         again = await started(setup)                                    # a restart: the stored session and its chat
         assert again.session_id == session_id and again.chat_id == made
         await again.send_command("after the restart", "text")
@@ -248,7 +251,7 @@ def test_the_first_command_follows_the_kit_command(tmp_path: Path) -> None:
     async def scenario(setup: Setup) -> None:
         answer_each_command(setup=setup)
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         await client.send_command("first", "text", timeout_s=WAIT_S)    # at once, before the session connects
         assert [c["text"] for c in setup.commands()] == [KITS.kit_command, "first"]
 
@@ -290,7 +293,7 @@ def test_new_chat_without_a_session_creates_one_session_with_one_chat(tmp_path: 
     async def scenario(setup: Setup) -> None:
         setup.broker.fail_next = (503, "agent_unavailable")     # no session at the start
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         assert client.session is None and setup.creates() == []
         chat = await client.new_chat()
         assert client.session_id is not None and client.chat_id == chat.id
@@ -455,9 +458,9 @@ def test_an_older_read_of_the_session_does_not_overwrite_a_newer_chat(tmp_path: 
         broker = HeldBroker(setup.broker.url, USERNAME, PASSWORD, "voice_code",
                             reconnect_interval=0.2)
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
-                             lambda: setup.agent_settings, user=USER, owns_link=True)
+                             lambda: setup.agent_settings, user=USER)
         setup.client = client
-        await client.start()
+        await start_agent_client(client=client)
         await client.wait_state(lambda s: s is not None, WAIT_S)
         session_id = client.session_id
         assert session_id is not None
@@ -543,9 +546,9 @@ def test_a_session_of_another_user_is_replaced_also_when_the_broker_is_down_at_t
                               reconnect_interval=0.2)
         broker.failures = 3                                          # the open, the connect, the first check
         client = AgentClient(BrokerLink(broker), StateFile(setup.state_path).conversation(KEY), "claude",
-                             lambda: setup.agent_settings, user=USER, on_event=setup.events.append, owns_link=True)
+                             lambda: setup.agent_settings, user=USER, on_event=setup.events.append)
         setup.client = client
-        await client.start()
+        await start_agent_client(client=client)
         assert client.session_id == session_id and client.state is None      # the user is not known yet
         await client.send_command("run the tests", "text", timeout_s=WAIT_S)
         assert client.session_id not in (None, session_id) and session_id not in setup.broker.sessions
@@ -627,7 +630,7 @@ def test_delivery_to_an_unreachable_agent_gives_notices_then_fails(tmp_path: Pat
     async def scenario(setup: Setup) -> None:
         setup.broker.stream_status = 503
         client = setup.make_client()
-        await client.start()
+        await start_agent_client(client=client)
         waits: list[str] = []
         with pytest.raises(DeliveryFailed) as failed:
             await client.send_command("x", "voice", on_wait=waits.append, timeout_s=0.7, notice_s=0.2)
