@@ -103,10 +103,10 @@ sequenceDiagram
 ### AC-03 — Each external part is behind an interface with a fake
 
 - **Scenarios:** QAS-013
-- **Requirements:** REQ-095
+- **Requirements:** none
 - **ADRs:** [ADR-20261003-server_client_split](adr/ADR-20261003-server_client_split.md)
 
-The API of voice_client has no dependency on a front end. Each part that needs a library of Discord, of LiveKit or of audio, or a secret, is behind an interface. The tests give a fake for it. The modules that need these libraries are loaded only when a front end or the engines are made. The command-line mode uses only the agent selection: it loads no such library and no model.
+The API of voice_client has no dependency on a front end. Each part that needs a library of Discord, of LiveKit or of audio, or a secret, is behind an interface. The tests give a fake for it. The modules that need these libraries are loaded only when a front end or the engines are made.
 
 ```mermaid
 flowchart TD
@@ -240,7 +240,7 @@ flowchart TD
 
 | Container | Technology | Responsibility | Folders |
 | --- | --- | --- | --- |
-| gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output, the history and the command-line mode. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
+| gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, SQLite, client library of the Agent Broker | One process with four components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output and the history. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot` |
 
 - The code of the container is Python: one package for each component, in `components/<component>/src/`.
 - The container runs on the target machine in the Docker network `gustav` of the gustav services.
@@ -286,7 +286,6 @@ flowchart TD
     HF["Hugging Face"]
     K["Credential daemon"]
     subgraph VC["voice_client"]
-        CLI["cli"]
         FRO["frontend<br/><i>protocols FrontEndStart and RunningFrontEnd</i>"]
         subgraph SH["shared part"]
             API["shared API<br/><i>client, shared, section 6.2.1</i>"]
@@ -318,7 +317,6 @@ flowchart TD
     P -->|front end start| FRO
     FE -.->|implements| FRO
     P -->|load the models, start, stop| API
-    P -->|command-line mode| CLI
     P --> DL
     P --> INF
     FE -->|open a conversation, configuration, status| API
@@ -355,8 +353,6 @@ flowchart TD
     OUT --> REC
     OUT --> HS
     BL -->|HTTP, SSE| AB
-    CLI -->|only the agent selection| AGS
-    CLI --> INF
     DL --> INF
     DL -->|model files, HTTPS| HF
     INF -->|secrets, Unix socket| K
@@ -379,7 +375,6 @@ Shared part:
 | `sounds` | Makes sounds 1 and 2 in code. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
 | `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Copies the model files of the host from their paths. Marks each completed file (REQ-077). |
-| `cli` | The command-line mode (UI-04). A front end with text only. It uses the agent selection with the state file entry of the conversation `cli/<DISCORD_USER>`; it makes no pipeline and loads no model. The entry point of the process gives it the configuration and the user. |
 | `settings` | The configuration keys of voice_client: validators, keys that apply at once (section 8.4). Loads the default file of voice_client and the default files of the other components. |
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `resample` | Converts the parts of one output to the one sample rate of a front end, with soxr. One resampler for each output. A part with another rate starts a new resampler after the rest of the one before. The front ends use it; the voice client does not. |
@@ -412,7 +407,7 @@ Conversation part:
 
 Conversations:
 
-- A conversation has a key: `<front end ID>/<user ID>`, e.g. `discord/<user>` or `livekit/<user>`. The front end IDs are `discord`, `livekit` and `cli`.
+- A conversation has a key: `<front end ID>/<user ID>`, e.g. `discord/<user>` or `livekit/<user>`. The front end IDs are `discord` and `livekit`.
 - The same key always gives the same conversation of the process. A conversation stays open until the process ends. Its connection can end and start again.
 - A conversation has one user. Each agent session of the conversation names this user at the Agent Broker.
 - discord_bot opens one conversation for DISCORD_USER. Each allowed Discord user is a speaker of it (REQ-165).
@@ -450,7 +445,7 @@ Speech output:
 
 Recording (REQ-155 to REQ-158):
 
-- The front end starts a recording at the start of a voice connection of the conversation. It ends the recording at the end of the connection (API "Connection"). The command-line mode starts no recording.
+- The front end starts a recording at the start of a voice connection of the conversation. It ends the recording at the end of the connection (API "Connection").
 - A recording is the folder `recordings/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound. The pipeline writes a line `speech_timing` when the speech of a reply or a notice ends (REQ-198).
@@ -609,7 +604,7 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| `__main__` | The entry point of the image. No argument starts the process. `cli` starts the command-line mode of voice_client. `download` only downloads the models. |
+| `__main__` | The entry point of the image. No argument starts the process. `download` only downloads the models. |
 | start (`start`) | Loads the default files of all components and the local file of the host. Preloads the secrets of voice_client and of each front end that is on. Downloads the models. Makes the shared part of voice_client and loads the models one time. Starts each front end that DISCORD_ENABLED (true) and LIVEKIT_ENABLED (false) turn on, and tells it if it is the only one. Stops all front ends when one ends, and ends with the exit code of that front end: 1 after an error, RESTART_EXIT_CODE (3) after Restart bot (REQ-166). On SIGTERM, e.g. of a deploy, it stops each front end and ends with 0. |
 | `settings` | The configuration keys of process: the section `frontends` (section 8.4). |
 
@@ -638,7 +633,6 @@ Use of the Agent Broker:
 - For the current agent, the conversation takes its stored agent session ID. Without it, or for a gone agent session, it creates an agent session of its user. The new agent session has a new agent chat. The conversation stores the new ID (REQ-142).
 - The answer to the instructions of a stored agent session gives its user. A stored agent session of another user than the user of the conversation is treated as gone. No event and no command of a stored agent session goes through before its user is known: when the Agent Broker does not answer at the open, the voice client reads the user later, and at each connect of the session stream. The voice client sends `DELETE /agents/{agent}/sessions/{id}` and creates a new agent session. The agent chat of the deleted agent session stays at the agent (REQ-142). Two conversations never share an agent session.
 - The agent session is gone when the Agent Broker answers `404` for the session stream or for a command. After a `404` for a command, the voice client drops that command and says so (REQ-142).
-- The command-line mode selects the agent, the user and the agent session with the same rules. It has its own conversation `cli/<DISCORD_USER>`.
 - Each agent session has one current agent chat. The agent chat holds the workspace, the model and the messages. The conversation keeps the current agent chat in memory. It reads the agent chat from these sources:
   - the answer to a new agent session, and the answer to a selected agent chat;
   - the answer to the instructions of a stored agent session; if the setting fails and the agent session is not gone, `GET /agents/{agent}/sessions/{id}`;
@@ -899,7 +893,6 @@ When a change applies:
 
 | Operation | Description |
 | --- | --- |
-| `run.sh cli` | Host: the command-line mode in a container of the image of the deploy folder: commands on standard input, events on standard output (UI-04). |
 | `run.sh qas` | Host: the tests on the target machine in a container of the image of the deploy folder (QAS-001, QAS-002, QAS-014). The report goes to the state folder. Then the bot flow tests of discord_bot (mark `voice`) in a second container of the image. |
 | `run.sh download` | Host: only the model download (REQ-077), in a container of the image of the deploy folder. |
 | `run.sh test` of a component | Installs the test dependencies in a venv, runs the tests of the component and measures their line coverage. The coverage report goes to `.local_assets/coverage/` of the component. CI uses it. |
@@ -961,7 +954,6 @@ Conversation part, one for each conversation:
 - The front end plays the audio of the output callbacks. It converts the audio to its own format.
 - The API gives one output at a time, as a stream of parts. The front end plays the parts without pauses. When the next part is not there yet, it plays silence until the part comes. It reports the end of the playback when the stream ends and its last part was played.
 - The administrator flag is an option of the conversation. discord_bot gives `true`. livekit_bot gives the flag of the user store, and reads it again at each join, at each call of the app and when a command runs (section 8.8). The conversation asks the reader of the front end for the present flag when an ERROR log line of its current agent comes: livekit_bot reads the user store then. Without a reader, the flag is the last value that the front end gave.
-- The command-line mode is a front end of this API too (`cli`).
 
 **Output channels.** An output is one item for the user. Its kind is `reply`, `notice`, `message` (a message of the voice client, section 8.3), `cue` (a status cue), `sound`, `input` (a command of the user as text) or `kit_reply` (the reply of the agent to the kit command, REQ-194). An `input` has the mode `voice` (spoken) or `text` (typed). A `reply` and a `notice` have the text of the agent and the spoken text of the speech filters (REQ-197). An output channel has an ID, a default gap, and the kinds that it accepts. The voice client gives each output of a conversation to each channel of that conversation that accepts it.
 
@@ -981,9 +973,9 @@ Conversation part, one for each conversation:
 
 | Component | Interface | Used by |
 | --- | --- | --- |
-| `settings` | Load the default and local configuration; keys that apply at restart; resolve a path | process `start`, `cli` |
+| `settings` | Load the default and local configuration; keys that apply at restart; resolve a path | process `start` |
 | `config` | Configuration file: get, set, items, save; validators | `settings`, shared API |
-| `credentials` | The typed section `credentials`; the one credential store of the process with its preload | process `start`, `cli` |
+| `credentials` | The typed section `credentials`; the one credential store of the process with its preload | process `start` |
 | `logs` | Logger of a component; set and read levels; setup; handlers; the last lines that go out | all |
 | `gitinfo` | Uptime, git commit, version, free memory | shared API |
 | `segmenter` | Feed audio, check time; returns an utterance | front end, through the conversation API |
@@ -1004,7 +996,7 @@ Conversation part, one for each conversation:
 | `state` | Read and write the entry of one conversation in the state file; migration of the file | agent selection |
 | `plan` | Model names and files of each language | shared API, `downloader` |
 | broker link | List the agents; control an agent; configuration of an agent; agent chats of a user; delete an agent chat; create, open and delete an agent session; broker stream callback | agent selection, `commands` |
-| agent selection | Current agent and its change; agent session and current agent chat; new or selected agent chat; send a command; wait for a state; event callback | pipeline, `commands`, `cli` |
+| agent selection | Current agent and its change; agent session and current agent chat; new or selected agent chat; send a command; wait for a state; event callback | pipeline, `commands` |
 | `commands` | The command list of a conversation; run a command | conversation API |
 | `downloader` | Fetch the model files | process `start` |
 | `capture` | Audio sink and audio source for Pycord | `bot` |
@@ -1024,7 +1016,6 @@ Conversation part, one for each conversation:
 | content sender | Send a content item to the app | `connection`, channel `content` |
 | history reader | Send the last entries at a connect | `connection` |
 | requests | Handle the RPC methods of section 6.1 | room server |
-| `cli` | Command-line entry point | `run.sh cli` |
 | `install_pycord` | Install the pinned Pycord archive | image build |
 
 ## 7. Key flows
@@ -1624,7 +1615,7 @@ State of each conversation:
 | `conversations.<key>.agent` | The current agent of the conversation; `null` for AGENT |
 | `conversations.<key>.sessions` | The agent session ID of each agent of the conversation, by the name of the agent |
 
-- A write changes only the entry of one conversation. It locks the file `state/agents.json.lock`, reads the file, changes the entry, writes a temporary file and replaces the file. Thus two processes, e.g. the service and the command-line mode, do not lose an entry.
+- A write changes only the entry of one conversation. It locks the file `state/agents.json.lock`, reads the file, changes the entry, writes a temporary file and replaces the file.
 - Migration of version 1: the file holds `agent` and `sessions` at the top level. The first open of the conversation `discord/<DISCORD_USER>` takes them as its entry. The same write removes them and writes `version` 2. Until then, each write keeps them.
 - A file that is not readable starts empty, as before.
 
@@ -1953,7 +1944,6 @@ Commands on the host, in the container of the deploy folder (`components/process
 
 | Command | Use |
 | --- | --- |
-| `run.sh cli` | The command-line mode, without Discord, without LiveKit and without audio (UI-04) |
 | `run.sh qas` | The tests on the target machine (QAS-001, QAS-002, QAS-014) and the bot flow tests |
 | `run.sh download` | Only the model download |
 

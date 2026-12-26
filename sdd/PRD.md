@@ -49,7 +49,6 @@
 - Status cues while the agent works.
 - Maintenance through Discord text channels and, for an administrator, through the app: status, start and stop, restarts, log levels, configuration. Only Discord shows the log.
 - English and Polish.
-- A command-line client for tests.
 - Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.
 
 ### Out of scope (non-goals)

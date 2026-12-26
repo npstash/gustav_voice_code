@@ -1,8 +1,8 @@
-"""CI tests of the agent client and the command-line mode, with the verified fake of the Agent Broker."""
+"""CI tests of the agent client, with the verified fake of the Agent Broker."""
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -10,14 +10,10 @@ import pytest
 from gustav_agent_broker_client import (BrokerUnreachableError, ChatChoice, ChatEvent, HttpBrokerClient, LogEvent,
                                         ReplyEvent, Session, SessionState)
 from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
-from maya_creds import CredentialStore
-from secrets_rig import CREDENTIALS
 
-from gustav_voice_code_voice_client import cli, logs, settings
+from gustav_voice_code_voice_client import logs, settings
 from gustav_voice_code_voice_client.agent_client import (AgentBusyError, AgentClient, AgentClientError, AgentSettings,
-                                                        BrokerLink, DeliveryFailed, Event, StateFile,
-                                                        event_body,
-                                                        event_name)
+                                                        BrokerLink, DeliveryFailed, Event, StateFile)
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 
 WAIT_S = 5.0
@@ -391,9 +387,7 @@ def test_chat_event_changes_the_current_chat_and_goes_to_the_log(tmp_path: Path)
         finally:
             logging.getLogger(logs.ROOT).removeHandler(handler)
         event = next(e for e in setup.events if isinstance(e, ChatEvent))
-        assert event_name(event) == "chat"
-        body = event_body(event)["chat"]
-        assert isinstance(body, dict) and body["id"] == new and body["created_at"] == "2026-11-16T10:00:00+00:00"
+        assert event.chat.id == new
         lines = [r.getMessage() for r in records if r.levelno == logging.INFO and new in r.getMessage()]
         assert lines and "voice_code_workspace" in lines[0]
 
@@ -796,49 +790,3 @@ def test_broker_log_event_goes_to_the_caller_and_not_to_the_log(tmp_path: Path) 
         assert not [r for r in records if "it failed" in r.getMessage()]
 
     run(tmp_path, scenario)
-
-
-async def lines_of(*items: str) -> AsyncIterator[str]:
-    for item in items:
-        yield item + "\n"
-
-
-def test_cli_conversation(tmp_path: Path, store: CredentialStore) -> None:
-    out: list[str] = []
-    err: list[str] = []
-    codes: list[int] = []
-
-    async def scenario(setup: Setup) -> None:
-        client = setup.make_client()
-
-        async def agent() -> None:
-            """Answer each command: a reply, then the state idle."""
-            answered = 0
-            while True:
-                await asyncio.sleep(0.02)
-                commands = setup.commands()
-                if len(commands) > answered and client.session is not None:
-                    session_id = client.session.session_id
-                    command = commands[answered]
-                    answered += 1
-                    setup.broker.sessions[session_id]["state"] = "idle"
-                    setup.broker.push(session_id, "reply", {
-                        "agent": "claude", "session": session_id, "command_id": command["id"],
-                        "message": f"done: {command['text']}", "language": "en"})
-                    setup.broker.push(session_id, "state", {"agent": "claude", "session": session_id,
-                                                            "state": "idle"})
-
-        task = asyncio.create_task(agent())
-        conf = settings.load(local_path=None)
-        try:
-            codes.append(await cli.run(conf, CREDENTIALS, store, lines_of("first", "", "second"), out.append,
-                                       err.append, user=USER, command_timeout_s=WAIT_S, client=client))
-        finally:
-            task.cancel()
-        setup.client = None     # cli.run closed it
-
-    run(tmp_path, scenario)
-    assert codes == [0] and err == []
-    replies = [json.loads(line.partition(" ")[2])["message"] for line in out if line.startswith("reply ")]
-    assert replies == ["done: first", "done: second"]
-    assert out[0].startswith("state ")

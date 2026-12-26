@@ -1,5 +1,20 @@
 # Releases
 
+## 0.5.0 — 2026-12-26 — 33bc096d9750
+
+### Functional changes
+- REQ-095 is removed: the voice client has no command-line mode.
+- REQ-096 is removed: the voice client reads no commands from standard input.
+- REQ-100 is removed: only the front ends connect the voice client to the Agent Broker.
+- AC-03 names no requirement.
+- gustav_voice_code, process, command line: `run.sh` and the image have no command `cli`.
+
+### UI changes
+- UI-04 is removed: the system has no command line for commands to an agent.
+
+### Quality attributes
+- QAS-013: the artifact is the tests of the system.
+
 ## 0.4.4 — 2026-12-26 — cbf6963887b3
 
 ### Functional changes

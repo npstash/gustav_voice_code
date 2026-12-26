@@ -31,7 +31,7 @@ class DiscordFrontEnd:
     async def run(self) -> int:
         if self._stopped:
             return 0                             # the stop came first: the bot is not made
-        # The Discord and audio libraries load only here: the command-line mode does not need them.
+        # The Discord and audio libraries load only here: a process without this front end does not load them.
         from .bot import VoiceBot
 
         self._bot = VoiceBot(client=self._client, creds=self._creds, store=self._store,

@@ -596,3 +596,4 @@
 - 20261223-17 Nestor 2c19cf657e31 A word with one / at its end is a path, e.g. tests/ becomes tests
 - 20261223-18 Nestor 2c19cf657e31 The speech filters are the modules of the package speech_filters and its list of filters; the localized phrases are the section phrases of the language settings
 - 20261226-01 Nestor 303d2378ac84 The Dockerfile names the base image by its tag and its digest; the base image does not float
+- 20261226-02 Nestor 33bc096d9750 The command-line mode is removed completely, with no backward compatibility

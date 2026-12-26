@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import datetime
-import enum
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -49,35 +47,6 @@ type Event = SessionEvent | BrokerEvent
 type EventHandler = Callable[[Event], Awaitable[None] | None]
 type ConnectionHandler = Callable[[bool], Awaitable[None] | None]
 type BrokerHandler = Callable[[BrokerEvent], Awaitable[None] | None]
-
-
-EVENT_NAMES: dict[type[object], str] = {StateEvent: "state", StatusEvent: "status", ReplyEvent: "reply",
-                                NoticeEvent: "notice", ChatEvent: "chat", LogEvent: "log"}
-
-
-def event_name(event: Event) -> str:
-    """The type of an event in the message schema, e.g. reply."""
-    return EVENT_NAMES[type(event)]
-
-
-def _json_value(value: object) -> JsonValue:
-    """A field as a JSON value. Enums give their value, times give ISO 8601, a nested object gives an object."""
-    if isinstance(value, enum.Enum):
-        return _json_value(value=value.value)
-    if isinstance(value, datetime.datetime):
-        return value.isoformat()
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(key): _json_value(value=item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_value(value=item) for item in value]
-    return str(value)
-
-
-def event_body(event: Event) -> dict[str, JsonValue]:
-    """The fields of an event as JSON values. Enums give their value, times give ISO 8601."""
-    return {key: _json_value(value=value) for key, value in dataclasses.asdict(event).items()}
 
 
 def clean_event[T](event: T) -> T:
@@ -273,7 +242,7 @@ class AgentClient:
     the Agent Broker: the user of each new session.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
-    ``owns_link``: the agent selection starts and closes the broker link, e.g. in the command-line mode.
+    ``owns_link``: the agent selection starts and closes the broker link.
     """
 
     def __init__(
@@ -959,5 +928,5 @@ class AgentClient:
 
 
 __all__ = ["AgentBusyError", "AgentChatGoneError", "AgentChatInUseError", "AgentClient", "AgentClientError",
-           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "event_body", "event_name", "LogEvent",
+           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "LogEvent",
            "NoticeEvent", "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]

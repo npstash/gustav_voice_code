@@ -1,4 +1,4 @@
-# The server layer and the command-line mode. No Discord library, no LiveKit SDK, no audio library, no model.
+# The server layer. No Discord library, no LiveKit SDK, no audio library, no model.
 # The pins of the component voice_client are in ../voice_client/pyproject.toml.
 # maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL.
 maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl

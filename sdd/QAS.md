@@ -41,7 +41,7 @@
 - **Source of stimulus:** CI
 - **Stimulus:** Runs the tests of the components.
 - **Environment:** GitHub Actions, without Discord, audio libraries or secrets.
-- **Artifact:** The tests of the system; the command-line mode
+- **Artifact:** The tests of the system
 - **Response:** The tests run against the fake of the Agent Broker, a fake audio service, a fake room server, fake engines and fake secrets.
 - **Response measure:** Tests that need Discord, audio or secrets in CI = 0
 
