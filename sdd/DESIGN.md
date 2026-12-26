@@ -38,9 +38,8 @@
 - **Scenarios:** QAS-001
 - **Requirements:** REQ-006, REQ-020, REQ-023
 - **ADRs:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md), [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
-- **Not implemented:** DESIGN-OI-08
 
-The voice client has no speech-to-text model. It sends each utterance in one HTTP request to the audio service, in the Docker network of the target host, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) and the priority flag. The voice client loads all its own models one time at the start and loads nothing on demand. The checks of the text and the guard run in the voice client, on the result of the one request. The owner check is not made (DESIGN-OI-08). Then the command goes to the Agent Broker.
+The voice client has no speech-to-text model. It sends each utterance in one HTTP request to the audio service, in the Docker network of the target host, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) and the priority flag. The voice client loads all its own models one time at the start and loads nothing on demand. The checks of the text, the owner check and the guard run in the voice client, on the result of the one request. Then the command goes to the Agent Broker.
 
 ```mermaid
 sequenceDiagram
@@ -366,8 +365,8 @@ Conversation part:
 | --- | --- |
 | conversation API (`conversation`) | The class of a conversation and the protocol `FrontEnd` (section 6.2.1). The only entry of a front end for the work of one conversation. |
 | pipeline (`conversation`) | The states Listening, Transcribing, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
-| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). The selection is not made (DESIGN-OI-01). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
-| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). The implementation is not made (DESIGN-OI-08). |
+| `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
+| owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189, REQ-196). The session client and its stream. Commands and their delivery (REQ-027). The streams. |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation. A global command acts on the broker link or the configuration (REQ-167). |
@@ -999,7 +998,6 @@ Conversation part, one for each conversation:
 ### KF-01 — Spoken command
 
 - **Story, requirements or operations:** S-01
-- **Not implemented:** DESIGN-OI-08
 
 ```mermaid
 sequenceDiagram
@@ -1203,7 +1201,6 @@ sequenceDiagram
 ### KF-08 — Spoken command through the room
 
 - **Story, requirements or operations:** REQ-173, REQ-174, REQ-176
-- **Not implemented:** DESIGN-OI-08
 
 From the utterance to the command:
 
@@ -1639,7 +1636,7 @@ The default texts:
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
 
-The implementation adds the key and the texts of the message for a command that the owner check rejects (REQ-143, [#16](https://github.com/npstash/gustav_voice_code/issues/16)).
+The implementation selects the key and the texts of the message for a command that the owner check rejects (REQ-143).
 
 The phrases of the speech filters (REQ-197), in the language of the reply; a language without phrases uses the current language of the conversation:
 
@@ -2050,8 +2047,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 
 ## 10. Open issues
 
-- **DESIGN-OI-01** — [#61](https://github.com/npstash/gustav_voice_code/issues/61): the selection of the segmenter with SEGMENTER_PROVIDER (REQ-145).
-- **DESIGN-OI-02** — [#62](https://github.com/npstash/gustav_voice_code/issues/62): the health line of each conversation and of livekit_bot (REQ-093). discord_bot writes the only health line, for its own conversation.
+- **DESIGN-OI-02** — [#62](https://github.com/npstash/gustav_voice_code/issues/62): the health line (REQ-093) has no design for these parts: the line of the voice client when discord_bot is off, the line of livekit_bot, and the configuration key of HEARTBEAT (60 s) for both.
 - **DESIGN-OI-03** — The passwords of the user store are plain text on the target host ([#44](https://github.com/npstash/gustav_voice_code/issues/44)).
 - **DESIGN-OI-04** — The remaining risk of the login limit (REQ-170, KF-12, [#56](https://github.com/npstash/gustav_voice_code/issues/56)):
   - One address gets 240 password checks in a day. Many addresses together get 960 password checks of one user ID in a day.
@@ -2062,7 +2058,6 @@ The LiveKit server is an external image. The deployment project of the target ho
   - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - **DESIGN-OI-06** — Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 - **DESIGN-OI-07** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
-- **DESIGN-OI-08** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): the implementation of the owner check (REQ-143).
 
 ## 11. Default values
 
