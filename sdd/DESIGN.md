@@ -1636,7 +1636,7 @@ The default texts:
 | `empty_reply` | The agent gave no answer. | Agent nie dał odpowiedzi. |
 | `error` | Error. | Błąd. |
 
-The implementation selects the key and the texts of the message for a command that the owner check rejects (REQ-143).
+The message for a command that the owner check rejects (REQ-143) has no key and no texts (DESIGN-OI-09).
 
 The phrases of the speech filters (REQ-197), in the language of the reply; a language without phrases uses the current language of the conversation:
 
@@ -2058,6 +2058,7 @@ The LiveKit server is an external image. The deployment project of the target ho
   - A program on the host, or a container in a network of voice code, that sends `X-Forwarded-For` directly to an address of LOGIN_LISTEN gets no block of its address.
 - **DESIGN-OI-06** — Nothing separates the users at the agents. The Agent Broker trusts its clients for the user, and the users of one agent share its container ([gustav_agent_broker#16](https://github.com/npstash/gustav_agent_broker/issues/16)).
 - **DESIGN-OI-07** — Not verified (LiveKit spike of 2026-12-14: an S23 with Android 16, ICE over TCP through USB): Wi-Fi, a mobile network, a cell change, Bluetooth devices, the car, echo by ear and long runs.
+- **DESIGN-OI-09** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): the key and the texts of the message for a command that the owner check rejects (REQ-143) have no design.
 
 ## 11. Default values
 

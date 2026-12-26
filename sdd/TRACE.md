@@ -124,7 +124,7 @@ None.
 | REQ-087 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/start.py` |
 | REQ-092 | gustav_voice_code | logs | `components/voice_client/src/gustav_voice_code_voice_client/logs.py` |
 | REQ-093 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
-| REQ-093 | gustav_voice_code | bot | TRACE-OI-03 |
+| REQ-093 | gustav_voice_code | — | TRACE-OI-03 |
 | REQ-101 | gustav_voice_code | config | `components/voice_client/src/gustav_voice_code_voice_client/config.py` |
 | REQ-101 | gustav_voice_code | settings | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` |
 | REQ-101 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/settings.py` |
