@@ -6,35 +6,22 @@
 
 ## Terms
 
-- **Administrator:** a user with the administrator flag in the user store.
-- **Agent:** a coding agent that the Agent Broker gives by its name.
-- **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
 - **Agent kit:** a git repository with an `AGENTS.md`.
-- **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
 - **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
 - **Command channel:** the Discord text channel for the commands that control and maintain the system.
 - **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
-- **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
 - **Current agent:** the agent that a conversation uses.
-- **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
 - **Health line:** a log line that shows the state of the connections and of the conversations.
 - **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
 - **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
 - **Log channel:** the Discord text channel that shows the log.
-- **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
 - **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
 - **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
-- **Room:** the LiveKit room of one user. The app and livekit_bot are its participants.
 - **Session stream:** the stream of the events of one agent session, from the Agent Broker.
 - **Sound 1:** the sound that the voice client plays when it starts to listen.
 - **Sound 2:** the sound that the voice client plays when it accepts an utterance.
 - **Spoken text:** the text that the speech filters make from the text of a reply or a notice. The voice client speaks it.
-- **Status cue:** the latest status of the work of the agent, spoken while the agent works.
-- **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
-- **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
-- **User:** a person or a client program that voice code knows by a user ID.
-- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
 - **Utterance:** one piece of the speech of a user that the voice client handles as one input. It ends at a pause of the speech or at a maximum length.
 
 ---
@@ -850,14 +837,19 @@ Principles:
 
 ---
 
-## Story map
+## PRD map
 
-| Story | Requirements |
+| PRD entry | Requirements |
 | --- | --- |
 | S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, UI-01 |
 | S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, UI-02, UI-03 |
 | S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, UI-01, UI-02 |
-| no story | REQ-076, REQ-104, REQ-199 |
+| D-01 | REQ-025, REQ-029, REQ-030, REQ-033, REQ-037, REQ-042 |
+| D-02 | REQ-006, REQ-034 |
+| D-03 | REQ-016 |
+| D-04 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, UI-02, UI-03 |
+| D-06 | REQ-162, REQ-163 |
+| no PRD entry | REQ-076, REQ-104, REQ-199 |
 
 ---
 
