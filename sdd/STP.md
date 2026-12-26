@@ -153,7 +153,11 @@ Each other test makes its data in its code.
 | REQ-200 | STP-OI-15 |
 | UI-02 | `components/discord_bot/tests/test_maintenance.py::test_back_is_first_and_escaped`, `components/discord_bot/tests/test_maintenance.py::test_menus`, `components/discord_bot/tests/test_maintenance.py::test_new_chat_command` |
 | QAS-013 | `components/process/tests/test_start.py::test_the_start_of_the_process_loads_no_front_end_library_and_no_audio_library`, `components/voice_client/tests/test_settings.py::test_the_agent_client_loads_no_discord_and_no_audio_library` |
-| DESIGN 6.1: Voice client: Agent Broker | STP-OI-02 |
+| DESIGN 6.1: Voice client: Agent Broker | STP-OI-02, `components/voice_client/tests/test_agent_client.py` |
+| DESIGN 6.1: Voice client: audio service | `components/voice_client/tests/test_transcriber.py` |
+| DESIGN 6.1: livekit_bot: login endpoint | `components/livekit_bot/tests/test_login.py` |
+| DESIGN 6.1: livekit_bot: room protocol | `components/livekit_bot/tests/test_room_flow.py` |
+| DESIGN 6.1: Commands: configuration | `components/voice_client/tests/test_common.py::test_start_values_keep_restart_keys` |
 | DESIGN 6.1: gustav_voice_code: command line | `components/process/tests/test_start.py::test_each_launcher_is_executable`, `components/process/tests/test_start.py::test_the_launcher_refuses_an_unknown_command` |
 | DESIGN 6.2.1 | `components/voice_client/tests/test_conversations.py` |
 | DESIGN 6.2.1: Output channels | `components/voice_client/tests/test_conversations.py::test_an_output_that_fails_is_cancelled_or_is_dropped_does_not_stop_the_next_output_of_its_channel`, `components/voice_client/tests/test_history.py::test_a_failure_of_the_store_gives_no_entry_id_and_does_not_stop_the_output`, `components/voice_client/tests/test_history.py::test_each_failure_of_a_store_gives_the_output_an_answer`, `components/voice_client/tests/test_history.py::test_the_channel_history_stores_inputs_replies_and_notices_with_their_original_texts`, `components/voice_client/tests/test_history.py::test_the_channel_history_stores_the_spoken_text_of_a_reply`, `components/voice_client/tests/test_recording.py::test_the_channel_recording_writes_each_output_with_a_text` |
@@ -166,13 +170,18 @@ Each other test makes its data in its code.
 | DESIGN 8.7 | `components/voice_client/tests/test_history.py::test_a_damaged_file_gets_another_name_and_a_new_file_starts`, `components/voice_client/tests/test_history.py::test_a_file_of_schema_version_1_gets_the_columns_of_version_2_when_the_store_opens`, `components/voice_client/tests/test_history.py::test_a_read_makes_no_history_file`, `components/voice_client/tests/test_history.py::test_the_cleanup_deletes_the_entries_older_than_the_retention`, `components/voice_client/tests/test_history.py::test_the_store_gives_the_last_entries_of_one_conversation_the_oldest_first` |
 | DESIGN 8.8 | `components/livekit_bot/tests/test_units.py::test_a_file_that_is_missing_or_not_valid_refuses_each_login_and_keeps_no_earlier_content`, `components/livekit_bot/tests/test_units.py::test_a_file_that_is_no_utf_8_gives_the_error_of_the_store_and_the_place_of_a_yaml_error`, `components/livekit_bot/tests/test_units.py::test_a_mistake_in_the_user_store_file_writes_no_part_of_a_password`, `components/livekit_bot/tests/test_units.py::test_a_password_that_utf_8_cannot_hold_skips_its_user_only`, `components/livekit_bot/tests/test_units.py::test_a_user_store_file_that_others_can_read_gives_a_warning`, `components/livekit_bot/tests/test_units.py::test_the_file_provider_checks_the_users_and_reads_a_changed_file_again` |
 | DESIGN 8.9 | `components/livekit_bot/tests/test_units.py::test_each_call_of_the_app_is_checked_against_its_schema`, `components/livekit_bot/tests/test_units.py::test_the_items_for_the_app_have_the_fields_of_their_schemas` |
+| DESIGN 9.2 | `components/voice_client/tests/test_common.py::test_public_context_checks_certificates` |
 
 ## 2. Tests of the voice logic
 
 - **Framework:** pytest
 - **Command:** `run.sh test -m voice` of voice_client and of discord_bot
-- **Marks:** `voice`: the test needs the audio libraries, `requirements-audio.txt` of the component.
-- **Needs:** The audio libraries in the runtime of the component. The tests of a file are skipped when its audio library is not installed.
+- **Marks:** `voice`: a test of the voice logic. The command of procedure 1 does not run it.
+- **Needs:**
+  - `components/voice_client/tests/test_voice_logic.py`: none.
+  - `components/voice_client/tests/test_client_flow.py`: the audio libraries, `requirements-audio.txt` of voice_client.
+  - `components/discord_bot/tests/test_bot_flow.py`: Pycord and the audio libraries, `requirements-audio.txt` of discord_bot.
+  - `run.sh test` installs no such library: only the image has them. pytest skips the tests of a file when a library of the file is not installed.
 
 | Item | Tests |
 | --- | --- |
@@ -214,6 +223,8 @@ Each other test makes its data in its code.
 | REQ-194 | `components/discord_bot/tests/test_bot_flow.py::test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices`, `components/voice_client/tests/test_client_flow.py::test_the_reply_to_the_kit_command_is_posted_and_not_spoken` |
 | UI-01 | `components/discord_bot/tests/test_bot_flow.py::test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices`, `components/discord_bot/tests/test_bot_flow.py::test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy` |
 | UI-03 | `components/discord_bot/tests/test_bot_flow.py::test_agent_log_lines_go_to_the_log_channel_with_the_name_of_the_agent` |
+| DESIGN 6.1: Voice client: Discord | `components/discord_bot/tests/test_bot_flow.py` |
+| DESIGN 6.1: Commands: configuration | `components/voice_client/tests/test_client_flow.py::test_restart_keys_keep_the_start_value` |
 | DESIGN 6.2.1 | `components/voice_client/tests/test_client_flow.py` |
 | DESIGN 6.2.1: Output channels | `components/voice_client/tests/test_voice_logic.py::test_a_failed_channel_does_not_stop_the_others`, `components/voice_client/tests/test_voice_logic.py::test_two_channels_with_one_id_are_refused` |
 | DESIGN 6.2.2 | `components/voice_client/tests/test_voice_logic.py::test_automatic_cues_speak_only_the_latest_status`, `components/voice_client/tests/test_voice_logic.py::test_frames_split_over_packets`, `components/voice_client/tests/test_voice_logic.py::test_guard`, `components/voice_client/tests/test_voice_logic.py::test_maximum_length_and_timer_start_at_first_speech`, `components/voice_client/tests/test_voice_logic.py::test_noise_is_discarded`, `components/voice_client/tests/test_voice_logic.py::test_on_demand_cue_has_a_cooldown_and_resets_the_timer`, `components/voice_client/tests/test_voice_logic.py::test_packet_gap_counts_as_silence`, `components/voice_client/tests/test_voice_logic.py::test_pauses_shorter_than_the_silence_time_stay_inside`, `components/voice_client/tests/test_voice_logic.py::test_reply_waits_for_the_cue`, `components/voice_client/tests/test_voice_logic.py::test_reset_resets_the_vad_state`, `components/voice_client/tests/test_voice_logic.py::test_sentences`, `components/voice_client/tests/test_voice_logic.py::test_speech_pause_ends_utterance_and_cuts_after_the_last_speech`, `components/voice_client/tests/test_voice_logic.py::test_text_is_spoken_sentence_by_sentence_and_the_next_is_made_while_one_plays`, `components/voice_client/tests/test_voice_logic.py::test_the_utterance_gets_the_mean_speech_probability_of_its_speech_frames` |
@@ -229,7 +240,7 @@ Each other test makes its data in its code.
   - `target_machine`: the hardware of the target machine. The time limits of the scenarios apply only there.
   - `target_audio`: the audio service.
   - `target_broker`: the real Agent Broker.
-  - `voice`: the audio libraries. The command runs the tests of discord_bot with this mark.
+  - `voice`: a test of the voice logic. The command runs the tests of discord_bot with this mark: the image has Pycord and the audio libraries.
 - **Needs:** The target machine with a deployed release, the model files and the audio service.
 
 | Item | Tests |
@@ -258,6 +269,7 @@ Each other test makes its data in its code.
 | QAS-001 | `components/voice_client/tests/test_target.py::test_qas_001_speech_to_command` |
 | QAS-002 | `components/voice_client/tests/test_target.py::test_qas_002_mixed_reply_to_speech`, `components/voice_client/tests/test_target.py::test_qas_002_reply_to_speech` |
 | QAS-014 | `components/voice_client/tests/test_target.py::test_qas_014_silence_detection` |
+| DESIGN 6.1: Voice client: Discord | `components/discord_bot/tests/test_bot_flow.py` |
 
 ## 4. Tests with a LiveKit server
 
@@ -280,6 +292,8 @@ Each other test makes its data in its code.
 | REQ-187 | `components/livekit_bot/tests/test_livekit_server.py::test_the_room_protocol_with_a_real_livekit_server` |
 | REQ-191 | `components/livekit_bot/tests/test_livekit_server.py::test_the_room_protocol_with_a_real_livekit_server` |
 | REQ-193 | `components/livekit_bot/tests/test_livekit_server.py::test_the_room_protocol_with_a_real_livekit_server` |
+| DESIGN 6.1: livekit_bot: room protocol | `components/livekit_bot/tests/test_livekit_server.py::test_the_room_protocol_with_a_real_livekit_server`, `components/livekit_bot/tests/test_livekit_server.py::test_an_app_that_replaces_another_one_and_sends_hello_at_once` |
+| DESIGN 6.1: livekit_bot: LiveKit server | `components/livekit_bot/tests/test_livekit_server.py` |
 
 ## 5. Manual tests
 
@@ -341,17 +355,17 @@ Preconditions: as M-01; RECORDING_ENABLED is true.
 
 ## Open issues
 
-- **STP-OI-01** — a test of the agent client with the real Agent Broker (marks `target`, `target_broker`).
+- **STP-OI-01** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the agent client with the real Agent Broker (marks `target`, `target_broker`).
 - **STP-OI-02** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the reconnect of the session stream.
-- **STP-OI-03** — a test of the command channel with a user that is not allowed.
-- **STP-OI-04** — a test of the remote control paths.
-- **STP-OI-05** — a test of the start at boot and of the restart after an end.
-- **STP-OI-06** — a test of the manual update.
-- **STP-OI-07** — a test of the dependency pins.
-- **STP-OI-08** — a test of the content of INFO.
-- **STP-OI-09** — a test of the health line.
-- **STP-OI-11** — a test that the bot registers no Discord commands.
-- **STP-OI-12** — a test of the owner check.
-- **STP-OI-13** — a test of the segmenter selection.
+- **STP-OI-03** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the command channel with a user that is not allowed.
+- **STP-OI-04** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the remote control paths.
+- **STP-OI-05** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the start at boot and of the restart after an end.
+- **STP-OI-06** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the manual update.
+- **STP-OI-07** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the dependency pins.
+- **STP-OI-08** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the content of INFO.
+- **STP-OI-09** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the health line.
+- **STP-OI-11** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test that the bot registers no Discord commands.
+- **STP-OI-12** — [#16](https://github.com/npstash/gustav_voice_code/issues/16): a test of the owner check.
+- **STP-OI-13** — [#61](https://github.com/npstash/gustav_voice_code/issues/61): a test of the segmenter selection.
 - **STP-OI-14** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test that no secret value is in an output, for the secrets that are not passwords of users.
 - **STP-OI-15** — [#6](https://github.com/npstash/gustav_voice_code/issues/6): a test of the voice rejoin.

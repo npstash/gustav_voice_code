@@ -848,7 +848,7 @@ Principles:
 | D-02 | REQ-006, REQ-034 |
 | D-03 | REQ-016 |
 | D-04 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, UI-02, UI-03 |
-| D-06 | REQ-162, REQ-163 |
+| D-06 | none |
 | no PRD entry | REQ-076, REQ-104, REQ-199 |
 
 ---
