@@ -142,7 +142,7 @@ def engines() -> Engines:
 @pytest.mark.target_audio
 @pytest.mark.parametrize("language", LANGUAGES)
 @pytest.mark.parametrize("seconds", [SAMPLE_SPEECH_SHORT, SAMPLE_SPEECH_LENGTH])
-def test_qas_001_speech_to_command(engines: Engines, language: str, seconds: float) -> None:
+def test_speech_to_command_time(engines: Engines, language: str, seconds: float) -> None:
     """The call to the audio service with TRANSCRIPTION_MODEL: the main part of the time from speech to command."""
     transcriber = engines.transcriber
     audio = pcm(joined(language, seconds))
@@ -161,16 +161,16 @@ def test_qas_001_speech_to_command(engines: Engines, language: str, seconds: flo
     times, result = asyncio.run(measure())
     median = sorted(times)[1]
     limit = SPEECH_TO_COMMAND_MAX if seconds <= SAMPLE_SPEECH_SHORT else SPEECH_TO_COMMAND_LONG_MAX
-    record(f"QAS-001 {language} {seconds:.0f}s", {"audio_s": round(len(audio) / 2 / RATE, 1),
-                                                  "max_s": round(max(times), 3), "median_s": round(median, 3),
-                                                  "detected": result.language, "model": transcriber.model})
+    record(f"speech to command {language} {seconds:.0f}s", {"audio_s": round(len(audio) / 2 / RATE, 1),
+                                                            "max_s": round(max(times), 3), "median_s": round(median, 3),
+                                                            "detected": result.language, "model": transcriber.model})
     assert result.text.strip()
     assert median <= limit
 
 
 @pytest.mark.target_machine
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_qas_002_reply_to_speech(engines: Engines, language: str) -> None:
+def test_reply_to_speech_time(engines: Engines, language: str) -> None:
     voices = engines.voices
     first = sentences(REPLY[language])[0]
     assert len(first.split()) <= 30 and len(REPLY[language].split()) >= 150
@@ -181,8 +181,8 @@ def test_qas_002_reply_to_speech(engines: Engines, language: str) -> None:
         voices.speak(sentences(REPLY[language])[0], language)
         times.append(time.monotonic() - started)
     median = sorted(times)[2]
-    record(f"QAS-002 {language}", {"first_sentence_words": len(first.split()), "median_s": round(median, 3),
-                                   "max_s": round(max(times), 3)})
+    record(f"reply to speech {language}", {"first_sentence_words": len(first.split()), "median_s": round(median, 3),
+                                           "max_s": round(max(times), 3)})
     assert median <= REPLY_TO_SPEECH_MAX
 
 
@@ -196,7 +196,7 @@ MIXED = {
 
 @pytest.mark.target_machine
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_qas_002_mixed_reply_to_speech(engines: Engines, language: str) -> None:
+def test_mixed_reply_to_speech_time(engines: Engines, language: str) -> None:
     """The time to the start of the stream: the parts of the sentence are made one by one until PREBUFFER."""
     voices = engines.voices
     words = WordfreqFrequency(LANGUAGES)
@@ -219,8 +219,8 @@ def test_qas_002_mixed_reply_to_speech(engines: Engines, language: str) -> None:
     start_s()                                                           # warm-up
     times = [start_s()[0] for _ in range(5)]
     median = sorted(times)[2]
-    record(f"QAS-002 mixed {language}", {"method": method, "parts": start_s()[1], "median_s": round(median, 3),
-                                         "max_s": round(max(times), 3)})
+    record(f"mixed reply to speech {language}", {"method": method, "parts": start_s()[1], "median_s": round(median, 3),
+                                                 "max_s": round(max(times), 3)})
     assert median <= REPLY_TO_SPEECH_MAX
 
 
@@ -242,7 +242,7 @@ def run_segmenter(vad: SileroVad, audio: np.ndarray, conf: ConfigFile) -> list[t
     return out
 
 
-def test_qas_014_silence_detection(engines: Engines) -> None:
+def test_silence_detection_in_noise(engines: Engines) -> None:
     vad, conf = engines.vad, engines.conf
     noise = read("car_noise_prius.wav")
     # 1. Noise only: almost no speech frames and no utterance.
@@ -269,8 +269,8 @@ def test_qas_014_silence_detection(engines: Engines) -> None:
                 detected = speech_end(vad, full + mix_noise(noise, full, snr), conf)
                 errors.setdefault(snr, []).append(
                     None if reference is None or detected is None else round(detected - reference, 3))
-    record("QAS-014", {"noise_speech_share": round(share, 4), "noise_utterances": len(noise_utterances),
-                       "pause_utterances": len(pause_utterances), "end_error_s": {str(k): list(v) for k, v in errors.items()}})
+    record("silence detection", {"noise_speech_share": round(share, 4), "noise_utterances": len(noise_utterances),
+                                 "pause_utterances": len(pause_utterances), "end_error_s": {str(k): list(v) for k, v in errors.items()}})
     assert share <= NOISE_SPEECH_MAX and not noise_utterances
     assert len(pause_utterances) == 1
     for snr, values in errors.items():
