@@ -104,7 +104,7 @@ None.
 | REQ-152 | host | — | `compose.yaml` |
 | REQ-074 | host | — | `compose.yaml` |
 | REQ-074 | host | — | `prepare.sh` |
-| REQ-074 | gustav_voice_code | — | `.github/workflows/release-image.yml` |
+| REQ-074 | host | — | `.github/workflows/release-image.yml` |
 | REQ-076 | gustav_voice_code | — | — |
 | REQ-077 | gustav_voice_code | downloader | `components/voice_client/src/gustav_voice_code_voice_client/downloader.py` |
 | REQ-077 | gustav_voice_code | plan | `components/voice_client/src/gustav_voice_code_voice_client/plan.py` |
