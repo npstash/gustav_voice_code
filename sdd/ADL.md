@@ -598,3 +598,4 @@
 - 20261226-01 Nestor 303d2378ac84 The Dockerfile names the base image by its tag and its digest; the base image does not float
 - 20261226-02 Nestor 33bc096d9750 The command-line mode is removed completely, with no backward compatibility
 - 20261226-04 Nestor ebf1951c2042 The container is in the Docker networks gustav and edge; the reverse proxy of the host reaches the login endpoint through edge
+- 20261227-01 Nestor e834e83bea1b Only the tests that need the audio libraries have the pytest mark voice, and run.sh qas runs them in the image; the tests of the voice processing logic have no mark and CI runs them; this replaces 20261004-102
