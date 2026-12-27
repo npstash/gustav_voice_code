@@ -10,14 +10,14 @@
 
 ## Context
 
-Voice Code has two containers on nuc15 ([DESIGN.md](../DESIGN.md), section 4):
+Voice Code has two containers on the target machine ([DESIGN.md](../DESIGN.md), section 4):
 
 - The voice client does all audio work: speech detection, speech to text with Whisper on the GPU, text to speech.
 - The Claude server holds one Claude Code session and gives an HTTPS API with an event stream.
 
-The owner made a draft of a larger architecture for nuc15. Voice Code is one part of it. Three needs come from the draft:
+The owner made a draft of a larger architecture for the target machine. Voice Code is one part of it. Three needs come from the draft:
 
-- **More than one agent.** A second coding agent runs on nuc15. The voice client must be able to use it.
+- **More than one agent.** A second coding agent runs on the target machine. The voice client must be able to use it.
 - **More than one client.** A future RAG client must use the agents and the speech to text. Its recordings are long.
 - **Speaker functions.** Voice Code must accept only the commands of the owner. Later versions must tell speakers apart.
 
