@@ -22,6 +22,7 @@ from gustav_agent_broker_client import (Chat, ChatEvent, LogEvent, NoticeEvent, 
 from gustav_voice_code_voice_client import filters, guard, logs, settings
 from gustav_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustav_voice_code_voice_client.commands import Commands
+from gustav_voice_code_voice_client.context_terms import TermRules, context_terms
 from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel
 from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, clean_text
@@ -104,6 +105,15 @@ class Job:
     done: asyncio.Future[bool] | None = None                  # True: the agent accepted the typed command
 
 
+@dataclass(frozen=True)
+class ReplyTerms:
+    """The context terms of the last reply, and the agent and the agent chat of that reply."""
+
+    agent: str
+    chat: str | None
+    terms: tuple[str, ...]
+
+
 class Conversation:
     """The conversation of one front end and one user. ``user`` is its user at the Agent Broker.
 
@@ -180,6 +190,7 @@ class Conversation:
         self._start_failed = False         # then each command is refused until the next start
         self._guard_enabled: bool | None = None     # the guard values of the connection; None: the configuration
         self._guard_phrase: str | None = None
+        self._reply_terms: ReplyTerms | None = None     # the context terms of the prompt (REQ-022)
 
     # --- lifecycle -----------------------------------------------------------------------
 
@@ -675,30 +686,31 @@ class Conversation:
         if not self._listens():
             self._discard_late(audio=audio)
             return
+        terms = self._context_terms()
         try:
-            transcript = await self.shared.transcriber.transcribe(audio)
+            transcript = await self.shared.transcriber.transcribe(pcm16k=audio, prompt=self._prompt(terms=terms))
         except TranscriptionError as exc:
             if not self._listens():
-                self._discard_late(audio=audio)
+                self._discard_late(audio=audio, context=terms)
                 return
             # The utterance is dropped. The speaker says it again.
             log_transcription.error("No transcription: %s", exc)
             self._accept_utterance()
-            self._record_input("input", "", None, audio, "")
+            self._record_input("input", "", None, audio, "", context=terms)
             await self.feedback.say(self._message("error"))
             return
         raw = transcript.text
         log_transcription.debug("Raw text (%s): %s", transcript.language, raw)
         models = {item.model: item.text for item in transcript.models}
         reason = filters.reject_reason(transcript=transcript, speech_ms=utterance.speech_ms,
-                                       speech_score=utterance.speech_score, values=self._filter_values())
+                                       speech_score=utterance.speech_score, values=self._filter_values(terms=terms))
         if reason is not None:
             # A text that the models made up: it gives no message and no conversation entry.
             log_transcription.info("Discarded, %s: %s", reason, json.dumps(models or {"text": raw}, ensure_ascii=False))
-            self._record_input("discarded", "", transcript.language, audio, raw, models)
+            self._record_input("discarded", "", transcript.language, audio, raw, models, context=terms)
             return
         if not self._listens():
-            self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models)
+            self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models, context=terms)
             return
         text = raw
         guard_enabled, guard_phrase = self._guard_values()
@@ -707,26 +719,27 @@ class Conversation:
             if guarded is None:
                 # Like a dropped utterance: no sound, no message, no conversation entry.
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)
-                self._record_input("discarded", "", transcript.language, audio, raw, models)
+                self._record_input("discarded", "", transcript.language, audio, raw, models, context=terms)
                 return
             text = guarded
         if not text.strip():
             log_transcription.debug("Discarded, no command: %s", raw)
-            self._record_input("discarded", "", transcript.language, audio, raw, models)
+            self._record_input("discarded", "", transcript.language, audio, raw, models, context=terms)
             return
         self._accept_utterance()
         await self._start_sound(number=WORK_SOUND)
-        self._record_input("input", text, transcript.language, audio, raw, models)
+        self._record_input("input", text, transcript.language, audio, raw, models, context=terms)
         # Each channel that shows the conversation gets the spoken command as text, e.g. a text channel.
         await self.feedback.send(self._entry_output(OutputKind.INPUT, text, transcript.language, mode=VOICE_MODE,
                                                     original=raw))
         await self._send(text=text, mode=VOICE_MODE)
 
     def _discard_late(self, *, audio: bytes, language: str | None = None, raw: str | None = None,
-                      models: Mapping[str, str] | None = None) -> None:
+                      models: Mapping[str, str] | None = None, context: Sequence[str] | None = None) -> None:
         """The conversation stopped to listen while the utterance waited: it goes on with no sound."""
         log_transcription.info("Discarded, the conversation does not listen: %s", raw or "")
-        self._record_input(kind="discarded", text="", language=language, audio=audio, raw_text=raw, models=models)
+        self._record_input(kind="discarded", text="", language=language, audio=audio, raw_text=raw, models=models,
+                           context=context)
 
     async def _start_sound(self, *, number: int) -> None:
         """Start a sound and do not wait for its end. The sound keeps its place before the later outputs."""
@@ -736,7 +749,28 @@ class Conversation:
         # One step of the loop: the sound takes its turn in each output channel before a later output.
         await asyncio.sleep(0)
 
-    def _filter_values(self) -> filters.FilterValues:
+    def _context_terms(self) -> tuple[str, ...]:
+        """The context terms of the last reply, if it is from the current agent chat of the current agent."""
+        last = self._reply_terms
+        if last is None or last.agent != self.agents.agent or last.chat != self.agents.chat_id:
+            return ()
+        return last.terms
+
+    def _prompt(self, terms: Sequence[str]) -> str:
+        """VOCABULARY_PROMPT of all languages, then the context terms."""
+        return " ".join(part for part in (self.shared.languages.prompt(), ", ".join(terms)) if part)
+
+    def _keep_reply_terms(self, event: ReplyEvent) -> None:
+        """The reply becomes the source of the context terms of the next utterances."""
+        rules = TermRules(score_min=self.values.get_float("transcription.context_score_min"),
+                          terms_max=self.values.get_int("transcription.context_terms_max"))
+        terms = context_terms(reply=event.message, vocabulary=self.shared.languages.prompt_terms(),
+                              languages=self.shared.languages.languages, words=self.shared.words, rules=rules)
+        chat = self.agents.chat_id if event.agent == self.agents.agent else None
+        self._reply_terms = ReplyTerms(agent=event.agent, chat=chat, terms=tuple(terms))
+        log_transcription.debug("Context terms: %s", ", ".join(terms))
+
+    def _filter_values(self, terms: Sequence[str]) -> filters.FilterValues:
         return filters.FilterValues(
             agree_below_ms=self.values.get_int("transcription.agree_below_ms"),
             agree_min_ratio=self.values.get_float("transcription.agree_min_ratio"),
@@ -748,14 +782,19 @@ class Conversation:
             fillers=self.shared.languages.fillers,
             numbers=self.shared.languages.numbers,
             languages=self.shared.languages.languages,
-            prompt_terms=self.shared.languages.prompt_terms(),
+            prompt_terms=[*self.shared.languages.prompt_terms(), *terms],
             fallback_language=self.language)
 
     def _record_input(self, kind: str, text: str, language: str | None, audio: bytes | None = None,
-                      raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
-        """Record an input of the current recording. A failure of the recording does not stop the command."""
+                      raw_text: str | None = None, models: Mapping[str, str] | None = None, *,
+                      context: Sequence[str] | None = None) -> None:
+        """Record an input of the current recording. A failure of the recording does not stop the command.
+
+        ``context``: the context terms of the prompt of an input from speech.
+        """
         try:
-            self.recorder.input(kind, text, language, audio=audio, raw_text=raw_text, models=models)
+            self.recorder.input(kind, text, language, audio=audio, raw_text=raw_text, models=models,
+                                context_terms=context)
         except OSError as exc:
             log_watchdog.warning("Recording of %s: %s", self.key, exc)
 
@@ -863,6 +902,7 @@ class Conversation:
         return self.administrator
 
     async def _speak_reply(self, event: ReplyEvent) -> None:
+        self._keep_reply_terms(event)
         language = event.language
         if language in self.shared.voices.languages():
             self._set_language(language)

@@ -34,6 +34,8 @@ None.
 | REQ-020 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-022 | gustav_voice_code | transcriber | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` |
 | REQ-022 | gustav_voice_code | voice_client | `components/voice_client/src/gustav_voice_code_voice_client/languages.py` |
+| REQ-022 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
+| REQ-022 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` |
 | REQ-023 | gustav_voice_code | transcriber | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` |
 | REQ-161 | gustav_voice_code | voice_client | `components/voice_client/src/gustav_voice_code_voice_client/filters.py` |
 | REQ-161 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |

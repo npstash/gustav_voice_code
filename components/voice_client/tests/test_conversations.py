@@ -850,3 +850,39 @@ def test_a_notice_is_spoken_through_the_speech_filters_too(tmp_path: Path, store
         assert [o.text for o in front.text.posted if o.kind is OutputKind.NOTICE] == ["**Done** (all green)."]
 
     run(tmp_path, store, scenario)
+
+
+def test_the_prompt_gets_the_context_terms_of_the_last_reply_of_the_current_agent_chat(
+        tmp_path: Path, store: CredentialStore) -> None:
+    """The prompt of an utterance is VOCABULARY_PROMPT, then the context terms of the last reply; the recording has
+    the context terms; the echo check covers them; a new agent chat clears them."""
+    async def scenario(rig: Rig) -> None:
+        conversation, front = await rig.open("livekit", OWNER)
+        vocabulary = conversation.shared.languages.prompt()
+        assert conversation.utterance(OWNER, UTTERANCE)          # no reply yet: the vocabulary only
+        await wait_listening(conversation)
+        assert rig.transcriber.prompts == [vocabulary]
+        await conversation.typed(OWNER, "check maya_auth and OpenVINO", TEXT_MODE)
+        await wait_listening(conversation)
+        # The models give different words, and the text holds three terms of the prompt in a row: dropped.
+        rig.transcriber.raw_text, rig.transcriber.guard_text = "SDK maya_auth OpenVINO", "SDK maya auth OpenVINO"
+        shown = len(front.shown)
+        assert conversation.utterance(OWNER, UTTERANCE)
+        await wait_listening(conversation)
+        assert rig.transcriber.prompts[-1] == f"{vocabulary} maya_auth, OpenVINO"
+        assert len(front.shown) == shown
+        # A new agent chat: the vocabulary only, and the same texts are no echo.
+        created = await conversation.commands.run(command="new_chat")
+        assert created.lines[0].startswith("New chat")
+        assert conversation.utterance(OWNER, UTTERANCE)
+        await wait_listening(conversation)
+        assert rig.transcriber.prompts[-1] == vocabulary
+        assert len(front.shown) == shown + 1
+        folder = tmp_path / "recordings" / str(conversation.recorder.current)
+        lines = [json.loads(line) for line in (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
+        inputs = [line for line in lines if line["kind"] in ("input", "discarded")]
+        assert [(line["kind"], line.get("context_terms")) for line in inputs] == [
+            ("input", []), ("input", None), ("discarded", ["maya_auth", "OpenVINO"]), ("input", [])]
+
+    run(tmp_path, store, scenario, changes={"transcription.context_terms_max": 2,
+                                            "transcription.agree_below_ms": 0})

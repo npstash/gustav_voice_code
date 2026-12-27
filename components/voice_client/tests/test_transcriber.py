@@ -80,9 +80,9 @@ def test_wav_is_16_khz_mono_16_bit() -> None:
 
 def test_request_fields_and_result() -> None:
     async def scenario(service: FakeAudioService) -> None:
-        transcriber = AudioServiceTranscriber(service.url, "whisper-turbo-parakeet-combo", "Claude, GitHub")
+        transcriber = AudioServiceTranscriber(service.url, "whisper-turbo-parakeet-combo")
         try:
-            result = await transcriber.transcribe(PCM)
+            result = await transcriber.transcribe(pcm16k=PCM, prompt="Claude, GitHub")
         finally:
             await transcriber.close()
         assert result == Transcript("git push the branch", "en", (ModelText("a", "git push the branch"),
@@ -104,11 +104,11 @@ def test_request_fields_and_result() -> None:
         "audio_preprocessing": "true", "response_format": "verbose_json"}
 
 
-def test_no_prompt_field_without_a_vocabulary_and_no_language() -> None:
+def test_no_prompt_field_without_a_prompt_and_no_language() -> None:
     async def scenario(service: FakeAudioService) -> None:
-        transcriber = AudioServiceTranscriber(service.url, "default", "")
+        transcriber = AudioServiceTranscriber(service.url, "default")
         try:
-            assert await transcriber.transcribe(PCM) == Transcript("x", None)
+            assert await transcriber.transcribe(pcm16k=PCM, prompt="") == Transcript("x", None)
         finally:
             await transcriber.close()
 
@@ -118,9 +118,9 @@ def test_no_prompt_field_without_a_vocabulary_and_no_language() -> None:
 
 def test_429_waits_retry_after_and_tries_again() -> None:
     async def scenario(service: FakeAudioService) -> None:
-        transcriber = AudioServiceTranscriber(service.url, "default", "")
+        transcriber = AudioServiceTranscriber(service.url, "default")
         try:
-            assert (await transcriber.transcribe(PCM)).text == "after the wait"
+            assert (await transcriber.transcribe(pcm16k=PCM, prompt="")).text == "after the wait"
         finally:
             await transcriber.close()
 
@@ -131,10 +131,10 @@ def test_429_waits_retry_after_and_tries_again() -> None:
 
 def test_429_until_the_timeout_fails() -> None:
     async def scenario(service: FakeAudioService) -> None:
-        transcriber = AudioServiceTranscriber(service.url, "default", "", timeout_s=0.5)
+        transcriber = AudioServiceTranscriber(service.url, "default", timeout_s=0.5)
         try:
             with pytest.raises(TranscriptionError, match="429"):
-                await transcriber.transcribe(PCM)
+                await transcriber.transcribe(pcm16k=PCM, prompt="")
         finally:
             await transcriber.close()
 
@@ -145,12 +145,12 @@ def test_429_until_the_timeout_fails() -> None:
 
 def test_error_answer_fails_with_its_code() -> None:
     async def scenario(service: FakeAudioService) -> None:
-        transcriber = AudioServiceTranscriber(service.url, "auto", "")
+        transcriber = AudioServiceTranscriber(service.url, "auto")
         try:
             with pytest.raises(TranscriptionError, match="404 model_not_found: no model auto"):
-                await transcriber.transcribe(PCM)
+                await transcriber.transcribe(pcm16k=PCM, prompt="")
             with pytest.raises(TranscriptionError, match="the answer of the audio service has no text"):
-                await transcriber.transcribe(PCM)
+                await transcriber.transcribe(pcm16k=PCM, prompt="")
         finally:
             await transcriber.close()
 
@@ -161,10 +161,10 @@ def test_unreachable_service_fails() -> None:
     async def scenario(service: FakeAudioService) -> None:
         url = service.url
         await service.stop()
-        transcriber = AudioServiceTranscriber(url, "default", "")
+        transcriber = AudioServiceTranscriber(url, "default")
         try:
             with pytest.raises(TranscriptionError, match="not reachable"):
-                await transcriber.transcribe(PCM)
+                await transcriber.transcribe(pcm16k=PCM, prompt="")
         finally:
             await transcriber.close()
 

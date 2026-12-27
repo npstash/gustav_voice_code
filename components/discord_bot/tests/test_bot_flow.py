@@ -82,7 +82,7 @@ class FakeTranscriber:
     def load(self) -> None:
         pass
 
-    async def transcribe(self, pcm16k: bytes) -> Transcript:
+    async def transcribe(self, pcm16k: bytes, prompt: str) -> Transcript:
         return Transcript("git push the branch", "en")
 
     async def close(self) -> None:

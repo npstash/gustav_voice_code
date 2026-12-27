@@ -6,24 +6,29 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 223eded227a1 |
-| Version of the image gustav_voice_code | 0.5.1 |
+| Commit | ae4824471fd1 + changes |
+| Version of the image gustav_voice_code | 0.5.2 |
 | Date of the test run | 2026-12-27 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 373 |
+| pytest | 420 |
+
+### 2.1 Failed tests
+
+| Test | Info |
+| --- | --- |
+| `components/livekit_bot/tests/test_login.py::test_a_connection_with_no_complete_request_closes_after_a_time` | The test client could not connect to the login server of the test: connection refused on the loopback address. |
 
 ### 2.3 Skipped tests
 
 | Test | Reason |
 | --- | --- |
-| `components/voice_client/tests/test_voice_logic.py`: each test of the file (39) | Mark `voice`: `run.sh test` does not run these tests. |
-| `components/voice_client/tests/test_client_flow.py`: each test of the file (25) | Mark `voice`: `run.sh test` does not run these tests. The runtime of the tests has no numpy. |
-| `components/voice_client/tests/test_target.py`: each test of the file (4 test functions) | Mark `target`: the target machine, the model files and the audio service were not available. The runtime of the tests has no numpy. |
-| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (12) | Mark `voice`: `run.sh test` does not run these tests. The runtime of the tests has no Pycord and no audio library. |
+| `components/voice_client/tests/test_client_flow.py`: each test of the file (25) | Mark `voice`. The runtime of the tests has no numpy. |
+| `components/voice_client/tests/test_target.py`: each test of the file (4 test functions) | Marks `target`, `target_models`: the target machine, the model files and the audio service were not available. The runtime of the tests has no numpy. |
+| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (12) | Mark `voice`. The runtime of the tests has no Pycord and no audio library. |
 | `components/livekit_bot/tests/test_livekit_server.py`: each test of the file (4) | Marks `target`, `target_livekit`: the LiveKit server binary and the LiveKit SDK were not available. |
 
 ## 3. Line coverage
@@ -53,7 +58,7 @@ The values are the union of the test runs of the four components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 96 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 95 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 97 % |
@@ -72,15 +77,16 @@ The values are the union of the test runs of the four components.
 | `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 65 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 88 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` | 91 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` | 100 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` | 92 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/credentials.py` | 88 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/downloader.py` | 92 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` | 0 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 95 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/filters.py` | 97 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/frontend.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/gitinfo.py` | 82 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/guard.py` | 80 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/guard.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/history.py` | 95 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/jsontypes.py` | 75 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/languages.py` | 96 % |
@@ -91,7 +97,7 @@ The values are the union of the test runs of the four components.
 | `components/voice_client/src/gustav_voice_code_voice_client/plan.py` | 91 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/resample.py` | 100 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/segmenter.py` | 90 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/segmenter.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` | 93 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` | 97 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/sounds.py` | 0 % |
