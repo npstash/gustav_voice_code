@@ -6,7 +6,7 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | bbe915d5bdc7 |
+| Commit | 223eded227a1 |
 | Version of the image gustav_voice_code | 0.5.1 |
 | Date of the test run | 2026-12-27 |
 
