@@ -266,9 +266,9 @@ Each other test makes its data in its code.
 | REQ-194 | `components/discord_bot/tests/test_bot_flow.py::test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices` |
 | UI-01 | `components/discord_bot/tests/test_bot_flow.py::test_long_replies_are_split_and_the_text_channel_takes_replies_and_notices`, `components/discord_bot/tests/test_bot_flow.py::test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy` |
 | UI-03 | `components/discord_bot/tests/test_bot_flow.py::test_agent_log_lines_go_to_the_log_channel_with_the_name_of_the_agent` |
-| QAS-001 | `components/voice_client/tests/test_target.py::test_qas_001_speech_to_command` |
-| QAS-002 | `components/voice_client/tests/test_target.py::test_qas_002_mixed_reply_to_speech`, `components/voice_client/tests/test_target.py::test_qas_002_reply_to_speech` |
-| QAS-014 | `components/voice_client/tests/test_target.py::test_qas_014_silence_detection` |
+| QAS-001 | `components/voice_client/tests/test_target.py::test_speech_to_command_time` |
+| QAS-002 | `components/voice_client/tests/test_target.py::test_mixed_reply_to_speech_time`, `components/voice_client/tests/test_target.py::test_reply_to_speech_time` |
+| QAS-014 | `components/voice_client/tests/test_target.py::test_silence_detection_in_noise` |
 | DESIGN 6.1: Voice client: Discord | `components/discord_bot/tests/test_bot_flow.py` |
 
 ## 4. Tests with a LiveKit server
