@@ -50,12 +50,18 @@ services:
         target: /home/gustav_voice_code/.cache/gustav_voice_code
         bind:
           create_host_path: false
+    # edge: the reverse proxy of the host reaches the login endpoint (port 38447).
     networks:
       - gustav
+      - edge
 
-# The network of the gustav services. The first project that starts makes it. The other projects use it; Compose
-# warns that they did not make it. `docker compose down` removes it only in that first project and only when no
-# container uses it.
+# gustav: the network of the gustav services. The first project that starts makes it. The other projects use it;
+# Compose warns that they did not make it. `docker compose down` removes it only in that first project and only when
+# no container uses it.
+# edge: the network of the reverse proxy of the host. The host makes it; this project only joins it.
 networks:
   gustav:
     name: gustav
+  edge:
+    name: edge
+    external: true

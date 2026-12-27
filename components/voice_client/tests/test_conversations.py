@@ -4,7 +4,7 @@ The tests use the fake Agent Broker with a scripted agent, and fake front ends.
 """
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -16,8 +16,10 @@ from gustav_voice_code_voice_client import settings
 from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, TRANSCRIBING, WORKING, SpeechOff, UnknownEntry
 from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.conversation import Conversation
+from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
-from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client.speech import Speech
 
 OWNER, GUEST = "user-1", "user-2"
 
@@ -799,6 +801,38 @@ def test_a_reply_is_spoken_through_the_speech_filters_and_the_text_stays_for_the
         again = await conversation.history.entry(conversation=conversation.key, entry_id=reply.id) \
             if conversation.history is not None else None
         assert again == reply
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_word_times_of_the_sentences_keep_their_order_when_the_entry_is_stored_between_two_sentences(
+        tmp_path: Path, store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The history gives the ID of the entry in the step of the event loop in which the second sentence is made."""
+    async def scenario(rig: Rig) -> None:
+        stored, release = asyncio.Event(), asyncio.Event()
+        add, speech = rig.client.history.add, rig.client.speech
+
+        async def held_add(entry: HistoryEntry) -> EntryKey:
+            key = await add(entry=entry)
+            stored.set()
+            await release.wait()
+            return key
+
+        async def parts(text: str, language: str) -> AsyncIterator[Speech]:
+            async for part in speech(text=text, language=language):
+                yield part
+            if text == "Two.":
+                await stored.wait()
+                release.set()               # the sentence is made in this step; the history goes on in the next one
+
+        monkeypatch.setattr(rig.client.history, "add", held_add)
+        monkeypatch.setattr(rig.client, "speech", parts)
+        conversation, front = await rig.open("livekit", OWNER, history=True)
+        await conversation.feedback.send(conversation._entry_output(OutputKind.REPLY, "One. Two.", "en"))
+        await until(lambda: len(front.timings) == 2)
+        reply, = await conversation.last_entries(count=5)
+        assert [(entry, [reply.text[w.start:w.end] for w in words]) for entry, words in front.timings] == [
+            (reply.id, ["One."]), (reply.id, ["Two."])]
 
     run(tmp_path, store, scenario)
 

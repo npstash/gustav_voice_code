@@ -1,7 +1,7 @@
 """Functional tests of livekit_bot with a fake room server, a fake app and a voice client with fakes."""
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -19,9 +19,11 @@ from gustav_voice_code_livekit_bot.users import User
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.agent_client import AgentClient
 from gustav_voice_code_voice_client.client import Conversation
+from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, EntryKey, Output, OutputKind
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES
+from gustav_voice_code_voice_client.speech import Speech
 
 OWNER, GUEST = "user-1", "user-2"
 SPEECH = SPEECH_FRAME * FRAME_BYTES
@@ -1291,3 +1293,45 @@ def test_the_app_gets_the_spoken_text_of_a_reply_and_the_times_of_its_words(tmp_
         assert history[0]["spoken_words"] == first + second
 
     run(tmp_path, store, scenario)
+
+
+def test_the_app_gets_the_times_of_the_sentences_in_their_order_when_the_entry_is_stored_between_two_sentences(
+        tmp_path: Path, store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The history gives the ID of the entry in the step of the event loop in which the second sentence is made."""
+    async def scenario(rig: BotRig) -> None:
+        client = rig.rig.client
+        stored, release = asyncio.Event(), asyncio.Event()
+        add, speech = client.history.add, client.speech
+
+        async def held_add(entry: HistoryEntry) -> EntryKey:
+            key = await add(entry=entry)
+            stored.set()
+            await release.wait()
+            return key
+
+        async def parts(text: str, language: str) -> AsyncIterator[Speech]:
+            async for part in speech(text=text, language=language):
+                yield part
+            if text == "Two.":
+                await stored.wait()
+                release.set()               # the sentence is made in this step; the history goes on in the next one
+
+        monkeypatch.setattr(client, "speech", parts)
+        session, _, _ = await rig.connect(user=OWNER)
+        conversation = conversation_of(rig, OWNER)
+        await until(lambda: "<listen>" in session.played)
+        monkeypatch.setattr(client.history, "add", held_add)
+        await conversation.feedback.send(conversation._entry_output(OutputKind.REPLY, "One. Two.", "en"))
+        await until(lambda: len([item for item in session.items() if item["type"] == "speech_timing"]) == 2)
+        reply, = [item for item in session.items() if item["type"] == "entry"]
+        timings = [item for item in session.items() if item["type"] == "speech_timing"]
+        assert [(item["entry"], [word["start"] for word in words_of(item)]) for item in timings] == [
+            (reply["id"], [0]), (reply["id"], [5])]
+
+    run(tmp_path, store, scenario)
+
+
+def words_of(item: JsonObject) -> list[JsonObject]:
+    words = item["words"]
+    assert isinstance(words, list)
+    return [word for word in words if isinstance(word, dict)]
