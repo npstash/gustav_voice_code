@@ -174,7 +174,8 @@ class Conversation:
         self._delivering = 0                 # commands in delivery
         self._tasks: list[asyncio.Task[None]] = []
         self._sounds: set[asyncio.Task[None]] = set()     # sounds that play while the pipeline goes on
-        self._timings: set[asyncio.Task[None]] = set()    # the word times on their way to the front end and the history
+        self._timings: set[asyncio.Task[None]] = set()    # the words of a speech on their way to the history
+        self._closed = False               # then no word times go to the front end
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
         self._guard_enabled: bool | None = None     # the guard values of the connection; None: the configuration
@@ -213,6 +214,7 @@ class Conversation:
         self._update_state()
 
     async def close(self) -> None:
+        self._closed = True
         for task in [*self._tasks, *self._sounds, *self._timings]:
             task.cancel()
         self._tasks.clear()
@@ -488,15 +490,16 @@ class Conversation:
         """A sentence of an output is made: the front end gets the times of its words with the ID of the entry."""
         if output.entry is None:
             return
-        self._spawn_timing(self._send_timing(output, words))
+        # A future calls its callbacks in the order in which it got them: the order of the sentences.
+        output.entry.add_done_callback(lambda stored: self._send_timing(stored=stored, words=words))
 
     def _spawn_timing(self, work: Coroutine[object, object, None]) -> None:
         task = asyncio.get_running_loop().create_task(work)
         self._timings.add(task)
         task.add_done_callback(self._timings.discard)
 
-    async def _send_timing(self, output: Output, words: Sequence[SpokenWord]) -> None:
-        key = await output.entry if output.entry is not None else None
+    def _send_timing(self, stored: asyncio.Future[EntryKey | None], words: Sequence[SpokenWord]) -> None:
+        key = None if self._closed or stored.cancelled() else stored.result()
         if key is not None:
             self.front.on_speech_timing(entry=key.id, words=words)
 

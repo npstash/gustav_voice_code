@@ -1,5 +1,11 @@
 # Releases
 
+## 0.5.1 — 2026-12-27 — 18d6b4ae9084
+
+### Bug fixes
+- The app gets the times of the spoken words of the sentences of a reply or a notice in the order of the sentences. Before, the times of a later sentence could come first (REQ-176).
+- The container of the file `compose.yaml` of the project is in the Docker network `edge` too: the reverse proxy of the host reaches the login endpoint. Before, the file gave the container only the network `gustav`.
+
 ## 0.5.0 — 2026-12-26 — 33bc096d9750
 
 ### Functional changes

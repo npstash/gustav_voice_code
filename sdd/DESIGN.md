@@ -1974,6 +1974,7 @@ flowchart TD
 - `compose.yaml` of gustav_voice_code defines the container `gustav_voice_code` with the restart policy `unless-stopped`. Docker starts it again after an end and at boot, unless the owner stopped it. The compose file has `image:` and no `build:`. It holds no value of a host.
 - The image holds the code. A restart of the container does not update the code.
 - The container is in the Docker networks `gustav` and `edge`. `gustav` is the network of the gustav services. `edge` is the network of the reverse proxy. The container publishes no port. It has no GPU device and no CPU limit.
+- `compose.yaml` declares the network `edge` as an external network: the host makes it before the start of the container. Without this network, Docker Compose does not start the container.
 - The voice client connects to the Agent Broker at BROKER_URL (`http://gustav_agent_broker:38443`), with no TLS. It connects to the audio service at AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`). The names are the container names in the network `gustav`.
 - The container runs as the service user `gustav`: `SERVICE_USER` of `config/service.env` in the folder of gustav_voice_code in the deployment project. Without it, the container runs as the user of `prepare.sh`. The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. The credential daemon refuses a caller without them. HOME is the `tmpfs` `/home/gustav_voice_code` of the process user. `/tmp` is a `tmpfs` of the process user too.

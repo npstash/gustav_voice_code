@@ -6,15 +6,15 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 4b139180dd5f |
-| Version of the image gustav_voice_code | 0.5.0 |
-| Date of the test run | 2026-12-26 |
+| Commit | 223eded227a1 |
+| Version of the image gustav_voice_code | 0.5.1 |
+| Date of the test run | 2026-12-27 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 371 |
+| pytest | 373 |
 
 ### 2.3 Skipped tests
 
