@@ -100,11 +100,11 @@ None.
 | REQ-066 | gustav_voice_code | broker link | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-068 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-068 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
-| REQ-069 | gustav_voice_code | — | `compose.yaml` |
-| REQ-152 | gustav_voice_code | — | `compose.yaml` |
-| REQ-074 | gustav_voice_code | — | `compose.yaml` |
-| REQ-074 | gustav_voice_code | — | `prepare.sh` |
-| REQ-074 | gustav_voice_code | — | `.github/workflows/release-image.yml` |
+| REQ-069 | host | — | `compose.yaml` |
+| REQ-152 | host | — | `compose.yaml` |
+| REQ-074 | host | — | `compose.yaml` |
+| REQ-074 | host | — | `prepare.sh` |
+| REQ-074 | host | — | `.github/workflows/release-image.yml` |
 | REQ-076 | gustav_voice_code | — | — |
 | REQ-077 | gustav_voice_code | downloader | `components/voice_client/src/gustav_voice_code_voice_client/downloader.py` |
 | REQ-077 | gustav_voice_code | plan | `components/voice_client/src/gustav_voice_code_voice_client/plan.py` |
@@ -142,7 +142,7 @@ None.
 | REQ-157 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
 | REQ-157 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
 | REQ-158 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
-| REQ-158 | gustav_voice_code | — | `compose.yaml` |
+| REQ-158 | host | — | `compose.yaml` |
 | REQ-138 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-138 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-140 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
