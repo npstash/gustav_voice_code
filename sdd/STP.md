@@ -377,7 +377,7 @@ Preconditions: as M-01; RECORDING_ENABLED is true.
 - **STP-OI-03** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the command channel with a user that is not allowed.
 - **STP-OI-04** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the remote control paths.
 - **STP-OI-05** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the start at boot and of the restart after an end.
-- **STP-OI-06** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the manual update.
+- **STP-OI-06** — [#85](https://github.com/npstash/gustav_voice_code/issues/85): a test of the release and of the manual update.
 - **STP-OI-07** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the dependency pins.
 - **STP-OI-08** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the content of INFO.
 - **STP-OI-09** — [#84](https://github.com/npstash/gustav_voice_code/issues/84): a test of the health line.
