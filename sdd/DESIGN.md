@@ -891,7 +891,7 @@ When a change applies:
 #### Known limits
 
 - livekit_bot, login endpoint, limit of the memory: a flood of random user IDs that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown user ID early, but not the limit of a known one. The answers then show that a user ID exists. A flood from as many addresses ends the block of an address early; the limit of each user ID of the user store still holds.
-- livekit_bot, login endpoint, limit of failed logins: the limit counts the failed logins by address and by user ID. It does not stop each guess of a password, and it can refuse a user. REQ-170 lists the remaining risk; the design accepts it.
+- livekit_bot, login endpoint, limit of failed logins: the limit counts the failed logins by address and by user ID. It does not stop each guess of a password, and it can refuse a user. REQ-170 lists the remaining risk.
 - LiveKit server, media: the app has a media path only on a network that passes UDP to the media port (DC-03, section 9.5). The design has no TCP path and no TURN path for the media.
 
 ### 6.2 Component interfaces
@@ -2045,7 +2045,7 @@ The LiveKit server is an external image. The deployment project of the target ho
 - A CDN proxy can be in front of the reverse proxy for the host name of the login. Then LOGIN_TRUSTED_PROXIES also holds the address ranges of that CDN proxy, and the reverse proxy keeps `X-Forwarded-For` only from these ranges. From each other sender, the reverse proxy replaces the header with the address of the sender.
 - The configuration of the host gives the subnet two times, with the same value: to the network `edge`, and to livekit_bot in LOGIN_TRUSTED_PROXIES. Docker does not select it: else it can give the network another subnet when it makes the network again. The configuration of the reverse proxy and LOGIN_TRUSTED_PROXIES give the same address ranges of the CDN proxy.
 - A check after a deploy: the INFO line of the start of the endpoint names the trusted proxies, and a login gives no WARNING `the address of a login is not known`. This WARNING names the address of the sender: its network is missing in LOGIN_TRUSTED_PROXIES.
-- Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (section 6.1, "Known limits").
+- Each container of the network `edge`, and each process of the host that sends from an address of the subnet, can give an address in the header (REQ-170, "Remaining risk").
 - The host names and the subnet are host values. Only the deployment project holds them.
 - `users.yaml` is a file with secrets. The owner puts it into the configuration folder by hand, with the mode 640 and the owner `gustav`. The deployment project keeps a copy with `<SECRET>` in place of each password. `config/deploy-files.txt` does not list it. The user of the owner has `administrator: true`; the other users have no flag.
 - The mounts of the container do not change: `users.yaml` is in the configuration folder, `history.sqlite` in the state folder.
