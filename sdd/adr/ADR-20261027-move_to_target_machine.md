@@ -1,4 +1,4 @@
-# ADR-20261027-move_to_nuc15: Move Voice Code to nuc15, Ubuntu and Docker, with new speech models
+# ADR-20261027-move_to_target_machine: Move Voice Code to the target machine, Ubuntu and Docker, with new speech models
 
 - SDD template version: 2
 - ADL entry: `20261027-01` in [ADL.md](../ADL.md)
@@ -16,9 +16,9 @@ The first release was made for zotac2: Windows 10, a Celeron N4100 without AVX, 
 - A local repair model (Qwen2.5-0.5B) cleaned the transcription. It was off: one repair took 64 s and changed the meaning of the command.
 - The time from speech to command was 15 s for 1 s of speech (2026-10-07). QAS-001 asks for 2 s.
 
-The new target machine is nuc15: ASUS NUC 15 Pro+, Core Ultra 5 225H, Arc 130T GPU, an NPU, 32 GB, Ubuntu Server 26.04 LTS. The GPU and the NPU have no own memory: they use the main memory (the NPU reports 32.4 GB, the GPU 30 GB).
+The new target machine has a Core Ultra 5 225H, an Arc 130T GPU, an NPU, 32 GB and Ubuntu Server 26.04 LTS. The GPU and the NPU have no own memory: they use the main memory (the NPU reports 32.4 GB, the GPU 30 GB).
 
-Benchmarks on nuc15 (2026-10-26 to 2026-10-28), with FLEURS speech in English and Polish and a car noise recording:
+Benchmarks on the target machine (2026-10-26 to 2026-10-28), with FLEURS speech in English and Polish and a car noise recording:
 
 | Item | Result |
 | --- | --- |
@@ -45,7 +45,7 @@ Benchmarks on nuc15 (2026-10-26 to 2026-10-28), with FLEURS speech in English an
 
 ## Decision
 
-Move Voice Code to nuc15 with Ubuntu Server and Docker. Remove all support for Windows and for the small machine.
+Move Voice Code to the target machine with Ubuntu Server and Docker. Remove all support for Windows and for the small machine.
 
 - Speech recognition: Whisper through OpenVINO GenAI on the GPU. The NPU is not used.
 - Two Whisper models stay in memory: large-v3 for utterances up to TRANSCRIPTION_SWITCH (10 s), large-v3-turbo for longer ones. Whisper detects the language, gets a vocabulary prompt of development terms, and runs with timestamps.

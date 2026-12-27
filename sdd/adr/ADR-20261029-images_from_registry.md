@@ -1,4 +1,4 @@
-# ADR-20261029-images_from_registry: Run the containers from a local image registry on nuc15
+# ADR-20261029-images_from_registry: Run the containers from a local image registry on the target machine
 
 - SDD template version: 2
 - ADL entry: n/a
@@ -15,7 +15,7 @@ Each part has a launcher on the host ([DESIGN.md](../DESIGN.md), section 9.5; [S
 3. Run the container (`docker compose run --rm`).
 4. Act on the exit code: 0 stops, RESTART_EXIT_CODE (3) starts again at once, another code starts again after CRASH_RESTART_DELAY (10 s).
 
-On nuc15 the launchers do not run as systemd units now. They run as detached processes. The start units (`deployment/install_units.sh`) are not installed.
+On the target machine the launchers do not run as systemd units now. They run as detached processes. The start units (`deployment/install_units.sh`) are not installed.
 
 ### Problem found
 
@@ -34,8 +34,8 @@ An option to correct this in the launcher is: after each pull, if `launcher.sh` 
 
 ### Requirement of the user
 
-- A Docker image registry on nuc15.
-- Images are built on nuc15 and pushed to the registry.
+- A Docker image registry on the target machine.
+- Images are built on the target machine and pushed to the registry.
 - A different process pulls the images from the registry and runs the containers, also at boot.
 - The launcher does not start the containers directly.
 
@@ -43,15 +43,15 @@ An option to correct this in the launcher is: after each pull, if `launcher.sh` 
 
 - dockerd starts containers at boot and after a crash, with a restart policy, e.g. `restart: unless-stopped`. The service `docker.service` must be enabled.
 - dockerd does not pull a newer image itself. A different process must pull the image and make the container again.
-- Docker accepts a registry at `localhost` without TLS. A push from a different machine needs TLS, or `insecure-registries` in `daemon.json`. That is a change to the OS of nuc15.
+- Docker accepts a registry at `localhost` without TLS. A push from a different machine needs TLS, or `insecure-registries` in `daemon.json`. That is a change to the OS of the target machine.
 - The original Watchtower (`containrrr/watchtower`) is archived. Only forks continue it. Watchtower needs the Docker socket, which gives root access to the host.
 
 ## Roles and options
 
 | Role | Options |
 | --- | --- |
-| Registry | `registry:2` (CNCF Distribution) as a container on nuc15, at `localhost:5000`, with a volume for the data. |
-| Builder: git → image → registry | (a) A systemd timer on nuc15: `git pull`; if the commit is new, build, tag with the commit ID, push. (b) A GitHub Actions self-hosted runner on nuc15: build on each push to `main`. (c) A build on the development PC and a push through the LAN. |
+| Registry | `registry:2` (CNCF Distribution) as a container on the target machine, at `localhost:5000`, with a volume for the data. |
+| Builder: git → image → registry | (a) A systemd timer on the target machine: `git pull`; if the commit is new, build, tag with the commit ID, push. (b) A GitHub Actions self-hosted runner on the target machine: build on each push to `main`. (c) A build on the development PC and a push through the LAN. |
 | Runner: start at boot, start again after a crash | (a) dockerd: Compose services with a restart policy, `docker.service` enabled. (b) A systemd unit for each part: it pulls the latest image, then runs the container in the foreground. `Restart=` of systemd starts it again. The launcher loops are removed. |
 | Updater: registry → new container | (a) The builder runs `docker compose pull` and `docker compose up -d` after the push. (b) A Watchtower fork: it polls the registry and makes the containers again. (c) Podman instead of Docker: Quadlet units and `podman auto-update` with a systemd timer. |
 
@@ -61,7 +61,7 @@ An option to correct this in the launcher is: after each pull, if `launcher.sh` 
 | --- | --- | --- |
 | Builder (a), timer | No third-party software. All code in the repository. | A delay of one timer period after a push. |
 | Builder (b), self-hosted runner | A build at each push, no polling. | The runner runs code of the repository with access to Docker. One more service to install and update. |
-| Builder (c), development PC | No build load on nuc15. | A manual step. TLS or `insecure-registries` is necessary. |
+| Builder (c), development PC | No build load on the target machine. | A manual step. TLS or `insecure-registries` is necessary. |
 | Runner (a), dockerd | No more units. Native to Docker. | A restart by dockerd uses the same container and image. It does not pull. |
 | Runner (b), systemd unit | Each start pulls the latest image. `systemctl restart` is the manual restart. Exit code 0 stops the unit. | One unit for each part. One restart delay for all exit codes. |
 | Updater (a), in the builder | No third-party software. No container with the Docker socket. | The builder script has more steps. |
@@ -75,7 +75,7 @@ An option to correct this in the launcher is: after each pull, if `launcher.sh` 
 - **New code only at a restart (REQ-074).** Now a push does not restart a container. An updater that makes the containers again after each new image changes this behaviour. It can stop a command of Claude Code that runs.
 - **Latest code at start (REQ-071) and launcher output (REQ-075).** The builder takes these functions. The runner starts the last image in the registry.
 - **Version in the start line.** The build can also add OCI labels: `org.opencontainers.image.revision` and `org.opencontainers.image.created`. The environment variables of the start line can stay. No long-time script stays, thus the problem of the old launcher code does not occur.
-- **One host.** If the build and the run are on nuc15 only, the local image store and `docker compose up -d` give the same function. The registry adds a history of tagged images, a rollback to an earlier tag, and the pull model.
+- **One host.** If the build and the run are on the target machine only, the local image store and `docker compose up -d` give the same function. The registry adds a history of tagged images, a rollback to an earlier tag, and the pull model.
 - **Documents.** SRS.md REQ-071 to REQ-075, DESIGN.md section 9, INSTRUCTIONS.md, `deployment/` and `compose.yaml` change.
 
 ## User decisions
@@ -93,8 +93,8 @@ An option to correct this in the launcher is: after each pull, if `launcher.sh` 
 
 ## Suggested setup
 
-- Registry: `registry:2` on nuc15, at `localhost:5000`.
-- Builder: a systemd timer on nuc15 (B1 a). It builds and pushes only.
+- Registry: `registry:2` on the target machine, at `localhost:5000`.
+- Builder: a systemd timer on the target machine (B1 a). It builds and pushes only.
 - Runner: a systemd unit for each part (runner b). At each start: `docker compose pull`, then `docker compose run --rm` in the foreground. The units start at boot.
 - Updater: none (B5).
 - Restart with the latest code: the bot writes a trigger; the builder runs at once; then the container stops with RESTART_EXIT_CODE (3) (B3 a).
@@ -105,7 +105,7 @@ This setup adds no third-party software and no container with the Docker socket.
 
 | ID | Question | Options | Suggestion |
 | --- | --- | --- | --- |
-| B1 | Where does the builder run? | (a) systemd timer on nuc15. (b) GitHub self-hosted runner on nuc15. (c) Development PC, push through the LAN. | a |
+| B1 | Where does the builder run? | (a) systemd timer on the target machine. (b) GitHub self-hosted runner on the target machine. (c) Development PC, push through the LAN. | a |
 | B2 | Which updater? | Closed by B5: no updater. | — |
 | B3 | What does "Restart with the latest code" from Discord do? | (a) The bot writes a trigger; the builder runs at once. (b) Restart only starts the container again; new code comes only from the timer. | a |
 | B4 | Which exit code behaviour? | (a) systemd `Restart=on-failure`: 0 stops; each other code starts again after one delay, CRASH_RESTART_DELAY (10 s). RESTART_EXIT_CODE (3) also waits. (b) Keep 0, RESTART_EXIT_CODE (3) and other codes exactly, with a small wrapper script in the unit. | a |
@@ -114,7 +114,7 @@ This setup adds no third-party software and no container with the Docker socket.
 
 ## Decision
 
-Proposed: run the containers from a local image registry on nuc15. A builder builds the images on nuc15 and pushes them to the registry. A push does not restart a container. Each start of a container, at boot or for a different reason, uses the latest image in the registry. The launcher loops are removed. The open questions B1, B3, B4 and B6 set the details.
+Proposed: run the containers from a local image registry on the target machine. A builder builds the images on the target machine and pushes them to the registry. A push does not restart a container. Each start of a container, at boot or for a different reason, uses the latest image in the registry. The launcher loops are removed. The open questions B1, B3, B4 and B6 set the details.
 
 ## Consequences
 

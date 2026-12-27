@@ -41,7 +41,7 @@
 
 - **Scenarios:** QAS-001
 - **Requirements:** REQ-006, REQ-020, REQ-023
-- **ADRs:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md), [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
+- **ADRs:** [ADR-20261027-move_to_target_machine](adr/ADR-20261027-move_to_target_machine.md), [ADR-20261115-service_split](adr/ADR-20261115-service_split.md)
 
 The voice client has no speech-to-text model. It sends each utterance in one HTTP request to the audio service, in the Docker network of the target host, with the model TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) and the priority flag. The voice client loads all its own models one time at the start and loads nothing on demand. The checks of the text, the owner check and the guard run in the voice client, on the result of the one request. Then the command goes to the Agent Broker.
 
@@ -62,7 +62,7 @@ sequenceDiagram
 
 - **Scenarios:** QAS-002
 - **Requirements:** REQ-006, REQ-034, REQ-154
-- **ADRs:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md)
+- **ADRs:** [ADR-20261027-move_to_target_machine](adr/ADR-20261027-move_to_target_machine.md)
 
 Each voice of SENTENCE_VOICES is in memory from the start. The voice client cuts the spoken text of a reply into sentences. One speech worker makes the parts, one part at a time. The stream to the front end starts when the buffer holds PREBUFFER (1000 ms) of speech, or all parts of the text. The speech worker makes the next parts while the stream plays. Thus the time to the first speech depends on the first sentence, not on the length of the reply.
 
@@ -108,7 +108,7 @@ flowchart TD
 
 - **Scenarios:** QAS-014
 - **Requirements:** REQ-015, REQ-016
-- **ADRs:** [ADR-20261027-move_to_nuc15](adr/ADR-20261027-move_to_nuc15.md)
+- **ADRs:** [ADR-20261027-move_to_target_machine](adr/ADR-20261027-move_to_target_machine.md)
 
 The voice activity detection is the Silero model, with one state for each speaker. A frame of VAD_FRAME (32 ms) is speech if its probability is at least VAD_THRESHOLD (0.3). The segmenter of a speaker counts the time without speech. It keeps a pause that is shorter than SILENCE_TIMEOUT (1500 ms) inside the utterance. It ends the utterance after SILENCE_TIMEOUT (1500 ms) and cuts the audio POST_SPEECH_AUDIO (150 ms) after the last speech. Time without audio packets counts as time without speech.
 
@@ -1961,7 +1961,6 @@ flowchart TD
 
 | Item | Value |
 | --- | --- |
-| Model | ASUS NUC 15 Pro+ |
 | CPU | Intel Core Ultra 5 225H, 14 cores (4 P, 8 E, 2 LP E), AVX2, AVX-VNNI |
 | GPU | Intel Arc 130T (integrated, 7 Xe cores). It uses the main memory: no own memory. |
 | NPU | Intel AI Boost (NPU 3720). |
