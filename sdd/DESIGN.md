@@ -872,7 +872,7 @@ When a change applies:
 
 | Operation | Description |
 | --- | --- |
-| `run.sh qas` | Host: the tests on the target machine in a container of the image of the deploy folder (QAS-001, QAS-002, QAS-014). The report goes to the state folder. Then the bot flow tests of discord_bot (mark `voice`) in a second container of the image. |
+| `run.sh qas` | Host: the tests on the target machine in a container of the image of the deploy folder (QAS-001, QAS-002, QAS-014). The report goes to the state folder. Then the tests of voice_client and of discord_bot with the mark `voice`, each in a container of the image. |
 | `run.sh download` | Host: only the model download (REQ-077), in a container of the image of the deploy folder. |
 | `run.sh test` of a component | Installs the test dependencies in a venv, runs the tests of the component and measures their line coverage. The coverage report goes to `.local_assets/coverage/` of the component. CI uses it. |
 | `run.sh test` of the project | Runs `run.sh test` of each component. It writes one coverage report with the union of all runs into `.local_assets/coverage/` of the project. |
@@ -1923,7 +1923,7 @@ Commands on the host, in the container of the deploy folder (`components/process
 
 | Command | Use |
 | --- | --- |
-| `run.sh qas` | The tests on the target machine (QAS-001, QAS-002, QAS-014) and the bot flow tests |
+| `run.sh qas` | The tests on the target machine (QAS-001, QAS-002, QAS-014), the client flow tests and the bot flow tests |
 | `run.sh download` | Only the model download |
 
 ### 9.1 Target machine

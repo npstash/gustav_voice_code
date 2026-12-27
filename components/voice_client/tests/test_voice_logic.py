@@ -1,7 +1,4 @@
-"""Tests of the voice processing logic, with fakes for the models and the VAD.
-
-CI does not run them. Run them with: run.sh test -m voice
-"""
+"""Tests of the voice processing logic, with fakes for the models and the VAD. They need no audio library."""
 import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -14,8 +11,6 @@ from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind,
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 from gustav_voice_code_voice_client.speech import Speech
-
-pytestmark = pytest.mark.voice
 
 FRAME = FRAME_BYTES  # 32 ms of 16 kHz mono 16-bit
 STEP = 0.032

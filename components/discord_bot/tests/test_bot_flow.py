@@ -1,8 +1,7 @@
 """The Discord front end without Discord and without models: fakes for the models, the fake Agent Broker.
 
 The flow of the voice client itself is in the tests of voice_client (test_client_flow.py).
-CI does not run these tests. They need the audio requirements.
-Run them with: run.sh test -m voice
+These tests need Pycord and the audio libraries: only the image has them. run.sh qas of process runs them.
 """
 import asyncio
 import logging
