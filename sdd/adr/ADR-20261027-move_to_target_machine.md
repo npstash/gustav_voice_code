@@ -8,7 +8,7 @@
 
 ## Context
 
-The first release was made for zotac2: Windows 10, a Celeron N4100 without AVX, and 4 GB of RAM. That machine set the design:
+The first release was made for an earlier machine: Windows 10, a Celeron N4100 without AVX, and 4 GB of RAM. That machine set the design:
 
 - Windows launchers, Task Scheduler tasks, PowerShell scripts and Celeron wheels built without AVX.
 - Small models: Whisper tiny (one model for each language), Piper medium voices, webrtcvad.
