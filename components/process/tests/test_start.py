@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from maya_creds import CredentialStore
+from ruamel.yaml import YAML
 from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, fake_engines, point_settings_at
 
@@ -258,6 +259,44 @@ def test_the_launcher_refuses_an_unknown_command(tmp_path: Path) -> None:
                             env={**os.environ, "HOME": str(tmp_path)})
     assert result.returncode == 2
     assert result.stderr.strip() == "usage: run.sh test|qas|download"
+
+
+def test_the_container_gets_the_host_folders_and_the_optional_file_of_secrets() -> None:
+    project = Path(__file__).resolve().parents[3]
+    compose = YAML(typ="safe").load(project / "compose.yaml")
+    service = compose["services"]["voice_code"]
+    app = "gustav_voice_code"
+    home = Path(service["environment"]["HOME"])
+
+    def host(name: str) -> str:
+        return f"${{{name}:?run prepare.sh}}/{app}"
+
+    assert service["env_file"] == [{"path": f"{host(name='HOST_CONFIG_HOME')}/gustav_voice_code.env", "required": False}]
+    assert {volume["source"]: Path(volume["target"]) for volume in service["volumes"]} == {
+        host(name="HOST_CONFIG_HOME"): home / ".config" / app,
+        host(name="HOST_STATE_HOME"): home / ".local" / "state" / app,
+        host(name="HOST_CACHE_HOME"): home / ".cache" / app,
+    }
+
+
+def test_the_host_folders_are_the_xdg_folders_of_the_user_that_deploys(tmp_path: Path) -> None:
+    project = Path(__file__).resolve().parents[3]
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    # The script needs the group docker and a user that is not root. The host of the test can have neither.
+    (programs / "id").write_text('#!/bin/sh\ncase "$1" in -nG) echo docker ;; -un) echo tester ;; *) echo 1234 ;; esac\n',
+                                 encoding="utf-8")
+    (programs / "id").chmod(0o755)
+    home = tmp_path / "home"
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("XDG_")}
+    environment.update({"HOME": str(home), "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}"})
+    result = subprocess.run(["bash", str(project / "prepare.sh"), "--dry-run"], capture_output=True, text=True,
+                            check=True, env=environment)
+    lines = [line.strip() for line in result.stdout.splitlines()]
+    assert f"HOST_CONFIG_HOME={home}/.config" in lines
+    assert f"HOST_STATE_HOME={home}/.local/state" in lines
+    assert f"HOST_CACHE_HOME={home}/.cache" in lines
+    assert not home.exists()
 
 
 def test_each_launcher_is_executable() -> None:

@@ -1,4 +1,5 @@
 """CI tests of the configuration of voice_client."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,35 @@ def test_the_agent_client_loads_no_discord_and_no_audio_library() -> None:
             "print(bad)\n")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize("own_folders", [False, True], ids=["default", "xdg"])
+def test_the_files_are_in_the_xdg_folders_of_the_process_user(tmp_path: Path, own_folders: bool) -> None:
+    names = ("LOCAL_CONFIG", "LANGUAGES_FILE", "LOG_FILE", "STATE_FILE", "HISTORY_FILE", "RECORDINGS_DIR",
+             "LEGACY_RECORDINGS_DIR", "MODELS_DIR")
+    folders = {"XDG_CONFIG_HOME": tmp_path / "c", "XDG_STATE_HOME": tmp_path / "s", "XDG_CACHE_HOME": tmp_path / "k"}
+    environment = {name: value for name, value in os.environ.items() if name not in folders}
+    environment["HOME"] = str(tmp_path)
+    if own_folders:
+        environment.update({name: str(folder) for name, folder in folders.items()})
+        config, state, cache = folders.values()
+    else:
+        config, state, cache = tmp_path / ".config", tmp_path / ".local" / "state", tmp_path / ".cache"
+    code = ("from gustav_voice_code_voice_client import settings\n"
+            f"for name in {names!r}:\n"
+            "    print(getattr(settings, name))\n")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env=environment)
+    app = "gustav_voice_code"
+    assert [Path(line) for line in result.stdout.splitlines()] == [
+        config / app / "local.yaml",
+        config / app / "languages.yaml",
+        state / app / "logs" / "gustav_voice_code.log",
+        state / app / "state" / "agents.json",
+        state / app / "state" / "history.sqlite",
+        state / app / "recordings",
+        state / app / "sessions",
+        cache / app / "models",
+    ]
 
 
 def test_committed_configuration_loads() -> None:
