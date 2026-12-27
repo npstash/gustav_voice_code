@@ -827,14 +827,15 @@ def test_the_word_times_of_the_sentences_keep_their_order_when_the_entry_is_stor
 
         monkeypatch.setattr(rig.client.history, "add", held_add)
         monkeypatch.setattr(rig.client, "speech", parts)
-        conversation, front = await rig.open("livekit", OWNER, history=True)
-        await conversation.feedback.send(conversation._entry_output(OutputKind.REPLY, "One. Two.", "en"))
-        await until(lambda: len(front.timings) == 2)
+        conversation, front = await rig.open(front_end="livekit", user=OWNER, history=True)
+        await conversation.feedback.send(
+            output=conversation._entry_output(kind=OutputKind.REPLY, text="One. Two.", language="en"))
+        await until(check=lambda: len(front.timings) == 2)
         reply, = await conversation.last_entries(count=5)
         assert [(entry, [reply.text[w.start:w.end] for w in words]) for entry, words in front.timings] == [
             (reply.id, ["One."]), (reply.id, ["Two."])]
 
-    run(tmp_path, store, scenario)
+    run(tmp_path=tmp_path, store=store, scenario=scenario)
 
 
 def test_a_notice_is_spoken_through_the_speech_filters_too(tmp_path: Path, store: CredentialStore) -> None:

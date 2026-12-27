@@ -1318,17 +1318,18 @@ def test_the_app_gets_the_times_of_the_sentences_in_their_order_when_the_entry_i
 
         monkeypatch.setattr(client, "speech", parts)
         session, _, _ = await rig.connect(user=OWNER)
-        conversation = conversation_of(rig, OWNER)
-        await until(lambda: "<listen>" in session.played)
+        conversation = conversation_of(rig=rig, user=OWNER)
+        await until(check=lambda: "<listen>" in session.played)
         monkeypatch.setattr(client.history, "add", held_add)
-        await conversation.feedback.send(conversation._entry_output(OutputKind.REPLY, "One. Two.", "en"))
-        await until(lambda: len([item for item in session.items() if item["type"] == "speech_timing"]) == 2)
+        await conversation.feedback.send(
+            output=conversation._entry_output(kind=OutputKind.REPLY, text="One. Two.", language="en"))
+        await until(check=lambda: len([item for item in session.items() if item["type"] == "speech_timing"]) == 2)
         reply, = [item for item in session.items() if item["type"] == "entry"]
         timings = [item for item in session.items() if item["type"] == "speech_timing"]
-        assert [(item["entry"], [word["start"] for word in words_of(item)]) for item in timings] == [
+        assert [(item["entry"], [word["start"] for word in words_of(item=item)]) for item in timings] == [
             (reply["id"], [0]), (reply["id"], [5])]
 
-    run(tmp_path, store, scenario)
+    run(tmp_path=tmp_path, store=store, scenario=scenario)
 
 
 def words_of(item: JsonObject) -> list[JsonObject]:
