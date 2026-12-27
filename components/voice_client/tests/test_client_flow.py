@@ -1,7 +1,7 @@
 """The flow of the voice client through its API, without Discord and without models.
 
 The tests use fakes for the models, a fake front end and the fake Agent Broker with a scripted agent.
-CI does not run them: they need numpy. Run them with: run.sh test -m voice
+They need numpy: only the image has it. run.sh qas of process runs them.
 """
 import asyncio
 import json
