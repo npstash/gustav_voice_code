@@ -1,7 +1,7 @@
 """The transcriber: the speech to text of each utterance by the audio service, over HTTP.
 
 The request is POST /v1/audio/transcriptions with a multipart form: the utterance as WAV, 16 kHz
-mono, the model TRANSCRIPTION_MODEL, the vocabulary prompt, priority and audio preprocessing.
+mono, the model TRANSCRIPTION_MODEL, the prompt, priority and audio preprocessing.
 This module loads no audio library and no model.
 """
 from __future__ import annotations
@@ -59,7 +59,7 @@ class Transcriber(Protocol):
 
     def load(self) -> None: ...
 
-    async def transcribe(self, pcm16k: bytes) -> Transcript: ...
+    async def transcribe(self, pcm16k: bytes, prompt: str) -> Transcript: ...
 
     async def close(self) -> None: ...
 
@@ -98,10 +98,9 @@ def _retry_after(value: str | None) -> float:
 class AudioServiceTranscriber:
     """The transcriber of the audio service at ``url``, e.g. AUDIO_SERVICE_URL (``http://gustav_audio_service:38445``)."""
 
-    def __init__(self, url: str, model: str, prompt: str, *, timeout_s: float = TIMEOUT_S):
+    def __init__(self, url: str, model: str, *, timeout_s: float = TIMEOUT_S):
         self.url = url.rstrip("/")
         self.model = model
-        self.prompt = prompt
         self.timeout_s = timeout_s
         self._http: aiohttp.ClientSession | None = None
 
@@ -113,19 +112,20 @@ class AudioServiceTranscriber:
             await self._http.close()
             self._http = None
 
-    def _form(self, pcm16k: bytes) -> aiohttp.FormData:
+    def _form(self, pcm16k: bytes, prompt: str) -> aiohttp.FormData:
         form = aiohttp.FormData()
         form.add_field("file", wav(pcm16k), filename="utterance.wav", content_type="audio/wav")
         form.add_field("model", self.model)
-        if self.prompt:
-            form.add_field("prompt", self.prompt)
+        if prompt:
+            form.add_field("prompt", prompt)
         form.add_field("priority", "true")
         form.add_field("audio_preprocessing", "true")
         form.add_field("response_format", "verbose_json")
         return form
 
-    async def transcribe(self, pcm16k: bytes) -> Transcript:
-        """Give the text of the utterance. After 429, try again until the timeout ends.
+    async def transcribe(self, pcm16k: bytes, prompt: str) -> Transcript:
+        """Give the text of the utterance. The audio service gets ``prompt``, if it is not empty. After 429, try
+        again until the timeout ends.
 
         Raise TranscriptionError when the audio service is not reachable, answers with an
         error, or still answers 429 at the end of the timeout.
@@ -138,7 +138,7 @@ class AudioServiceTranscriber:
             if left <= 0:
                 raise TranscriptionError("the audio service is busy: 429 until the timeout")
             try:
-                async with self._http.post(self.url + PATH, data=self._form(pcm16k),
+                async with self._http.post(self.url + PATH, data=self._form(pcm16k=pcm16k, prompt=prompt),
                                            timeout=aiohttp.ClientTimeout(total=left)) as response:
                     body = await response.text()
                     if response.status == 429:

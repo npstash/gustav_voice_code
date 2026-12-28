@@ -50,8 +50,7 @@ class SharedPart:
         self.plan = ModelPlan(conf_get=self.values.get, models_dir=settings.MODELS_DIR, languages=self.languages)
         self.messages = self.languages.messages
         self.transcriber: Transcriber = AudioServiceTranscriber(
-            self.values.get_str("transcription.service_url"), self.values.get_str("transcription.model"),
-            self.languages.prompt())
+            self.values.get_str("transcription.service_url"), self.values.get_str("transcription.model"))
         if engines is None:
             from gustav_voice_code_voice_client.engines import default_engines
 

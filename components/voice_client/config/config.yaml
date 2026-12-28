@@ -53,7 +53,9 @@ transcription:                 # the audio service
   short_speech_min: 0.78       # SHORT_SPEECH_MIN: an utterance with less speech than AGREE_BELOW needs this mean speech probability
   repeat_max: 4                # REPEAT_MAX: a word group that comes this many times in a row is made up
   repeat_group_max: 4          # REPEAT_GROUP_MAX: the longest word group of the check of REPEAT_MAX
-  prompt_echo_terms: 3         # PROMPT_ECHO_TERMS: this many terms of the vocabulary prompt in a row are made up
+  prompt_echo_terms: 3         # PROMPT_ECHO_TERMS: this many terms of the prompt in a row are made up
+  context_terms_max: 10        # CONTEXT_TERMS_MAX: the most terms of the last reply in the prompt; 0: none
+  context_score_min: 1         # CONTEXT_SCORE_MIN: the lowest score of a term of the last reply in the prompt
 
 vad:
   model: silero_vad            # a name in "models"

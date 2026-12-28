@@ -599,6 +599,10 @@
 - 20261226-02 Nestor 33bc096d9750 The command-line mode is removed completely, with no backward compatibility
 - 20261226-04 Nestor ebf1951c2042 The container is in the Docker networks gustav and edge; the reverse proxy of the host reaches the login endpoint through edge
 - 20261227-01 Nestor e834e83bea1b Only the tests that need the audio libraries have the pytest mark voice, and run.sh qas runs them in the image; the tests of the voice processing logic have no mark and CI runs them; this replaces 20261004-102
+- 20261227-02 Nestor ae4824471fd1 The prompt of each utterance is VOCABULARY_PROMPT, then up to CONTEXT_TERMS_MAX context terms of the last reply with a score of CONTEXT_SCORE_MIN or more; the score adds the rarity, the code shape and the name shape of a word
+- 20261227-03 Nestor ae4824471fd1 The source of the context terms is the last reply of the current agent chat of the current agent, kept in memory; a notice and the reply to the kit command do not change it
+- 20261227-04 Nestor ae4824471fd1 The echo check of PROMPT_ECHO_TERMS covers all terms of the prompt, also the context terms
+- 20261227-05 Nestor ae4824471fd1 Each input of a recording that went to the audio service has the context terms of its prompt
 - 20261228-01 Opus-5.6/Nestor ae4824471fd1 The release workflow signs the image with a GitHub artifact attestation, and the grants files of the project name its repository; the daemons of the host check both
 - 20261228-02 Nestor ae4824471fd1 The sockets of the host daemons are in /run/maya; this replaces /run/gustav
 - 20261228-03 Opus-5.6/Nestor ae4824471fd1 The image records its base image in the standard labels org.opencontainers.image.base.name and org.opencontainers.image.base.digest; this replaces the label gustav.base.image

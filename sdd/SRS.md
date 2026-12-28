@@ -102,7 +102,15 @@
 
 #### REQ-022 — Vocabulary
 
-- **Basic Flow:** The voice client shall give the VOCABULARY_PROMPT of all languages together to the audio service as the prompt of each utterance, so that it writes development terms and product names correctly.
+- **Basic Flow:** The voice client shall give the audio service a prompt with each utterance, so that it writes development terms, product names and the terms of the last reply correctly. The prompt is the VOCABULARY_PROMPT of all languages together, then the context terms.
+  1. The context terms come from the last reply of the agent in the current agent chat of the current agent, in the text that the agent gave.
+  2. Each word of the reply gets a score. The score is the sum of the rarity, the code shape and the name shape.
+  3. Rarity: 4 minus the highest Zipf frequency of the word in SUPPORTED_LANGUAGES, a minimum of 0.
+  4. Code shape: 2 for an underscore or camel case. 2 for a dot, a slash, or digits together with letters.
+  5. Name shape: 1 for an acronym. Else 1 for a capital letter at the start of a word in the middle of a sentence.
+  6. A word with less than 3 characters, a number and a word of VOCABULARY_PROMPT are no context terms. Each term counts one time; letter case does not count.
+  7. The context terms are the terms with a score of CONTEXT_SCORE_MIN (1) or more, a maximum of CONTEXT_TERMS_MAX (10) with the highest scores. The term with the highest score is the last term.
+- **Alternative Flow:** The conversation has no reply of the current agent chat of the current agent, e.g. after the start, after a new agent chat or after a change of agent → the prompt is VOCABULARY_PROMPT only. A notice and the reply to the kit command do not change the last reply.
 
 #### REQ-023 — Model of an utterance
 
@@ -116,7 +124,7 @@
   2. One model of TRANSCRIPTION_MODEL gives no words.
   3. The detected language is not in SUPPORTED_LANGUAGES.
   4. A group of up to REPEAT_GROUP_MAX (4) words comes REPEAT_MAX (4) times in a row.
-  5. The text holds PROMPT_ECHO_TERMS (3) terms of VOCABULARY_PROMPT in a row, in the order of the prompt, and the models give different words.
+  5. The text holds PROMPT_ECHO_TERMS (3) terms of the prompt (REQ-022) in a row, in the order of the prompt, and the models give different words.
   6. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the models give different words.
   7. The utterance has less than AGREE_BELOW (1300 ms) of speech, and the mean speech probability of its speech frames is less than SHORT_SPEECH_MIN (0.78).
   8. The text of a model is a phrase of HALLUCINATION_PHRASES, and the models give different words.
@@ -455,7 +463,7 @@
 - **Trigger:** A conversation gets a voice connection: discord_bot joins the voice channel, or the app joins its room. The recording ends when the voice connection ends.
 - **Basic Flow:** The voice client shall make a recording of the conversation for debugging:
   1. The audio of each utterance that the segmenter gives (REQ-015), and of each utterance that it drops as noise because it has less speech than MIN_UTTERANCE.
-  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language. A reply and a notice have their spoken text (REQ-197).
+  2. A transcript line for each input and each output: spoken and typed commands, inputs that the guard discards, utterances that REQ-161 drops, with the text of each model, utterances that the segmenter drops as noise, replies, notices, status cues and messages. The spoken outputs are kept as text, with their language. A reply and a notice have their spoken text (REQ-197). An input that went to the audio service has the context terms of its prompt (REQ-022).
   3. A transcript line for the end of the speech of each reply and each notice, with the spoken words and their times (REQ-198).
 
 #### REQ-156 — Recording on and off
@@ -885,7 +893,9 @@ None.
 | SHORT_SPEECH_MIN | 0.78 | — | client `transcription.short_speech_min` | Minimum mean speech probability of the speech frames of an utterance with less speech than AGREE_BELOW |
 | REPEAT_MAX | 4 | — | client `transcription.repeat_max` | Count of a word group in a row that makes a text made up |
 | REPEAT_GROUP_MAX | 4 | words | client `transcription.repeat_group_max` | Longest word group of the check of REPEAT_MAX |
-| PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of VOCABULARY_PROMPT in a row that makes a text made up |
+| PROMPT_ECHO_TERMS | 3 | — | client `transcription.prompt_echo_terms` | Count of the terms of the prompt in a row that makes a text made up |
+| CONTEXT_TERMS_MAX | 10 | terms | client `transcription.context_terms_max` | Maximum count of the context terms of the last reply in the prompt; 0: none |
+| CONTEXT_SCORE_MIN | 1 | — | client `transcription.context_score_min` | Minimum score of a context term |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
 | GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off |
 | GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)` | — | client `guard.phrase` | The regular expression of the guard phrase that a spoken command must contain |

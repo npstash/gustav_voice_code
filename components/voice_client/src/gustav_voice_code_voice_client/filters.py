@@ -29,7 +29,7 @@ class FilterValues:
     fillers: Mapping[str, Sequence[str]]            # FILLER_WORDS of each language
     numbers: Mapping[str, Sequence[str]]            # NUMBER_WORDS of each language
     languages: Sequence[str]                        # SUPPORTED_LANGUAGES
-    prompt_terms: Sequence[str]                     # the terms of VOCABULARY_PROMPT of all languages
+    prompt_terms: Sequence[str]                     # the terms of the prompt: VOCABULARY_PROMPT, then the context terms
     fallback_language: str                          # the language of the lists when the transcript has none
 
 

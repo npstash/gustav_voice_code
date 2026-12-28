@@ -1,10 +1,10 @@
 # ADR-20261224-context_prompt_terms: The prompt of an utterance gets the rare terms of the last reply of the agent
 
 - SDD template version: 2
-- ADL entry: `n/a`
+- ADL entry: `20261227-02` in [ADL.md](../ADL.md)
 - Name: Nestor
 - Commit: 35dcf345bfcb
-- Status: Proposed
+- Status: Accepted
 
 ## Context
 

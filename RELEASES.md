@@ -1,11 +1,20 @@
 # Releases
 
-## 0.5.2 — 2026-12-28 — ae4824471fd1
+## 0.5.3 — 2026-12-28 — cb26fcc04b1f
 
 ### Functional changes
 - The release signs the image with a GitHub artifact attestation, `image-signature.json`. `prepare.sh` copies it into the deploy folder.
 - The host mounts `/run/maya` in place of `/run/gustav`: the sockets of the host daemons moved. Change the mount in `compose.override.yaml` and `credentials.socket`.
 - The labels `org.opencontainers.image.base.name`, `org.opencontainers.image.base.digest` and `org.opencontainers.image.created` replace the labels `gustav.base.image` and `gustav.build.time`.
+
+## 0.5.2 — 2026-12-27 — ae4824471fd1
+
+### Functional changes
+- REQ-022: the prompt of each utterance gets up to CONTEXT_TERMS_MAX (10) rare terms of the last reply of the current agent chat after VOCABULARY_PROMPT, so that names and code terms of the reply are transcribed correctly.
+- REQ-161: the echo check covers the context terms of the prompt too.
+- REQ-155: each input of a recording that went to the audio service has the context terms of its prompt.
+- gustav_voice_code, voice_client, audio service: the field `prompt` holds the context terms after VOCABULARY_PROMPT.
+- gustav_voice_code, voice_client, `transcriber`: takes the prompt with each utterance.
 
 ## 0.5.1 — 2026-12-27 — 18d6b4ae9084
 

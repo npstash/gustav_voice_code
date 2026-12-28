@@ -85,12 +85,14 @@ class FakeTranscriber:
         self.raw_text = "git push the branch"
         self.fail = False
         self.guard_text: str | None = None      # the text of the second model, if it differs
+        self.prompts: list[str] = []            # the prompt of each transcription
         self.gate: asyncio.Event | None = None  # if set: each transcription waits for it
 
     def load(self) -> None:
         pass
 
-    async def transcribe(self, pcm16k: bytes) -> Transcript:
+    async def transcribe(self, pcm16k: bytes, prompt: str) -> Transcript:
+        self.prompts.append(prompt)
         if self.gate is not None:
             await self.gate.wait()
         if self.fail:
