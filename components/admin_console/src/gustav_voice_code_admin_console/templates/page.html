@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block body %}
+<header>
+<strong>Voice Code</strong>
+<nav hx-swap="innerHTML show:window:top">
+{% for name, title in [("config", "Service config"), ("commands", "Service commands"), ("users", "Users")] %}
+<a href="/admin/{{ name }}"{% if tab == name %} aria-current="page"{% endif %}>{{ title }}</a>
+{% endfor %}
+</nav>
+<form method="post" action="/admin/logout">
+<input type="hidden" name="token" value="{{ token }}">
+<span>{{ me }}</span>
+<button>Log out</button>
+</form>
+</header>
+<main>
+{% for notice in notices %}
+<p class="notice{% if notice.error %} error{% endif %}" role="{{ 'alert' if notice.error else 'status' }}">{{ notice.text }}</p>
+{% endfor %}
+{% block content %}{% endblock %}
+</main>
+{% endblock %}

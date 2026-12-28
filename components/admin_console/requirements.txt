@@ -1,0 +1,7 @@
+# The server layer of admin_console. The pins of its own packages are in pyproject.toml.
+# The pins of the component voice_client are in ../voice_client/pyproject.toml.
+# maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL.
+maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl
+gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/releases/download/gustav-agent-broker-client-v0.2.0/gustav_agent_broker_client-0.2.0-py3-none-any.whl
+-e ../voice_client
+-e .

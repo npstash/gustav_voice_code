@@ -4,14 +4,14 @@ A conversation has four states: Listening, Transcribing, Working and Speaking. I
 current language, agent selection, history and recordings. The front end gives it the audio of each speaker
 through the segmenter helper, the finished utterances, the typed commands and the commands of the command
 list. The conversation gives the front end the audio to play and its states. The front end gives its own
-output channels, e.g. a text channel. A conversation stays when its connection ends.
+output channels, e.g. a text channel. A conversation stays when its connection ends. It takes input only while it
+has a session of its user.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import re
-import sqlite3
 from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -23,19 +23,22 @@ from gustav_voice_code_voice_client import filters, guard, logs, settings
 from gustav_voice_code_voice_client.agent_client import AgentClient, DeliveryFailed, Event
 from gustav_voice_code_voice_client.commands import Commands
 from gustav_voice_code_voice_client.context_terms import TermRules, context_terms
+from gustav_voice_code_voice_client.database import DatabaseUnavailableError
 from gustav_voice_code_voice_client.feedback import Feedback, SpeechChannel
 from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, clean_text
-from gustav_voice_code_voice_client.outputs import (TEXT_MODE, VOICE_MODE, EntryKey, Output, OutputChannel,
-                                                    OutputKind, Outputs)
+from gustav_voice_code_voice_client.outputs import (TEXT_MODE, VOICE_MODE, Output, OutputChannel, OutputKind,
+                                                    Outputs)
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel
 from gustav_voice_code_voice_client.segmenter import FRAME_BYTES, Segmenter, Utterance
 from gustav_voice_code_voice_client.shared import SharedPart
-from gustav_voice_code_voice_client.speech import LISTEN_SOUND, WORK_SOUND, SpeechDetector
-from gustav_voice_code_voice_client.state import conversation_key
+from gustav_voice_code_voice_client.speech import LISTEN_SOUND, WORK_SOUND, Speech, SpeechDetector
+from gustav_voice_code_voice_client.state import ConversationState, conversation_key
 from gustav_voice_code_voice_client.timing import SpokenWord
 from gustav_voice_code_voice_client.transcriber import TranscriptionError
+from gustav_voice_code_voice_client.user_settings import UserSetting
+from gustav_voice_code_voice_client.users import SessionEndedError, UserSession
 
 log_watchdog = logs.get("watchdog")
 log_capture = logs.get("voice_capture")
@@ -93,6 +96,10 @@ class FrontEnd(Protocol):
         """One sentence of the speech of the history entry ``entry`` is made, before it plays: the times of its
         words. Also for a replay of the entry."""
 
+    def on_session_end(self, reason: str) -> None:
+        """The session of the user ended: the voice connection ended too, and the conversation takes no input until
+        it gets a new session."""
+
 
 @dataclass
 class Job:
@@ -115,42 +122,42 @@ class ReplyTerms:
 
 
 class Conversation:
-    """The conversation of one front end and one user. ``user`` is its user at the Agent Broker.
+    """The conversation of one front end and one user. ``user_id`` is also its user at the Agent Broker.
 
-    ``history``: the history store is on. ``administrator``: the user gets the global commands, and an ERROR
-    log line of the current agent is a status cue. A log line names no agent session: it can come from the work
-    of another user. ``read_administrator()`` reads the present flag when such a line comes; without it, the
-    flag is the value that the front end set last.
+    ``history``: the history store is on. ``settings_command``: the commands have the command Settings. An ERROR log
+    line of the current agent is a status cue only for an administrator: it names no agent session, and can come from
+    the work of another user.
     """
 
-    def __init__(self, shared: SharedPart, *, front_end: str, user: str, front: FrontEnd, history: bool,
-                 administrator: bool, read_administrator: Callable[[], bool] | None = None):
+    def __init__(self, shared: SharedPart, *, front_end: str, user_id: str, front: FrontEnd, history: bool,
+                 settings_command: bool):
         self.shared = shared
         self.front_end = front_end
-        self.user = user
-        self.key = conversation_key(front_end=front_end, user=user)
+        self.user_id = user_id
+        self.key = conversation_key(front_end=front_end, user_id=user_id)
         self.front = front
-        self.administrator = administrator
-        self._read_administrator = read_administrator
         self.values = shared.values
-        self.language = shared.languages.default
+        self._session: UserSession | None = None
+        self._reply_language: str | None = None     # the language of the last reply
         self.connected = False
         self.agents = AgentClient(
-            shared.link, shared.state_file.conversation(key=self.key), self.values.get_str("agents.default"),
-            lambda: settings.agent_settings(self.values.get_str, self.values.get), user=user,
+            shared.link, ConversationState(database=shared.database, front_end=front_end, user_id=user_id),
+            self.values.get_str("agents.default"), shared.agent_settings, user_id=user_id,
+            first_agent=lambda: shared.user_settings.agent(user_id=user_id),
+            model=lambda agent, models: shared.user_settings.model(user_id=user_id, agent=agent, models=models),
             on_event=self._agent_event, on_connection=self._agent_connection)
         self.agents.on_change = self._agent_changed
         self.recorder = Recorder(
-            settings.RECORDINGS_DIR, lambda: self.values.get_bool("debug.recording.enabled"),
+            settings.RECORDINGS_DIR, user_id, self._is_recorded,
             lambda: self.agents.session_id, lambda: self.agents.chat_id, conversation=self.key)
-        self._voice = SpeechChannel(play=self._play, parts=shared.speech, connected=lambda: self.connected,
+        self._voice = SpeechChannel(play=self._play, parts=self._speech, connected=lambda: self.connected,
                                     on_sentence=self._sentence_made, on_spoken=self._speech_ended)
         self.outputs = Outputs(shared.gap_s, speech_channel=self._voice.id, on_speech=self._update_state)
         self.outputs.add(self._voice)
         self.outputs.add(RecordingChannel(self.recorder))
         self.history = shared.history if history else None
         if self.history is not None:
-            self.outputs.add(HistoryChannel(store=self.history, conversation=self.key,
+            self.outputs.add(HistoryChannel(store=self.history, front_end=front_end, user_id=user_id,
                                             agent_session=lambda: self.agents.session_id,
                                             agent_chat=lambda: self.agents.chat_id))
         for channel in front.output_channels():
@@ -158,12 +165,12 @@ class Conversation:
         self.feedback = Feedback(self.outputs,
                                  first_s=lambda: self.values.get_float("feedback.narration_first_s"),
                                  interval_s=lambda: self.values.get_float("feedback.narration_interval_s"),
-                                 cooldown_s=lambda: self.values.get_float("feedback.status_cooldown_s"))
-        self.feedback.language = self.language
-        self.commands = Commands(agents=self.agents, conf=shared.conf, status=self.status_lines,
-                                 restart=shared.request_restart, at_restart=shared.at_restart, check=shared.check,
-                                 administrator=lambda: self.administrator,
-                                 chat_list_max=lambda: self.values.get_int("agents.chat_list_max"))
+                                 cooldown_s=lambda: self.values.get_float("feedback.status_cooldown_s"),
+                                 language=lambda: self.language)
+        self.commands = Commands(agents=self.agents, user_settings=shared.user_settings,
+                                 username=lambda: self.username, status=self.status_lines,
+                                 chat_list_max=lambda: self.values.get_int("agents.chat_list_max"),
+                                 settings_command=settings_command, permitted=self._need_session)
 
         self._segmenters: dict[str, Segmenter] = {}
         self._work_vad: dict[str, SpeechDetector] = {}  # speech while the agent works: one detector for each speaker
@@ -188,14 +195,68 @@ class Conversation:
         self._closed = False               # then no word times go to the front end
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
-        self._guard_enabled: bool | None = None     # the guard values of the connection; None: the configuration
-        self._guard_phrase: str | None = None
+        self._guard_enabled: bool | None = None     # the guard of the connection; None: the configuration
         self._reply_terms: ReplyTerms | None = None     # the context terms of the prompt (REQ-022)
+
+    # --- the user and its session -----------------------------------------------------------
+
+    @property
+    def username(self) -> str:
+        return self.shared.users.username(user_id=self.user_id)
+
+    @property
+    def language(self) -> str:
+        """The current language: the language of the last reply, else the start language of the user."""
+        return self._reply_language or self.shared.user_settings.start_language(user_id=self.user_id)
+
+    @property
+    def has_session(self) -> bool:
+        """The user is logged in at the front end: the conversation takes input."""
+        return self._session is not None
+
+    def _need_session(self) -> UserSession:
+        if self._session is None:
+            raise SessionEndedError("The session of the user ended. Log in again.")
+        return self._session
+
+    def take_session(self, session: UserSession) -> None:
+        """The user logged in: this session replaces the earlier one."""
+        if session is self._session:
+            return
+        self._session = session
+        session.on_end(lambda reason: self._session_ended(session=session, reason=reason))
+
+    def _session_ended(self, session: UserSession, reason: str) -> None:
+        if session is not self._session:
+            return
+        self.end_connection()
+        self._session = None
+        self.front.on_session_end(reason=reason)
+
+    def _is_recorded(self) -> bool:
+        """RECORDING_USERS has the user."""
+        return self.username in self.values.get_list("debug.recording.users")
+
+    async def list_settings(self) -> list[UserSetting]:
+        """The settings of the user. Raise SessionEndedError without a session."""
+        self._need_session()
+        return await self.shared.user_settings.list_settings(user_id=self.user_id)
+
+    async def change_setting(self, name: str, value: str | None) -> UserSetting:
+        """Change a setting of the user; None: back to the default. Raise SettingRefusedError,
+        DatabaseUnavailableError or SessionEndedError."""
+        self._need_session()
+        return await self.shared.user_settings.change(user_id=self.user_id, name=name, value=value)
+
+    async def change_password(self, current: str, new: str) -> None:
+        """Change the password of the user, and end each other session of the user. Raises as
+        ``Users.change_password``."""
+        await self.shared.users.change_password(session=self._need_session(), current=current, new=new)
 
     # --- lifecycle -----------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Read the entry of the state file, take the agent session and start the pipeline. One time.
+        """Read the stored entry, take the agent session and start the pipeline. One time.
 
         After an error, a second call starts again.
         """
@@ -237,19 +298,20 @@ class Conversation:
 
     def start_connection(self) -> None:
         """A voice connection of the conversation starts, e.g. the front end joined the voice channel or the
-        room. A new recording starts."""
+        room. A new recording starts. Raise SessionEndedError without a session."""
+        self._need_session()
         self.connected = True
         self.recorder.start()
         log_capture.info("Connection of %s starts", self.key)
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording, a hold, the guard values and a replay end. The utterances that wait are
+        """The voice connection ends. The recording, a hold, the guard value and a replay end. The utterances that wait are
         discarded. The conversation stays."""
         if not self.connected:
             return
         self._drop_replay()
         self._voice.hold(active=False)
-        self._guard_enabled = self._guard_phrase = None
+        self._guard_enabled = None
         self.connected = False
         self.reset_segmenters()
         for job in self._drain_jobs():
@@ -288,30 +350,18 @@ class Conversation:
 
     # --- guard -----------------------------------------------------------------------------
 
-    def set_guard(self, *, enabled: bool | None, phrase: str | None) -> None:
-        """Set the guard values of this connection. They apply from the next utterance.
-
-        None: the value of the configuration. A phrase that is not a valid regular expression gives a WARNING;
-        then the phrase of the configuration applies. The end of the connection clears the values.
-        """
-        if phrase is not None:
-            try:
-                guard.compile_phrase(phrase)
-            except re.error as exc:
-                log_transcription.warning("Guard phrase of %s is not valid, the configuration applies: %s",
-                                          self.key, exc)
-                phrase = None
-        if (enabled, phrase) != (self._guard_enabled, self._guard_phrase):
-            log_transcription.info("Guard of %s: enabled %s, phrase %s", self.key,
-                                   "from the configuration" if enabled is None else enabled,
-                                   "from the configuration" if phrase is None else repr(phrase))
-        self._guard_enabled, self._guard_phrase = enabled, phrase
+    def set_guard(self, *, enabled: bool | None) -> None:
+        """Turn the guard of this connection on or off, from the next utterance. None: the value of the
+        configuration. The end of the connection clears the value."""
+        if enabled != self._guard_enabled:
+            log_transcription.info("Guard of %s: enabled %s", self.key,
+                                   "from the configuration" if enabled is None else enabled)
+        self._guard_enabled = enabled
 
     def _guard_values(self) -> tuple[bool, str]:
-        """The guard values that apply now: enabled and phrase."""
+        """The guard values that apply now: enabled, and the phrase of the user."""
         enabled = self.values.get_bool("guard.enabled") if self._guard_enabled is None else self._guard_enabled
-        phrase = self.values.get_str("guard.phrase") if self._guard_phrase is None else self._guard_phrase
-        return enabled, phrase
+        return enabled, self.shared.user_settings.guard_phrase(user_id=self.user_id)
 
     # --- replay ----------------------------------------------------------------------------
 
@@ -336,7 +386,7 @@ class Conversation:
         entry = None
         try:
             if self.history is not None:
-                entry = await self.history.entry(conversation=self.key, entry_id=entry_id)
+                entry = await self.history.entry(front_end=self.front_end, user_id=self.user_id, entry_id=entry_id)
         finally:
             if call == self._replay_calls:
                 self._replay_asked = None
@@ -347,10 +397,10 @@ class Conversation:
         self._drop_replay()
         log_feedback.debug("Replay of the entry %d of %s", entry_id, self.key)
         language = entry.language or self.language
-        key: asyncio.Future[EntryKey | None] = asyncio.get_running_loop().create_future()
-        key.set_result(entry.key)
+        stored: asyncio.Future[int | None] = asyncio.get_running_loop().create_future()
+        stored.set_result(entry.id)
         # The speech filters of now make the spoken text again from the text of the entry.
-        output = Output(kind=OutputKind.REPLY, text=entry.text, language=language, agent=entry.agent, entry=key,
+        output = Output(kind=OutputKind.REPLY, text=entry.text, language=language, agent=entry.agent, entry=stored,
                         spoken_text=self.shared.spoken_text(text=entry.text, language=language,
                                                             fallback=self.language))
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
@@ -469,10 +519,12 @@ class Conversation:
                     yield pcm
         await self.front.play(audible())
 
-    def _set_language(self, language: str) -> None:
-        """The current language: the language of the last reply."""
-        self.language = language
-        self.feedback.language = language
+    async def _speech(self, text: str, language: str) -> AsyncIterator[Speech]:
+        """The parts of the speech of one sentence, with the voice pair that the user selected now."""
+        pair = self.shared.user_settings.voice_pair(user_id=self.user_id,
+                                                    language=self.shared.speech_language(language=language))
+        async for part in self.shared.speech(text=text, pair=pair):
+            yield part
 
     def _message(self, key: str, language: str | None = None) -> str:
         """The text of a spoken message in a language of the messages, else in the current language."""
@@ -509,10 +561,10 @@ class Conversation:
         self._timings.add(task)
         task.add_done_callback(self._timings.discard)
 
-    def _send_timing(self, stored: asyncio.Future[EntryKey | None], words: Sequence[SpokenWord]) -> None:
-        key = None if self._closed or stored.cancelled() else stored.result()
-        if key is not None:
-            self.front.on_speech_timing(entry=key.id, words=words)
+    def _send_timing(self, stored: asyncio.Future[int | None], words: Sequence[SpokenWord]) -> None:
+        entry_id = None if self._closed or stored.cancelled() else stored.result()
+        if entry_id is not None:
+            self.front.on_speech_timing(entry=entry_id, words=words)
 
     def _speech_ended(self, output: Output, words: Sequence[SpokenWord], complete: bool) -> None:
         """The speech of an output ended: the history and the recording get the words that were spoken."""
@@ -526,19 +578,22 @@ class Conversation:
             self._spawn_timing(self._store_words(output, words))
 
     async def _store_words(self, output: Output, words: Sequence[SpokenWord]) -> None:
-        key = await output.entry if output.entry is not None else None
-        if key is None or self.history is None:
+        entry_id = await output.entry if output.entry is not None else None
+        if entry_id is None or self.history is None:
             return
         try:
-            await self.history.set_spoken_words(conversation=self.key, entry_id=key.id, words=words)
-        except (sqlite3.Error, OSError, ValueError) as exc:
+            await self.history.set_spoken_words(front_end=self.front_end, user_id=self.user_id, entry_id=entry_id,
+                                                words=words)
+        except DatabaseUnavailableError as exc:
             log_watchdog.warning("The history of %s did not store the spoken words: %s", self.key, exc)
 
     async def last_entries(self, count: int) -> list[HistoryEntry]:
-        """The last ``count`` entries of the history, the oldest first. Empty without a history store."""
+        """The last ``count`` entries of the history, the oldest first. Empty without a history store.
+        Raise SessionEndedError without a session."""
+        self._need_session()
         if self.history is None:
             return []
-        return await self.history.last(conversation=self.key, count=count)
+        return await self.history.last(front_end=self.front_end, user_id=self.user_id, count=count)
 
     # --- audio input -----------------------------------------------------------------------
 
@@ -591,7 +646,7 @@ class Conversation:
         recording. An utterance that the filters drop changes nothing. An accepted utterance plays sound 2,
         ends the listening and discards the audio and the utterances that came after it.
         """
-        if self.state not in RECORDING_STATES or self._start_failed:
+        if self.state not in RECORDING_STATES or self._start_failed or self._session is None:
             return False
         self._transcribing += 1
         self._jobs.put_nowait(Job(speaker=speaker, utterance=utterance))
@@ -629,8 +684,9 @@ class Conversation:
         The future gives True when the agent accepted the command. ``on_queued(True)`` comes when
         the command starts to wait for the busy agent, ``on_queued(False)`` when it stops.
         ``on_failed(reason)`` gives the reason of a failed delivery. A conversation whose start failed
-        refuses the command; before the first start it waits.
+        refuses the command; before the first start it waits. Raise SessionEndedError without a session.
         """
+        self._need_session()
         text = clean_text(text=text)
         log_server.info("Typed command of %s: %s", self.key, text)
         done: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -876,7 +932,7 @@ class Conversation:
         elif isinstance(event, LogEvent):
             # An ERROR line of the current agent is also a status for the cues of an administrator. Other
             # levels are never spoken.
-            if event.level.value == "ERROR" and current and self._administrator_now():
+            if event.level.value == "ERROR" and current and self.shared.users.is_administrator(user_id=self.user_id):
                 self.feedback.on_status({"kind": "error", "text": event.message})
                 self.front.on_agent()
         elif isinstance(event, ChatEvent):
@@ -887,25 +943,19 @@ class Conversation:
             if current or event.session is not None:
                 if event.kind in END_NOTICES:
                     self.feedback.drop_cues()
-                if event.kind is NoticeKind.BACKGROUND_RESULT and event.language in self.shared.voices.languages():
-                    self._set_language(event.language)      # like a reply
+                if event.kind is NoticeKind.BACKGROUND_RESULT and event.language in self.shared.languages.languages:
+                    self._reply_language = event.language      # like a reply
                 asyncio.get_running_loop().create_task(self.feedback.send(self._entry_output(
                     OutputKind.NOTICE, event.text, event.language, notice_kind=event.kind.value,
                     command_id=event.command_id)))
             if self._current and event.command_id == self._current[0] and event.kind in END_NOTICES:
                 self._current = None
 
-    def _administrator_now(self) -> bool:
-        """The present administrator flag of the user."""
-        if self._read_administrator is not None:
-            self.administrator = self._read_administrator()
-        return self.administrator
-
     async def _speak_reply(self, event: ReplyEvent) -> None:
         self._keep_reply_terms(event)
         language = event.language
-        if language in self.shared.voices.languages():
-            self._set_language(language)
+        if language in self.shared.languages.languages:
+            self._reply_language = language
         text = event.message or self._message("empty_reply", language)
         await self.feedback.send(self._entry_output(OutputKind.REPLY, text, language, command_id=event.command_id))
         if self._current and event.command_id == self._current[0]:

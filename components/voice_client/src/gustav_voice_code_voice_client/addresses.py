@@ -15,7 +15,7 @@ type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 IPV6_PREFIX = 64
 NO_ADDRESS = "unknown"             # the address of a sender that has no network address
 FORWARDED_FOR = "X-Forwarded-For"
-TRUSTED_PROXIES_KEY = "login.trusted_proxies"
+TRUSTED_PROXIES_KEY = "web.trusted_proxies"
 
 
 def networks(values: Sequence[str]) -> list[Network]:

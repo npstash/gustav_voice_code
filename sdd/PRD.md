@@ -4,10 +4,12 @@
 
 ## Terms
 
-- **Administrator:** a user with the administrator flag in the user store.
+- **Account:** the data that the voice client keeps of one user: the user ID, the username, the password, the account type and the user settings.
+- **Administrator:** a user whose account has the type `administrator`.
 - **Agent:** a coding agent that the Agent Broker gives by its name.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
 - **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
+- **Console:** the web pages for the administration of the service and of the accounts.
 - **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
 - **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
@@ -15,8 +17,10 @@
 - **Status cue:** the latest status of the work of the agent, spoken while the agent works.
 - **Target machine:** the machine that runs the system: one Ubuntu Server machine with Docker. The target host is the same machine.
 - **Text channel:** the Discord text channel of the conversation. The user types commands there. The voice client writes the spoken commands, the replies and the notices there.
-- **User:** a person or a client program that voice code knows by a user ID.
-- **User store:** the store of the users, with the user ID, the password and the administrator flag of each user.
+- **User:** a person or a client program with an account.
+- **User ID:** the random ID of an account. The Agent Broker and the agents know a user by it.
+- **User setting:** a value that a user selects for all own conversations, e.g. the voices.
+- **Username:** the name with which a user logs in.
 
 ## 1. Goal and context
 
@@ -26,7 +30,7 @@
 
 ## 2. Target group
 
-- **Main users:** The owner: one developer who works with coding agents. Other users of the user store, with the Android app.
+- **Main users:** The owner: one developer who works with coding agents. Other users with an account, with the Android app.
 - **Personas / segments:** The developer in a car, with the Discord app or the Android app on the phone. The same developer at a desk, for maintenance.
 - **Key needs:** Give commands and hear replies without hands and without a screen. Know what the agent does while it works. Maintain the system remotely.
 
@@ -44,12 +48,14 @@
 
 - A voice conversation with a coding agent through a Discord voice channel. The agents are the agents of the Agent Broker.
 - A voice conversation through an own Android app (the project gustav_voice_code_android), over WebRTC with a self-hosted LiveKit server. Both front ends at the same time.
-- Several users. Each user has an own login, an own conversation for each front end and an own history in the app.
+- Several users. Each user has an own account, an own conversation for each front end and an own history in the app.
+- User settings: the voices, the start language, the guard phrase, the agent and the models of the agents.
 - The list, the switch and the deletion of the agent chats of a user.
 - Typed commands in a Discord text channel and in the app.
 - Replies in voice and in text.
 - Status cues while the agent works.
-- Maintenance through Discord text channels and, for an administrator, through the app: status, start and stop, restarts, log levels, configuration. Only Discord shows the log.
+- Administration through the console, for administrators only: accounts, configuration, start and stop of the agents, restart, log levels. The console is reachable from the internet.
+- The status of the system in each front end. Only Discord shows the log.
 - English and Polish.
 - Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.
 
@@ -70,6 +76,10 @@ As the owner, I do maintenance actions and troubleshooting remotely, so that the
 ### S-03 — Own Android app
 
 As a user, I talk with a coding agent through my own Android app, with my own conversation and history.
+
+### S-04 — Administration of users and service
+
+As an administrator, I manage the accounts and the service in a web console, so that no user or setting needs access to the machine.
 
 ## 6. Drivers
 

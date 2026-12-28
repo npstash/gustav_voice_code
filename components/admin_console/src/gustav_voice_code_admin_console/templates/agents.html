@@ -1,0 +1,27 @@
+{% if error %}
+<p class="notice error" role="alert">The Agent Broker gives no agents: {{ error }}</p>
+{% else %}
+<table>
+<thead><tr><th>Agent</th><th>Container</th><th>State</th><th>Version</th><th></th></tr></thead>
+<tbody>
+{% for agent in agents %}
+<tr>
+<td>{{ agent.name }}</td>
+<td data-label="Container">{{ agent.container_state }}</td>
+<td data-label="State">{{ agent.agent_state }}</td>
+<td data-label="Version">{{ agent.version }}</td>
+<td class="line">
+{% for action in actions %}
+<form method="post" action="/admin/commands/agent"{% if action != "start" %} hx-confirm="{{ action | capitalize }} the agent {{ agent.name }}?"{% endif %}>
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="agent" value="{{ agent.name }}">
+<input type="hidden" name="action" value="{{ action }}">
+<button>{{ action | capitalize }}</button>
+</form>
+{% endfor %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}

@@ -6,7 +6,7 @@ They need numpy: only the image has it. run.sh qas of process runs them.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -18,66 +18,28 @@ from broker_fake import ScriptedBroker  # noqa: E402
 from gustav_agent_broker_client import LogEvent, LogLevel, SessionState  # noqa: E402
 from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
+from voice_rig import (USER_PASSWORD, FakeVoices, FakeWords, database_values,  # noqa: E402
+                       point_settings_at)
 from gustav_voice_code_voice_client import client as client_module  # noqa: E402
 from gustav_voice_code_voice_client import logs, settings, sounds  # noqa: E402
 from gustav_voice_code_voice_client.agent_client import DeliveryFailed  # noqa: E402
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
-from gustav_voice_code_voice_client.multilingual import Span  # noqa: E402
 from gustav_voice_code_voice_client.outputs import (VOICE_MODE, Delivery, Output, OutputChannel,  # noqa: E402
                                                     OutputKind)
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
-from gustav_voice_code_voice_client.speech import Speech  # noqa: E402
 from gustav_voice_code_voice_client.timing import SpokenWord  # noqa: E402
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError  # noqa: E402
 
 UTTERANCE = Utterance(audio=b"\x00" * 32000, speech_ms=1000, reason="pause")
 RIG_STORE: list[CredentialStore] = []
-USER = "user-1"          # the user of the conversation at the Agent Broker
+USER = "user-1"          # the username of the conversation
 
 
 @pytest.fixture(autouse=True)
 def rig_store(store: CredentialStore) -> None:
     """The credential store of the test process, for ``make``."""
     RIG_STORE[:] = [store]
-
-
-class FakeVoices:
-    def __init__(self) -> None:
-        self.loaded: set[str] = set()
-        self.loads: list[list[str]] = []
-
-    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
-        self.loaded |= set(roles)
-        self.loads.append(sorted(models))
-
-    def languages(self) -> set[str]:
-        return set(self.loaded)
-
-    def part_languages(self, language: str) -> set[str]:
-        return set(self.loaded)
-
-    def speak(self, text: str, language: str) -> Speech:
-        return Speech(pcm=Pcm(f"{language}|{text}".encode(), 22050))
-
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
-        parts = "".join(f"<{s.language}:{s.text}>" if s.language != language else s.text for s in spans)
-        return Speech(pcm=Pcm(f"{language}|phonemes|{parts}".encode(), 22050))
-
-    def speak_span(self, span: Span, language: str) -> Speech:
-        return Speech(pcm=Pcm(f"{language}|split|{span.language}:{span.text.strip()}".encode(), 22050))
-
-
-class FakeWords:
-    """Word frequencies of the test: the listed words are English, the other words are unknown."""
-
-    ENGLISH = {"github", "actions", "push"}
-
-    def load(self) -> None:
-        pass
-
-    def zipf(self, word: str, language: str) -> float:
-        return 5.0 if language == "en" and word.lower() in self.ENGLISH else 0.0
 
 
 class FakeTranscriber:
@@ -166,6 +128,9 @@ class FakeFront:
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         pass
 
+    def on_session_end(self, reason: str) -> None:
+        pass
+
 
 class Rig:
     """``client`` is the shared part. ``voice`` is the conversation of the test front end."""
@@ -194,19 +159,16 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     logs.setup({}, None, settings.COMPONENTS)
     broker = ScriptedBroker(script=script)
     await broker.start()
-    settings.STATE_FILE = tmp_path / "state" / "agents.json"     # not the state file of the machine
-    settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
-    settings.RECORDINGS_DIR = tmp_path / "recordings"            # not the recordings of the machine
-    settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
-    settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
+    point_settings_at(tmp_path=tmp_path)
     path = tmp_path / "config.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
     conf = settings.load(path, None)
     conf.set("server.url", broker.url)
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
     conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
-    for key, value in changes.items():
-        conf.set(key.replace("__", "."), value)
+    conf.set("debug.recording.users", [USER])
+    for key, value in {**database_values(), **{k.replace("__", "."): v for k, v in changes.items()}}.items():
+        conf.set(key, value)
     front = FakeFront()
     client = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0])
     client.on_agent_log(front.agent_logs.append)
@@ -214,10 +176,12 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
     client.voices = voices
     client.words = FakeWords()
     client.transcriber = transcriber
-    voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")},   # all voices at start
-                {"en": {"en": "voice_en", "pl": "voice_pl"}, "pl": {"pl": "voice_pl", "en": "voice_en"}})
+    voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")})     # all voices at start
     await client.start()
-    voice = client.open_conversation(front_end="test", user=USER, front=front, administrator=True)
+    if not client.users.known(username=USER):           # a second rig of a test has the same database
+        await client.users.add(username=USER, password=USER_PASSWORD, administrator=True)
+    session = await client.users.login(front_end="test", username=USER, password=USER_PASSWORD)
+    voice = client.open_conversation(session_id=session.id, front_end="test", front=front)
     await voice.start()
     voice.start_connection()                    # the front end of the test has a voice connection
     await voice.agents.wait_state(lambda s: s is not None, 5)
@@ -275,7 +239,7 @@ def test_reply_in_another_language_uses_its_voice_without_a_load(tmp_path: Path)
         rig.transcriber.raw_text = "odpowiedz po polsku"
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
-        assert rig.voices.loads == [["voice_en", "voice_pl"]]             # only the load at start
+        assert rig.voices.loads == 1                                      # only the load at start
         assert rig.voice.language == "pl"
         assert "pl|reply to odpowiedz po polsku" in rig.front.spoken
 
@@ -294,14 +258,15 @@ def test_parts_in_another_language_use_the_method_of_the_sentence_language(tmp_p
 
 
 def test_the_methods_come_from_the_language_settings_of_the_machine(tmp_path: Path) -> None:
-    (tmp_path / "languages.yaml").write_text("sentences:\n  pl:\n    method: split\n  en:\n    method: none\n",
+    (tmp_path / "languages.yaml").write_text("voice_pairs:\n  pl:\n    pairs:\n      pl-1: {method: split}\n"
+                                            "  en:\n    pairs:\n      en-1: {method: none}\n",
                                             encoding="utf-8")
 
     async def scenario(rig: Rig) -> None:
         await rig.voice.feedback.say("Testy w GitHub Actions.", "pl")
         await rig.voice.feedback.say("Push to GitHub.", "en")
         await rig.voice.feedback.say("Nothing foreign here.", "pl")
-        assert rig.front.spoken[-4:] == ["pl|split|pl:Testy w", "pl|split|en:GitHub Actions", "en|Push to GitHub.",
+        assert [text for text in rig.front.spoken if text != "<listen>"] == ["pl|split|pl:Testy w", "pl|split|en:GitHub Actions", "en|Push to GitHub.",
                                          "pl|Nothing foreign here."]
 
     run(tmp_path, scenario)
@@ -331,7 +296,7 @@ def test_a_made_up_text_is_dropped_with_no_message_and_no_entry(tmp_path: Path) 
         rig.voice.utterance("7", short)                                     # short, and the models agree
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["Count from 1 to 20.", "Yes."]
-        folder = next((tmp_path / "recordings").iterdir())
+        folder = next((tmp_path / "recordings").glob("*/*"))
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["text"], first["raw_text"]) == ("discarded", "", "Thanks, bye boy.")
         assert first["models"] == {"primary": "Thanks, bye boy.", "guard": "Tak, spróbuj."}
@@ -386,7 +351,7 @@ def test_speech_during_the_transcription_discards_its_result(tmp_path: Path) -> 
         await wait_listening(rig.voice)
         assert rig.broker.commands == [] and "<work>" not in rig.front.spoken
         assert rig.front.states[:2] == [client_module.TRANSCRIBING, client_module.SPEAKING]
-        folder = next((tmp_path / "recordings").iterdir())
+        folder = next((tmp_path / "recordings").glob("*/*"))
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["raw_text"]) == ("discarded", "git push the branch")
 
@@ -412,8 +377,8 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         rig.voice.end_connection()
         rig.voice.utterance("7", UTTERANCE)                  # after the connection: not recorded
         await wait_listening(rig.voice)
-        folders = list((tmp_path / "recordings").iterdir())
-        assert session is not None and [f.name for f in folders] == [session]
+        folders = list((tmp_path / "recordings").glob("*/*"))
+        assert session is not None and [f"{f.parent.name}/{f.name}" for f in folders] == [session]
         entries = [json.loads(line) for line in (folders[0] / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         kinds = [(e["kind"], e["text"]) for e in entries]
         assert kinds[0] == ("discarded", "")
@@ -446,7 +411,7 @@ def test_guard_drops_input_without_the_phrase_or_without_a_command_silently(tmp_
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
-        folder = next((tmp_path / "recordings").iterdir())
+        folder = next((tmp_path / "recordings").glob("*/*"))
         entries = [json.loads(line) for line in (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         assert [(e["kind"], e["raw_text"]) for e in entries[:2]] == [("discarded", "delete the branch"),
                                                                      ("discarded", "Gustav, um.")]
@@ -702,7 +667,7 @@ def test_an_utterance_after_the_end_of_the_listening_is_discarded(tmp_path: Path
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["run the tests"]
         assert "<work>" not in rig.front.timeline
-        folder = next((tmp_path / "recordings").iterdir())
+        folder = next((tmp_path / "recordings").glob("*/*"))
         first = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()[0])
         assert (first["kind"], first["raw_text"]) == ("discarded", "git push the branch")
 

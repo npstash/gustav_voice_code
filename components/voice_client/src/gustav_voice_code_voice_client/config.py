@@ -13,6 +13,7 @@ import copy
 import logging
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from types import EllipsisType
 
@@ -275,6 +276,42 @@ class ConfigFile:
         """Give each leaf as (dotted key, plain value), in file order."""
         return list(leaves(self.data))
 
+    def default_items(self) -> list[tuple[str, JsonValue]]:
+        """Each leaf of the default files as (dotted key, default value), in file order. A mapping without a default
+        entry is one leaf."""
+        return list(leaves(self._defaults))
+
+    def default(self, key: str) -> JsonValue:
+        """The default value of a dotted key. Raise KeyError for a key without a default value."""
+        node: object = self._defaults
+        for part in key.split("."):
+            node = _child(node, part)
+        return plain(node)
+
+    def reset(self, key: str, save: bool = True) -> JsonValue:
+        """Set a key back to its default value. The local file does not hold the key any more. Return the value."""
+        default = self.default(key)
+        node, last = self._parent(key)
+        node[last] = self._yaml_value(default, node[last])
+        self._remove_local(parts=key.split("."))
+        if save:
+            self.save()
+        return default
+
+    def _remove_local(self, parts: Sequence[str]) -> None:
+        """Remove a key from the local document, and each parent mapping that is empty then."""
+        parents: list[CommentedMap] = []
+        node: object = self.local
+        for part in parts:
+            if not isinstance(node, CommentedMap) or part not in node:
+                return
+            parents.append(node)
+            node = node[part]
+        for parent, part in zip(reversed(parents), reversed(parts), strict=True):
+            if parent is not parents[-1] and parent[part]:
+                return
+            del parent[part]
+
     def set(self, key: str, value: JsonValue, save: bool = True) -> JsonValue:
         """Set an existing key. Check the type and the validator. Save the file. Return the value."""
         node, last = self._parent(key)
@@ -289,6 +326,19 @@ class ConfigFile:
         if save:
             self.save()
         return value
+
+    @contextmanager
+    def checked_change(self, check: Callable[[ConfigFile], None]) -> Iterator[None]:
+        """Keep and save the changes of the block only when ``check(self)`` permits them. An error in the block, in
+        the check or in the save restores each value."""
+        data, local = copy.deepcopy(self.data), copy.deepcopy(self.local)
+        try:
+            yield
+            check(self)
+            self.save()
+        except BaseException:
+            self.data, self.local = data, local
+            raise
 
     @staticmethod
     def _yaml_value(value: JsonValue, old: object) -> object:

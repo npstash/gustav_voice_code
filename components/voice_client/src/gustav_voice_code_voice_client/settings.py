@@ -7,13 +7,14 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from gustav_agent_broker_client import messages
-
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import guard
 from gustav_voice_code_voice_client import languages, speech_filters
+from gustav_voice_code_voice_client.accounts import USERNAME_HINT, is_username
+from gustav_voice_code_voice_client.addresses import TRUSTED_PROXIES_KEY, Network, networks
 from gustav_voice_code_voice_client.agent_client import AgentSettings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
+from gustav_voice_code_voice_client.passwords import PASSWORD_LENGTH_MAX, CharacterType, PasswordPolicy
 from gustav_voice_code_voice_client.plan import all_models
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -27,22 +28,20 @@ def _xdg(variable: str, default: str) -> Path:
 
 
 CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml
-STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the state file
+STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the recordings
 CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")          # the model files
 LOCAL_CONFIG = CONFIG_DIR / "local.yaml"
 DEFAULT_LANGUAGES_FILE = PROJECT / "config" / "languages.yaml"   # the language settings
 LANGUAGES_FILE = CONFIG_DIR / "languages.yaml"   # the language settings of this machine: values that override the default
 LOG_FILE = STATE_DIR / "logs" / "gustav_voice_code.log"
 MODELS_DIR = CACHE_DIR / "models"
-STATE_FILE = STATE_DIR / "state" / "agents.json"
-HISTORY_FILE = STATE_DIR / "state" / "history.sqlite" # the history store of all conversations
 RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings
 LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
 COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
               "server_client", "feedback", "downloader")
 
-# A change of these keys from the configuration menu applies at once.
-# The bot reads all other keys from StartValues: a change applies only after Restart bot.
+# A change of these keys in the console applies at once.
+# The process reads all other keys from StartValues: a change applies only after a restart.
 LIVE_PREFIXES = (
     "guard.",
     "transcription.agree_below_ms",
@@ -62,6 +61,7 @@ LIVE_PREFIXES = (
     "debug.recording.",
     "history.retention_days",
     "agents.chat_list_max",
+    "accounts.",
 )
 
 
@@ -113,25 +113,67 @@ def _kit_urls(value: JsonValue) -> None:
         raise cfg.ConfigError("give a list of https URLs of git repositories")
 
 
-USER_ID_HINT = "give a user ID: 1 to 32 characters of a-z, 0-9, _ and -"
+def username(key: str, value: str) -> str:
+    """The username of a front end from the key ``key``.
 
-
-def user_id(key: str, value: str) -> str:
-    """The user of a front end at the Agent Broker, from the key ``key``.
-
-    Raise ConfigError for an empty value and for a value that is not a user ID: the start stops.
+    Raise ConfigError for an empty value and for a value that is not a username: the start stops.
     """
     if not value:
-        raise cfg.ConfigError(f"{key} is empty: give the user of the front end at the Agent Broker in {LOCAL_CONFIG}")
-    if not messages.is_user_id(value=value):
-        raise cfg.ConfigError(f"{key}: '{value}' is not a user ID: {USER_ID_HINT}")
+        raise cfg.ConfigError(f"{key} is empty: give the username of the front end in {LOCAL_CONFIG}")
+    if not is_username(value=value):
+        raise cfg.ConfigError(f"{key}: '{value}' is not a username: {USERNAME_HINT}")
     return value
 
 
-def empty_or_user_id(value: JsonValue) -> None:
-    """The validator of the key of a user: empty in the default file, else a user ID of the Agent Broker."""
-    if not isinstance(value, str) or (value and not messages.is_user_id(value=value)):
-        raise cfg.ConfigError(USER_ID_HINT)
+def empty_or_username(value: JsonValue) -> None:
+    """The validator of the key of a user: empty in the default file, else a username."""
+    if not isinstance(value, str) or (value and not is_username(value=value)):
+        raise cfg.ConfigError(USERNAME_HINT)
+
+
+def _usernames(value: JsonValue) -> None:
+    if not isinstance(value, list) or not all(isinstance(v, str) and is_username(value=v) for v in value):
+        raise cfg.ConfigError(f"give a list of usernames; {USERNAME_HINT}")
+
+
+def _flag(value: JsonValue) -> None:
+    if not isinstance(value, bool):
+        raise cfg.ConfigError("give true or false")
+
+
+def _character_types(value: JsonValue) -> None:
+    names = [kind.value for kind in CharacterType]
+    if not isinstance(value, list) or not all(isinstance(v, str) and v in names for v in value):
+        raise cfg.ConfigError(f"give a list of: {', '.join(names)}")
+
+
+def _addresses(value: JsonValue) -> None:
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v.strip() for v in value):
+        raise cfg.ConfigError("give a list of addresses, e.g. 127.0.0.1")
+
+
+def _networks(value: JsonValue) -> None:
+    try:
+        if not isinstance(value, list) or not all(isinstance(text, str) for text in value):
+            raise ValueError
+        networks(values=[str(text) for text in value])
+    except ValueError:
+        raise cfg.ConfigError("give a list of addresses or networks, e.g. 172.18.0.0/16; the list can be empty; "
+                              "a prefix length of 0 is not allowed") from None
+
+
+def trusted_proxies(conf: cfg.ConfigFile) -> list[Network]:
+    """WEB_TRUSTED_PROXIES: the networks of the proxies whose X-Forwarded-For gives the address of a login."""
+    return networks(values=[str(value) for value in conf.get_list(TRUSTED_PROXIES_KEY)])
+
+
+def password_policy(conf: cfg.ConfigFile) -> PasswordPolicy:
+    """The present password policy."""
+    return PasswordPolicy(
+        length_min=conf.get_int("accounts.password_min"),
+        character_types=[CharacterType(v) for v in cfg.as_str_list("accounts.password_character_types",
+                                                                   conf.get("accounts.password_character_types"))],
+        refuse_username=conf.get_bool("accounts.password_refuse_username"))
 
 
 def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue]) -> AgentSettings:
@@ -139,8 +181,7 @@ def agent_settings(get_str: Callable[[str], str], get: Callable[[str], JsonValue
     def names(key: str) -> dict[str, str]:
         value = get(key)
         return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
-    return AgentSettings(get_str("agents.workspace"), get_str("agents.model"),
-                         names("agents.workspaces"), names("agents.models"),
+    return AgentSettings(model=get_str("agents.model"), models=names("agents.models"),
                          system_prompt=get_str("agents.system_prompt"),
                          kits=tuple(cfg.as_str_list("agents.kits", get("agents.kits"))),
                          kit_command_template=get_str("agents.kit_command"))
@@ -151,9 +192,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "server.reconnect_s": cfg.number_range(1),
     "server.client_id": _name,
     "agents.default": _name,
-    "agents.workspace": _name,
     "agents.model": _name,
-    "agents.workspaces": _names_map,
     "agents.models": _names_map,
     "agents.system_prompt": _text,
     "agents.kits": _kit_urls,
@@ -185,16 +224,29 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "outputs.voice.gap_s": cfg.number_range(0, 10),
     "outputs.text.gap_s": cfg.number_range(0, 10),
     **{f"logging.levels.{c}": cfg.log_level for c in COMPONENTS},
-    "debug.recording.enabled": lambda v: None,
+    "debug.recording.users": _usernames,
     "debug.recording.retention_days": cfg.number_range(1),
     "debug.recording.storage_max_mb": cfg.number_range(1),
     "history.retention_days": cfg.number_range(1),
     "history.load": cfg.number_range(0, 1000),
     "agents.chat_list_max": cfg.number_range(1, 200),
+    "web.listen": _addresses,
+    "web.port": cfg.integer_range(low=1, high=65535),
+    TRUSTED_PROXIES_KEY: _networks,
+    "login.attempts_max": cfg.integer_range(low=1),
+    "login.block_min": cfg.number_range(0.1),
+    "login.user_attempts_max": cfg.integer_range(low=1),
+    "accounts.password_min": cfg.integer_range(low=1, high=PASSWORD_LENGTH_MAX),
+    "accounts.password_character_types": _character_types,
+    "accounts.password_refuse_username": _flag,
+    "database.host": _name,
+    "database.port": cfg.integer_range(low=1, high=65535),
+    "database.name": _name,
+    "database.role": _name,
     "credentials.vault": _text,
     "credentials.socket": _socket,
     **{f"credentials.secrets.{n}": cfg.secret_ref
-       for n in ("broker_username", "broker_password", "hf_token")},
+       for n in ("broker_username", "broker_password", "database_password", "admin_password", "hf_token")},
 }
 
 

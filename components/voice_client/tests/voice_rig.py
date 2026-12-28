@@ -10,13 +10,16 @@ from pathlib import Path
 
 from broker_fake import Script, ScriptedBroker
 from maya_creds import CredentialStore
+import postgres_server
 from secrets_rig import CREDENTIALS
 
-from gustav_voice_code_voice_client import logs, settings
+from gustav_voice_code_voice_client import logs, passwords, settings
+from gustav_voice_code_voice_client.accounts import Account
 from gustav_voice_code_voice_client.agent_client import AgentClient
 from gustav_voice_code_voice_client.client import LISTENING, Conversation, VoiceClient
 from gustav_voice_code_voice_client.config import ConfigFile
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.languages import VoicePair
 from gustav_voice_code_voice_client.multilingual import Span
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
@@ -24,9 +27,11 @@ from gustav_voice_code_voice_client.segmenter import Utterance
 from gustav_voice_code_voice_client.speech import Engines, Speech
 from gustav_voice_code_voice_client.timing import SpokenWord, word_spans
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
+from gustav_voice_code_voice_client.users import UserSession
 
 UTTERANCE = Utterance(b"\x00" * 32000, 1000, "pause")
 SOUNDS = {1: Pcm(b"<listen>", 48000), 2: Pcm(b"<work>", 48000)}
+USER_PASSWORD = "a-test-password-of-a-user"
 SPEECH_FRAME = b"\x01"         # a frame that starts with this byte is speech for the fake detector
 
 
@@ -39,17 +44,12 @@ class FakeVoices:
         self.loaded: set[str] = set()
         self.loads = 0
         self.made: list[str] = []          # each part, in the order in which the speech worker made it
+        self.pairs: list[str] = []         # the voice pair of each part
         self.delay_s = 0.0
 
-    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
-        self.loaded |= set(roles)
+    def load(self, models: Mapping[str, Path]) -> None:
+        self.loaded |= set(models)
         self.loads += 1
-
-    def languages(self) -> set[str]:
-        return set(self.loaded)
-
-    def part_languages(self, language: str) -> set[str]:
-        return set(self.loaded)
 
     def _made(self, text: str, spoken: str) -> Speech:
         import time
@@ -61,15 +61,18 @@ class FakeVoices:
                  for n, (start, end) in enumerate(word_spans(spoken))]
         return Speech(pcm=Pcm(text.encode(), 22050), words=tuple(words))
 
-    def speak(self, text: str, language: str) -> Speech:
-        return self._made(f"{language}|{text}", text)
+    def speak(self, text: str, pair: VoicePair) -> Speech:
+        self.pairs.append(pair.name)
+        return self._made(f"{pair.language}|{text}", text)
 
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
-        parts = "".join(f"<{s.language}:{s.text}>" if s.language != language else s.text for s in spans)
-        return self._made(f"{language}|phonemes|{parts}", "".join(s.text for s in spans))
+    def speak_phonemes(self, spans: Sequence[Span], pair: VoicePair) -> Speech:
+        self.pairs.append(pair.name)
+        parts = "".join(f"<{s.language}:{s.text}>" if s.language != pair.language else s.text for s in spans)
+        return self._made(f"{pair.language}|phonemes|{parts}", "".join(s.text for s in spans))
 
-    def speak_span(self, span: Span, language: str) -> Speech:
-        return self._made(f"{language}|split|{span.language}:{span.text.strip()}", span.text.strip())
+    def speak_span(self, span: Span, pair: VoicePair) -> Speech:
+        self.pairs.append(pair.name)
+        return self._made(f"{pair.language}|split|{span.language}:{span.text.strip()}", span.text.strip())
 
 
 class FakeWords:
@@ -171,6 +174,7 @@ class FakeFront:
         self.states: list[str] = []
         self.agent_changes = 0
         self.timings: list[tuple[int, tuple[SpokenWord, ...]]] = []    # the entry and the words of each sentence
+        self.session_ends: list[str] = []
         self.play_s = 0.005             # the playback time of each part
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
@@ -189,6 +193,9 @@ class FakeFront:
 
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         self.timings.append((entry, tuple(words)))
+
+    def on_session_end(self, reason: str) -> None:
+        self.session_ends.append(reason)
 
     @property
     def shown(self) -> list[str]:
@@ -213,12 +220,30 @@ class Rig:
         assert isinstance(voices, FakeVoices) and isinstance(transcriber, FakeTranscriber)
         self.voices, self.transcriber = voices, transcriber
 
+    def user_id(self, username: str) -> str:
+        """The user ID of an account."""
+        return next(a.user_id for a in self.client.users.accounts() if a.username == username)
+
+    async def account(self, username: str, *, administrator: bool = False, discord: bool = False) -> Account:
+        """The account of a username. A missing account is made with USER_PASSWORD."""
+        found = next((a for a in self.client.users.accounts() if a.username == username), None)
+        return found or await self.client.users.add(username=username, password=USER_PASSWORD,
+                                                    administrator=administrator, discord=discord)
+
+    async def login(self, front_end: str, username: str) -> UserSession:
+        """Log in the user of an account, at ``discord`` without a password."""
+        return await self.client.users.login(front_end=front_end, username=username,
+                                             password=None if front_end == "discord" else USER_PASSWORD)
+
     async def open(self, front_end: str, user: str, *, history: bool = False, administrator: bool = True,
-                   connect: bool = True) -> tuple[Conversation, FakeFront]:
-        """Open and start a conversation with a fake front end. ``connect``: it has a voice connection."""
+                   connect: bool = True, settings_command: bool = False) -> tuple[Conversation, FakeFront]:
+        """Log in a user, and open and start a conversation with a fake front end. ``connect``: it has a voice
+        connection. A missing account is made."""
+        await self.account(username=user, administrator=administrator, discord=True)
+        session = await self.login(front_end=front_end, username=user)
         front = FakeFront()
-        conversation = self.client.open_conversation(front_end=front_end, user=user, front=front, history=history,
-                                                     administrator=administrator)
+        conversation = self.client.open_conversation(session_id=session.id, front_end=front_end, front=front,
+                                                     history=history, settings_command=settings_command)
         await conversation.start()
         if connect:
             conversation.start_connection()
@@ -243,17 +268,24 @@ async def close_agent_client(client: AgentClient) -> None:
 
 
 def point_settings_at(tmp_path: Path) -> None:
-    """The state file, the history and the recordings of a test are not those of the machine."""
-    settings.STATE_FILE = tmp_path / "state" / "agents.json"
+    """The language settings and the recordings of a test are not those of the machine. The hash of a password is
+    fast."""
+    passwords.SCRYPT_N = 2
     settings.LANGUAGES_FILE = tmp_path / "languages.yaml"        # not the language settings of the machine
-    settings.HISTORY_FILE = tmp_path / "state" / "history.sqlite"
     settings.RECORDINGS_DIR = tmp_path / "recordings"
     settings.LEGACY_RECORDINGS_DIR = tmp_path / "sessions"
 
 
+def database_values() -> dict[str, JsonValue]:
+    """The configuration values of the database of the tests."""
+    return {"database.host": "127.0.0.1", "database.port": postgres_server.current_port(),
+            "database.name": postgres_server.DATABASE, "database.role": postgres_server.ROLE}
+
+
 async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = reply_script,
                    changes: Mapping[str, JsonValue] | None = None,
-                   load: Callable[[Path], ConfigFile] | None = None) -> Rig:
+                   load: Callable[[Path], ConfigFile] | None = None,
+                   at_restart: Callable[[str], bool] = settings.applies_at_restart) -> Rig:
     """``load(path)`` loads the configuration with the copy ``path`` of the default file of voice_client, e.g.
     with the default file of a front end."""
     logs.setup({}, None, settings.COMPONENTS)
@@ -266,12 +298,11 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
     conf.set("server.url", broker.url)
     conf.set("outputs.voice.gap_s", 0)          # the tests do not wait for the gap
     conf.set("agents.kits", [])                 # no kit command; a test of the kit command sets a kit
-    for key, value in (changes or {}).items():
+    conf.set("debug.recording.users", ["user-1", "user-2"])
+    for key, value in {**database_values(), **(changes or {})}.items():
         conf.set(key, value)
-    client = VoiceClient(conf, CREDENTIALS, store, engines=fake_engines())
+    client = VoiceClient(conf, CREDENTIALS, store, at_restart, engines=fake_engines())
     client.transcriber = FakeTranscriber()
-    client.voices.load({"voice_en": Path("en.onnx"), "voice_pl": Path("pl.onnx")},
-                       {"en": {"en": "voice_en", "pl": "voice_pl"}, "pl": {"pl": "voice_pl", "en": "voice_en"}})
     await client.start()
     return Rig(client=client, broker=broker)
 
@@ -295,5 +326,5 @@ async def until(check: Callable[[], bool], timeout: float = 5.0) -> None:
 
 
 __all__ = ["FakeFront", "FakeText", "FakeTranscriber", "FakeVad", "FakeVoices", "FakeWords", "Rig", "SOUNDS",
-           "SPEECH_FRAME", "UTTERANCE", "fake_engines", "make_rig", "point_settings_at", "reply_script",
+           "SPEECH_FRAME", "USER_PASSWORD", "UTTERANCE", "database_values", "fake_engines", "make_rig", "point_settings_at", "reply_script",
            "spoken_utterance", "until", "wait_listening"]

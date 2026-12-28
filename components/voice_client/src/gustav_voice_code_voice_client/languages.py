@@ -1,4 +1,4 @@
-"""The language settings of the voice client: languages, voices, prompts, filter words, phrases and spoken messages.
+"""The language settings of the voice client: languages, voices, voice pairs, prompts, filter words, phrases and spoken messages.
 
 The default file ``config/languages.yaml`` holds each setting, grouped by kind, with an entry for each language.
 A file ``languages.yaml`` in the configuration folder of the machine overrides single values: a mapping merges
@@ -26,7 +26,7 @@ KEYS = ("unreachable", "stopped", "busy", "refused", "retrying", "delivery_faile
 # The keys of the phrases that the speech filters put into a spoken text.
 PHRASE_KEYS = ("code_omitted",)
 # The kinds with an entry for each language.
-_BY_LANGUAGE = ("voices", "sentences", "vocabulary_prompt", "hallucinations", "fillers", "numbers")
+_BY_LANGUAGE = ("voices", "voice_pairs", "vocabulary_prompt", "hallucinations", "fillers", "numbers")
 _TOP_KEYS = frozenset({"languages", "default", "identifier_language", "foreign_margin", "own_common_min", "messages",
                        "phrases", *_BY_LANGUAGE})
 
@@ -47,11 +47,31 @@ class Messages:
 
 
 @dataclass(frozen=True)
-class SentenceVoices:
-    """For a sentence language: the method for parts in other languages and the voice of each part language."""
+class VoicePair:
+    """A voice pair for the sentences of one language: the method for parts in other languages, and the voice of
+    each part language. ``title`` is its name for a person."""
 
+    name: str
+    title: str
+    language: str
     method: str
     voices: Mapping[str, str]
+
+    def voice(self, part: str) -> str:
+        """The voice for a part language; the voice of the sentence for a language without one."""
+        return self.voices.get(part, self.voices[self.language])
+
+
+@dataclass(frozen=True)
+class VoicePairs:
+    """The voice pairs for the sentences of one language, by name. ``default``: DEFAULT_VOICE_PAIR."""
+
+    default: str
+    pairs: Mapping[str, VoicePair]
+
+    def pair(self, name: str | None) -> VoicePair:
+        """The pair of a name. The default pair for None and for a name that no pair has."""
+        return self.pairs.get(name or self.default, self.pairs[self.default])
 
 
 @dataclass(frozen=True)
@@ -60,7 +80,7 @@ class LanguageSettings:
     default: str                                    # DEFAULT_LANGUAGE
     split: SplitRules                               # IDENTIFIER_LANGUAGE, FOREIGN_MARGIN, OWN_COMMON_MIN
     voices: Mapping[str, list[str]]
-    sentences: Mapping[str, SentenceVoices]
+    voice_pairs: Mapping[str, VoicePairs]           # VOICE_PAIRS
     vocabulary_prompt: Mapping[str, str]
     hallucinations: Mapping[str, list[str]]
     fillers: Mapping[str, list[str]]
@@ -141,24 +161,41 @@ def _by_language(where: str, data: JsonObject, kind: str, languages: tuple[str, 
     return entries
 
 
-def _sentences(where: str, data: JsonObject, languages: tuple[str, ...],
-               voices: Mapping[str, list[str]]) -> dict[str, SentenceVoices]:
-    result: dict[str, SentenceVoices] = {}
-    for sentence, value in _by_language(where=where, data=data, kind="sentences", languages=languages).items():
-        entry = _mapping(where=where, key=f"sentences.{sentence}", value=value)
-        method = _text(where=where, key=f"sentences.{sentence}.method", value=entry.get("method"))
-        if method not in METHODS:
-            raise cfg.ConfigError(f"{where}: sentences.{sentence}.method: give one of {', '.join(METHODS)}")
-        parts = _mapping(where=where, key=f"sentences.{sentence}.voices", value=entry.get("voices"))
-        chosen: dict[str, str] = {}
-        for part in languages:
-            key = f"sentences.{sentence}.voices.{part}"
-            name = _text(where=where, key=key, value=parts.get(part))
-            if name not in voices[part]:
-                raise cfg.ConfigError(f"{where}: {key}: the voice '{name}' is not in voices.{part}")
-            chosen[part] = name
-        result[sentence] = SentenceVoices(method=method, voices=chosen)
+def _voice_pairs(where: str, data: JsonObject, languages: tuple[str, ...],
+                 voices: Mapping[str, list[str]]) -> dict[str, VoicePairs]:
+    result: dict[str, VoicePairs] = {}
+    for sentence, value in _by_language(where=where, data=data, kind="voice_pairs", languages=languages).items():
+        label = f"voice_pairs.{sentence}"
+        entry = _mapping(where=where, key=label, value=value)
+        pairs: dict[str, VoicePair] = {}
+        for name, item in _mapping(where=where, key=f"{label}.pairs", value=entry.get("pairs")).items():
+            pairs[name] = _voice_pair(where=where, label=f"{label}.pairs.{name}", name=name, sentence=sentence,
+                                      value=item, languages=languages, voices=voices)
+        default = _text(where=where, key=f"{label}.default", value=entry.get("default"))
+        if default not in pairs:
+            raise cfg.ConfigError(f"{where}: {label}.default: '{default}' is not in {label}.pairs")
+        result[sentence] = VoicePairs(default=default, pairs=pairs)
     return result
+
+
+def _voice_pair(where: str, label: str, name: str, sentence: str, value: JsonValue, languages: tuple[str, ...],
+                voices: Mapping[str, list[str]]) -> VoicePair:
+    entry = _mapping(where=where, key=label, value=value)
+    title = _text(where=where, key=f"{label}.title", value=entry.get("title"))
+    if not title.strip():
+        raise cfg.ConfigError(f"{where}: {label}.title: give a text")
+    method = _text(where=where, key=f"{label}.method", value=entry.get("method"))
+    if method not in METHODS:
+        raise cfg.ConfigError(f"{where}: {label}.method: give one of {', '.join(METHODS)}")
+    parts = _mapping(where=where, key=f"{label}.voices", value=entry.get("voices"))
+    chosen: dict[str, str] = {}
+    for part in languages:
+        key = f"{label}.voices.{part}"
+        voice = _text(where=where, key=key, value=parts.get(part))
+        if voice not in voices[part]:
+            raise cfg.ConfigError(f"{where}: {key}: the voice '{voice}' is not in voices.{part}")
+        chosen[part] = voice
+    return VoicePair(name=name, title=title, language=sentence, method=method, voices=chosen)
 
 
 def _messages(where: str, data: JsonObject, languages: tuple[str, ...], kind: str = "messages",
@@ -223,7 +260,7 @@ def load(*, default_path: Path, host_path: Path) -> LanguageSettings:
                          foreign_margin=_number(where=where, key="foreign_margin", value=data.get("foreign_margin")),
                          own_common_min=_number(where=where, key="own_common_min", value=data.get("own_common_min"))),
         voices=voices,
-        sentences=_sentences(where=where, data=data, languages=languages, voices=voices),
+        voice_pairs=_voice_pairs(where=where, data=data, languages=languages, voices=voices),
         vocabulary_prompt={language: _text(where=where, key=f"vocabulary_prompt.{language}", value=value)
                            for language, value in _by_language(where=where, data=data, kind="vocabulary_prompt",
                                                                languages=languages).items()},
@@ -234,4 +271,4 @@ def load(*, default_path: Path, host_path: Path) -> LanguageSettings:
         phrases=_messages(where=where, data=data, languages=languages, kind="phrases", keys=PHRASE_KEYS))
 
 
-__all__ = ["KEYS", "LanguageSettings", "Messages", "PHRASE_KEYS", "SentenceVoices", "load"]
+__all__ = ["KEYS", "LanguageSettings", "Messages", "PHRASE_KEYS", "VoicePair", "VoicePairs", "load"]

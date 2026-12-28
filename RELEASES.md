@@ -1,5 +1,58 @@
 # Releases
 
+## 0.6.0 — 2026-12-28 — 4dd0f77fbf79
+
+This version needs a PostgreSQL database, the Agent Broker 0.2.0 and the app 0.7.0. An earlier app cannot log in. The version does not read the user store file, the history file or the state file of an earlier version: it starts with the account `admin` only.
+
+### Functional changes
+- REQ-006: the voice client loads the voices of all voice pairs.
+- REQ-010: the user can set the start language.
+- REQ-013, REQ-054: ALLOWED_USERS has no default user.
+- REQ-021: the user can set the own guard phrase.
+- REQ-037: the account type of the user decides if an error of an agent is a status, also in Discord.
+- REQ-061, REQ-064, REQ-065, REQ-066, REQ-153: the restart, the log levels, the configuration and the control of the agents are in the console. They are not in Discord and not in the app.
+- REQ-068: administration is only through the console and the API of the Agent Broker.
+- REQ-103: a value that goes back to its default leaves the local file.
+- REQ-104: the passwords of the users are hashes in the database.
+- REQ-140, REQ-141, REQ-142: a new conversation uses the agent and the model that the user selected, and the workspace that the user used last. The database holds the current agent and the agent sessions.
+- REQ-154: the voices and the method come from the voice pair of the user.
+- REQ-155, REQ-156: the voice client records only the users in RECORDING_USERS.
+- REQ-160, REQ-194: the command New chat in… starts an agent chat in a workspace of the user, or in a new one.
+- REQ-163: a front end needs a user session to open a conversation.
+- REQ-165, REQ-166: discord_bot logs in an account with the Discord flag. A missing Discord ID stops the start.
+- REQ-167: the entry has only the error status of an agent for administrators. The global commands are removed.
+- REQ-168: the users are accounts in the database. The user store is removed.
+- REQ-169: the login uses the username and gives a session ID.
+- REQ-170: the app and the console have one limit of failed logins.
+- REQ-171, REQ-176: the room and its messages use the user ID, the user session and the user settings.
+- REQ-178: each user has the same commands. An administrator has no more commands than a user.
+- REQ-183: the history is in the database.
+- REQ-195: the app sets the guard on or off, and no guard phrase.
+- REQ-201 is added: rules for the passwords.
+- REQ-202 is added: settings of each user.
+- REQ-203 is added: user sessions.
+- REQ-204 is added: the deletion of a user with all data.
+- REQ-205 is added: the console for the administration.
+- REQ-206 is added: predefined voice pairs, four for English and four for Polish.
+- REQ-207 is added: the app shows and changes the user settings and the password.
+- AC-02: the speech worker uses the voice pair of the user.
+- gustav_voice_code, voice_client, Agent Broker: the sessions, the chats and the workspaces belong to a user ID, and the deletion of a user is new.
+- gustav_voice_code, voice_client, web server: the API is added. It replaces the web server of livekit_bot, on the same port.
+- gustav_voice_code, voice_client, PostgreSQL: the API is added.
+- gustav_voice_code, livekit_bot, login endpoint: the request has the username, and the answer has the session ID.
+- gustav_voice_code, livekit_bot, room protocol: Hello has the session ID, and the calls for the user settings and the password are added. Welcome has no administrator flag.
+- gustav_voice_code, admin_console, console: the API is added.
+- gustav_voice_code, admin_console, configuration: it replaces the configuration through the commands.
+- gustav_voice_code, voice_client, API of voice_client: login, user sessions, accounts, user settings and the web server are added. The operation Restart is removed.
+- gustav_voice_code, voice_client, `database` and `user_settings`: the APIs are added.
+- gustav_voice_code, voice_client, `users`, `history`, `state` and broker link: they use the user ID and the database.
+- gustav_voice_code, livekit_bot, `login`: it checks a login with voice_client.
+- gustav_voice_code, admin_console, `console`, `sessions` and `values`: the APIs are added.
+### UI changes
+- UI-02: the commands are Status, Agent, New chat, New chat in…, Chats, Delete chat and, only in Discord, Settings.
+- UI-03: the log levels are set in the console.
+- UI-05 is added: the console with the tabs of the configuration, the commands and the users.
+
 ## 0.5.4 — 2026-12-28 — 0ee993f5dbbd
 
 ### Functional changes

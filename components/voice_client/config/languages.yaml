@@ -10,17 +10,48 @@ voices:                        # the voices that exist for each language: names 
   en: [piper_en_us_hfc_male_medium, piper_en_us_amy_medium]
   pl: [piper_pl_gosia_medium, piper_pl_mc_speech_medium]
 
-sentences:                     # by the language of the sentence. Only the voices that are named here load into memory.
+voice_pairs:                   # VOICE_PAIRS, by the language of the sentence: the pairs that a user can select. All voices of the pairs load into memory.
+  # A pair: the title for a person, MULTILINGUAL_METHOD (split, phonemes or none), and a voice for each language.
+  # phonemes: the voice of the sentence language speaks all; the other voice gives only its pronunciation rules.
+  # split: each voice speaks the parts in its language.
   en:
-    method: phonemes           # MULTILINGUAL_METHOD: split, phonemes or none
-    voices:                    # phonemes: the voice of the sentence language speaks all
-      en: piper_en_us_hfc_male_medium   # this voice speaks each English sentence
-      pl: piper_pl_mc_speech_medium     # gives only its pronunciation rules for the Polish parts
+    default: en-1              # DEFAULT_VOICE_PAIR
+    pairs:
+      en-1:
+        title: "HFC male"
+        method: phonemes
+        voices: {en: piper_en_us_hfc_male_medium, pl: piper_pl_mc_speech_medium}
+      en-2:
+        title: "Amy"
+        method: phonemes
+        voices: {en: piper_en_us_amy_medium, pl: piper_pl_mc_speech_medium}
+      en-3:
+        title: "HFC male, Polish parts by MC speech"
+        method: split
+        voices: {en: piper_en_us_hfc_male_medium, pl: piper_pl_mc_speech_medium}
+      en-4:
+        title: "Amy, Polish parts by Gosia"
+        method: split
+        voices: {en: piper_en_us_amy_medium, pl: piper_pl_gosia_medium}
   pl:
-    method: phonemes
-    voices:                    # phonemes: the voice of the sentence language speaks all
-      pl: piper_pl_mc_speech_medium     # this voice speaks each Polish sentence
-      en: piper_en_us_hfc_male_medium   # gives only its pronunciation rules for the English parts
+    default: pl-1
+    pairs:
+      pl-1:
+        title: "MC speech"
+        method: phonemes
+        voices: {pl: piper_pl_mc_speech_medium, en: piper_en_us_hfc_male_medium}
+      pl-2:
+        title: "Gosia"
+        method: phonemes
+        voices: {pl: piper_pl_gosia_medium, en: piper_en_us_hfc_male_medium}
+      pl-3:
+        title: "MC speech, English parts by HFC male"
+        method: split
+        voices: {pl: piper_pl_mc_speech_medium, en: piper_en_us_hfc_male_medium}
+      pl-4:
+        title: "Gosia, English parts by Amy"
+        method: split
+        voices: {pl: piper_pl_gosia_medium, en: piper_en_us_amy_medium}
 
 foreign_margin: 1.0            # FOREIGN_MARGIN: a word is in another language if it is this much more frequent there (Zipf)
 own_common_min: 4.5            # OWN_COMMON_MIN: a word with this frequency in the sentence language (Zipf) keeps that language

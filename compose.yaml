@@ -21,7 +21,8 @@ services:
       - no-new-privileges:true
     # The secrets that the credential daemon does not give: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN,
     # GUSTAV_VOICE_CODE_BROKER_USERNAME, GUSTAV_VOICE_CODE_BROKER_PASSWORD, GUSTAV_VOICE_CODE_HF_TOKEN,
-    # GUSTAV_VOICE_CODE_LIVEKIT_API_KEY and GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET.
+    # GUSTAV_VOICE_CODE_LIVEKIT_API_KEY, GUSTAV_VOICE_CODE_LIVEKIT_API_SECRET,
+    # GUSTAV_VOICE_CODE_DATABASE_PASSWORD and GUSTAV_VOICE_CODE_ADMIN_PASSWORD.
     # Not necessary with the credential daemon.
     env_file:
       - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code/gustav_voice_code.env
@@ -32,13 +33,13 @@ services:
       - /home/gustav_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
-      # The configuration: local.yaml (the menus write it) and users.yaml.
+      # The configuration: local.yaml (the console writes it) and languages.yaml.
       - type: bind
         source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code
         target: /home/gustav_voice_code/.config/gustav_voice_code
         bind:
           create_host_path: false
-      # The logs, the state file, the history store and the recordings.
+      # The logs and the recordings.
       - type: bind
         source: ${HOST_STATE_HOME:?run prepare.sh}/gustav_voice_code
         target: /home/gustav_voice_code/.local/state/gustav_voice_code
@@ -50,7 +51,7 @@ services:
         target: /home/gustav_voice_code/.cache/gustav_voice_code
         bind:
           create_host_path: false
-    # edge: the reverse proxy of the host reaches the login endpoint (port 38447).
+    # edge: the reverse proxy of the host reaches the web server with the login endpoint and the console (port 38447).
     networks:
       - gustav
       - edge

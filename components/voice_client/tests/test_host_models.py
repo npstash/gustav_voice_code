@@ -58,8 +58,8 @@ def test_a_source_with_a_wrong_sha256_is_not_copied(tmp_path: Path) -> None:
 
 def test_the_local_file_gives_a_voice_of_the_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     host_languages = tmp_path / "languages.yaml"
-    host_languages.write_text("voices:\n  pl: [piper_pl_example, piper_pl_mc_speech_medium]\n"
-                              "sentences:\n  pl:\n    voices:\n      pl: piper_pl_example\n", encoding="utf-8")
+    host_languages.write_text("voices:\n  pl: [piper_pl_example, piper_pl_mc_speech_medium, piper_pl_gosia_medium]\n"
+                              "voice_pairs:\n  pl:\n    pairs:\n      pl-1: {voices: {pl: piper_pl_example}}\n", encoding="utf-8")
     monkeypatch.setattr(settings, "LANGUAGES_FILE", host_languages)
     local = tmp_path / "local.yaml"
 

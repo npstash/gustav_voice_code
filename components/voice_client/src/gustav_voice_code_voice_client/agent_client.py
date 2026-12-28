@@ -18,15 +18,15 @@ from dataclasses import dataclass, field
 from gustav_agent_broker_client import (AgentInfo, AgentResult, AgentUnavailableError, BrokerError, Chat, ChatEvent,
                                         ChatInUseError, CommandMode, ErrorCode, ExistingChat,
                                         BrokerEvent, BrokerUnreachableError, BusyError,
-                                        ConfigSetResult, ConfigValue, ConnectionState, HttpBrokerClient,
-                                        HttpSessionClient, InvalidEvent, LogEvent, NewChat, NotFoundError, NoticeEvent,
+                                        ConfigSetResult, ConfigValue, ConnectionState, Deletion, HttpBrokerClient,
+                                        HttpSessionClient, InvalidEvent, LogEvent, ModelList, NewChat, NotFoundError, NoticeEvent,
                                         NoticeKind,
                                         ReplyEvent, Session, SessionClient, SessionEvent, SessionGoneError,
                                         SessionState, StateEvent, StatusEvent, UnauthorizedError,
                                         WorkspaceNotFoundError)
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.jsontypes import JsonValue, clean_text
-from gustav_voice_code_voice_client.state import ConversationState, StateFile
+from gustav_voice_code_voice_client.state import ConversationState
 
 log = logs.get("server_client")
 
@@ -34,7 +34,7 @@ DELIVERY_TIMEOUT_S = 30.0      # DELIVERY_TIMEOUT
 DELIVERY_NOTICE_S = 5.0        # DELIVERY_NOTICE_INTERVAL
 RETRY_PAUSE_S = 1.0
 OLD_SESSION_WAIT_S = 600.0     # the longest wait for the reply of an old session after a change of agent
-DEFAULT_WORKSPACE = "voice_code_workspace"   # only this workspace gets force at the creation of a chat
+DEFAULT_WORKSPACE = "default"                # DEFAULT_WORKSPACE: the workspace of the first chat of a user at an agent
 DEFAULT_MODEL = "default"                    # AGENT_MODEL: the DEFAULT_MODEL of the agent
 # The reason of a wait for each session state that the client knows.
 STATE_REASONS: dict[SessionState | None, str] = {
@@ -101,10 +101,8 @@ def kit_command_text(template: str, kits: Sequence[str]) -> str:
 
 @dataclass
 class AgentSettings:
-    """The settings of a new session and of a new chat: the workspace and the model of each agent."""
-    workspace: str = DEFAULT_WORKSPACE
+    """The service settings of a new session and of a new chat."""
     model: str = DEFAULT_MODEL
-    workspaces: dict[str, str] = field(default_factory=dict)
     models: dict[str, str] = field(default_factory=dict)
     system_prompt: str = ""                                   # the fixed part of the instructions of a session
     kits: tuple[str, ...] = ()                                # the git URLs of the agent kits
@@ -121,9 +119,6 @@ class AgentSettings:
         if not self.kits or not self.kit_command_template.strip():
             return ""
         return kit_command_text(template=self.kit_command_template, kits=self.kits)
-
-    def workspace_of(self, agent: str) -> str:
-        return self.workspaces.get(agent, self.workspace)
 
     def model_of(self, agent: str) -> str:
         return self.models.get(agent, self.model)
@@ -210,15 +205,41 @@ class BrokerLink:
     async def set_config(self, agent: str, key: str, value: JsonValue) -> ConfigSetResult:
         return await _request(self.broker.set_config(agent, key, value))
 
-    async def chats(self, agent: str, user: str) -> list[Chat]:
-        """The agent chats of a user at an agent."""
-        return await _request(self.broker.list_chats(agent=agent, user=user))
+    async def models(self, agent: str) -> ModelList:
+        """The models of an agent and its default model."""
+        return await _request(self.broker.list_models(agent))
 
-    async def delete_chat(self, agent: str, chat_id: str) -> None:
-        """Delete an agent chat at an agent. Raise AgentChatInUseError when a session has the chat, and
-        AgentChatGoneError when the chat is gone."""
+    async def chats(self, agent: str, user_id: str) -> list[Chat]:
+        """The agent chats of a user at an agent."""
+        return await _request(self.broker.list_chats(agent=agent, user_id=user_id))
+
+    async def workspaces(self, agent: str, user_id: str) -> list[str]:
+        """The workspaces of a user at an agent."""
+        return await _request(self.broker.list_workspaces(agent=agent, user_id=user_id))
+
+    async def delete_user(self, user_id: str) -> None:
+        """Delete the sessions, the chats and the workspaces of a user at each agent.
+
+        The Agent Broker repeats a deletion that an agent does not confirm. Raise AgentClientError when the Agent
+        Broker does not accept the deletion for an agent: then call it again later.
+        """
+        for info in await self.agents():
+            await _request(self.broker.delete_user(agent=info.name, user_id=user_id))
+
+    async def deletions(self) -> list[Deletion]:
+        """The deletions that an agent did not confirm yet."""
+        return await _request(self.broker.list_deletions())
+
+    async def drop_deletion(self, deletion_id: int) -> None:
+        """Remove a deletion from the list of the Agent Broker: it does not repeat it any more."""
+        await _request(self.broker.drop_deletion(deletion_id=deletion_id))
+
+    async def delete_chat(self, agent: str, chat_id: str) -> Deletion | None:
+        """Delete an agent chat at an agent. Give the open deletion when the agent did not confirm it yet: the
+        Agent Broker repeats it. Raise AgentChatInUseError when a session has the chat, and AgentChatGoneError when
+        the chat is gone."""
         try:
-            await self.broker.delete_chat(agent=agent, chat_id=chat_id)
+            return await self.broker.delete_chat(agent=agent, chat_id=chat_id)
         except ChatInUseError as exc:
             raise AgentChatInUseError(str(exc)) from exc
         except NotFoundError as exc:
@@ -234,11 +255,20 @@ async def _request[R](call: Awaitable[R]) -> R:
         raise AgentClientError(str(exc)) from exc
 
 
+@dataclass(frozen=True)
+class ChatDeletion:
+    """The result of the deletion of an agent chat. ``replaced``: the new current chat, when the chat was the current
+    one. ``waits``: the agent did not confirm the deletion yet, and the Agent Broker repeats it."""
+    replaced: Chat | None
+    waits: bool
+
+
 class AgentClient:
     """The agent selection of one conversation: its current agent and its agent session through the Agent Broker.
 
-    ``stored`` is the entry of the conversation in the state file. ``user`` is the user of the conversation at
-    the Agent Broker: the user of each new session.
+    ``stored`` is the stored entry of the conversation. ``user_id`` is the user of each new session.
+    ``first_agent()`` gives the agent of a conversation without a stored agent; ``default_agent`` takes its place
+    when the Agent Broker does not have it. ``model(agent, models)`` gives the model of a new chat.
     ``on_event(event)`` gets each event of the session streams and of the broker stream.
     ``on_connection(connected)`` gets each change of the connection of the current session stream.
     """
@@ -250,7 +280,9 @@ class AgentClient:
         default_agent: str,
         settings: Callable[[], AgentSettings],
         *,
-        user: str,
+        user_id: str,
+        first_agent: Callable[[], str],
+        model: Callable[[str, ModelList], str],
         on_event: EventHandler | None = None,
         on_connection: ConnectionHandler | None = None,
     ):
@@ -259,7 +291,9 @@ class AgentClient:
         self.stored = stored
         self.default_agent = default_agent
         self.settings = settings
-        self.user = user
+        self.user_id = user_id
+        self._first_agent = first_agent
+        self._model = model
         self.on_event = on_event
         self.on_connection = on_connection
         self.on_change: Callable[[], None] | None = None   # the current agent, its state or its chat changed
@@ -304,9 +338,9 @@ class AgentClient:
     # --- lifecycle -------------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Take the current agent of the state file and open its session. Listen to the broker stream."""
-        self.stored.load()
-        self.agent = self.stored.agent or self.default_agent
+        """Take the stored current agent and open its session. Listen to the broker stream."""
+        await self.stored.load()
+        self.agent = self.stored.agent or await self._agent_of_new_conversation()
         self.link.unsubscribe(self._broker_event)      # a second start after a failure
         self.link.subscribe(self._broker_event)
         try:
@@ -314,6 +348,14 @@ class AgentClient:
         except BrokerError as exc:
             # The bot runs also when the broker or the agent is not available. The next command tries again.
             log.warning("No session of the agent %s: %s", self.agent, exc)
+
+    async def _agent_of_new_conversation(self) -> str:
+        wanted = self._first_agent()
+        try:
+            names = {info.name for info in await self.broker.list_agents()}
+        except BrokerError:
+            return wanted                    # the open of the session gives the WARNING
+        return wanted if wanted in names else self.default_agent
 
     async def close(self) -> None:
         for task in [*self._tasks, *self._kit_tasks, *([self._session_task] if self._session_task else [])]:
@@ -330,35 +372,38 @@ class AgentClient:
 
     # --- sessions --------------------------------------------------------------------------
 
-    async def _new_chat(self, agent: str) -> NewChat:
-        """A new chat with the workspace and the model of the agent. Only the default workspace gets force."""
-        settings = self.settings()
-        workspace = settings.workspace_of(agent)
-        model = settings.model_of(agent)
-        if model == DEFAULT_MODEL:
-            model = (await self.broker.list_models(agent)).default
-        return NewChat(workspace=workspace, model=model, force=workspace == DEFAULT_WORKSPACE)
+    async def _last_workspace(self, agent: str) -> str:
+        """The workspace that the user used last at an agent; without a chat there, DEFAULT_WORKSPACE."""
+        chats = await self.broker.list_chats(agent=agent, user_id=self.user_id)
+        return max(chats, key=lambda chat: chat.last_modified).workspace if chats else DEFAULT_WORKSPACE
 
-    async def _new_session(self, agent: str) -> tuple[HttpSessionClient, Chat]:
+    async def _new_chat(self, agent: str, workspace: str | None = None) -> NewChat:
+        """A new chat in a workspace, with the model of the user. The agent makes a folder that does not exist."""
+        models = await self.broker.list_models(agent)
+        return NewChat(workspace=workspace or await self._last_workspace(agent=agent),
+                       model=self._model(agent, models), force=True)
+
+    async def _new_session(self, agent: str, workspace: str | None = None) -> tuple[HttpSessionClient, Chat]:
         """Create a session of the user with a new chat. Store its ID. Give the session client and the chat."""
         settings = self.settings()
-        chat = await self._new_chat(agent=agent)
+        chat = await self._new_chat(agent=agent, workspace=workspace)
         listener, owner = self._listener()
-        session = await self.broker.create_session(agent=agent, user=self.user, chat=chat,
+        session = await self.broker.create_session(agent=agent, user_id=self.user_id, chat=chat,
                                                    instructions=settings.instructions or None,
                                                    on_connection=listener)
         owner.append(session)
         self.stored.sessions[agent] = session.session_id
-        self.stored.save()
+        await self.stored.save()
         if session.created is None:
             raise AgentClientError(f"the Agent Broker gave no session for {session.session_id}")
         current = session.created.chat
         log.info("New session %s of the agent %s for the user %s: chat %s, workspace %s, model %s", session.session_id,
-                 agent, self.user, current.id, current.workspace, current.model)
+                 agent, self.user_id, current.id, current.workspace, current.model)
         return session, current
 
-    async def _open_session(self, force_new: bool = False) -> bool:
-        """Open the session client of the current agent: the stored session, or a new one.
+    async def _open_session(self, force_new: bool = False, workspace: str | None = None) -> bool:
+        """Open the session client of the current agent: the stored session, or a new one with a chat in
+        ``workspace``, else in the workspace that the user used last.
 
         Return True if a new session was created.
         """
@@ -375,10 +420,10 @@ class AgentClient:
                 log.info("Session %s of the agent %s", stored, agent)
                 info = await self._send_instructions(session=session)
                 verified = info is not None
-                if info is not None and info.user != self.user:
+                if info is not None and info.user_id != self.user_id:
                     # Two users never share an agent session: the session of the other user is gone for this one.
                     log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s: "
-                                "it is deleted and a new session starts", stored, agent, info.user, self.user)
+                                "it is deleted and a new session starts", stored, agent, info.user_id, self.user_id)
                     await self._delete_foreign(session=session)
                     stored = None
                 chat = info.chat if info is not None and stored is not None else None
@@ -386,7 +431,7 @@ class AgentClient:
                     log.info("Current chat %s of the session %s: workspace %s, model %s", chat.id, stored,
                              chat.workspace, chat.model)
             if stored is None:
-                session, chat = await self._new_session(agent=agent)
+                session, chat = await self._new_session(agent=agent, workspace=workspace)
             self.session = session
             self._verified = verified
             self._set_chat(chat=chat)
@@ -402,7 +447,7 @@ class AgentClient:
     async def _delete_foreign(self, session: SessionClient) -> None:
         """Delete a stored session of another user at the agent. Its chat stays there."""
         self.stored.sessions.pop(session.agent, None)
-        self.stored.save()
+        await self.stored.save()
         with contextlib.suppress(BrokerError):
             await session.close()
         try:
@@ -410,12 +455,12 @@ class AgentClient:
         except BrokerError as exc:
             log.warning("The session %s of the agent %s was not deleted: %s", session.session_id, session.agent, exc)
 
-    async def _replace_foreign(self, session: SessionClient, user: str) -> None:
+    async def _replace_foreign(self, session: SessionClient, user_id: str) -> None:
         """The current session belongs to another user: delete it and create a new one."""
         if session is not self.session:
             return
         log.warning("The session %s of the agent %s belongs to the user %s, not to the user %s: "
-                    "it is deleted and a new session starts", session.session_id, session.agent, user, self.user)
+                    "it is deleted and a new session starts", session.session_id, session.agent, user_id, self.user_id)
         self.session = None
         self.connected = False
         self._set_chat(chat=None)
@@ -437,8 +482,8 @@ class AgentClient:
         info = await self.broker.get_session(agent=session.agent, session_id=session.session_id)
         if session is not self.session:
             return
-        if info.user != self.user:
-            await self._replace_foreign(session=session, user=info.user)
+        if info.user_id != self.user_id:
+            await self._replace_foreign(session=session, user_id=info.user_id)
         else:
             self._verified = True
 
@@ -482,8 +527,8 @@ class AgentClient:
         """Read the current chat after a connect of the session stream: a connect gives no ``chat`` event."""
         changes = self._chat_changes
         info = await self._read_session(session=session)
-        if info is not None and info.user != self.user:
-            await self._replace_foreign(session=session, user=info.user)
+        if info is not None and info.user_id != self.user_id:
+            await self._replace_foreign(session=session, user_id=info.user_id)
             return
         # A newer chat from a select answer, an event or an open wins over this answer.
         if info is not None and session is self.session and changes == self._chat_changes \
@@ -492,20 +537,21 @@ class AgentClient:
             log.info("Current chat %s of the session %s: workspace %s, model %s", info.chat.id, session.session_id,
                      info.chat.workspace, info.chat.model)
 
-    async def new_chat(self) -> Chat:
+    async def new_chat(self, workspace: str | None = None) -> Chat:
         """Make a new chat the current chat of the session of the current agent. Give the new chat.
 
-        The chat gets the workspace and the model of the agent. The session and its stream stay. The earlier chat
+        ``workspace`` None: the workspace of the current chat. The session and its stream stay. The earlier chat
         stays at the agent. Raise AgentBusyError while a command runs: nothing changes. If the session is gone,
         a new session with a new chat starts.
         """
         session: SessionClient | None = None
+        workspace = workspace or (self.chat.workspace if self.chat is not None else None)
         try:
             # A session that is created here has a new chat already.
-            if self.session is None and await self._open_session() and self.chat is not None:
+            if self.session is None and await self._open_session(workspace=workspace) and self.chat is not None:
                 return self.chat
             session = await self.ensure_session()
-            info = await session.select_chat(chat=await self._new_chat(agent=session.agent))
+            info = await session.select_chat(chat=await self._new_chat(agent=session.agent, workspace=workspace))
         except BusyError as exc:
             if exc.error is ErrorCode.BUSY:
                 raise AgentBusyError(f"the agent {self.agent} works on a command: {exc}") from exc
@@ -514,7 +560,7 @@ class AgentClient:
             raise AgentClientError(f"no new chat of the agent {self.agent}: {exc}") from exc
         except NotFoundError:
             if session is not None:
-                await self._session_gone(session=session)
+                await self._session_gone(session=session, workspace=workspace)
             async with self._session_lock:     # wait for a new session that the stream reader makes
                 pass
             if self.session is None or self.chat is None:
@@ -564,18 +610,18 @@ class AgentClient:
             raise AgentClientError("no session")
         return self.session
 
-    async def _session_gone(self, session: SessionClient) -> None:
+    async def _session_gone(self, session: SessionClient, workspace: str | None = None) -> None:
         """The stored session is gone: create a new one, if it is still the current session."""
         if session is not self.session:
             return
         log.warning("The session %s of the agent %s is gone; a new session starts", session.session_id, session.agent)
         self.stored.sessions.pop(session.agent, None)
-        self.stored.save()
+        await self.stored.save()
         self.session = None
         self._set_chat(chat=None)
         await self._set_state(None)
         try:
-            await self._open_session(force_new=True)
+            await self._open_session(force_new=True, workspace=workspace)
         except BrokerError as exc:
             log.warning("No new session of the agent %s: %s", self.agent, exc)
 
@@ -682,7 +728,7 @@ class AgentClient:
         old, old_task, old_state = self.session, self._session_task, self.state
         self.agent = name
         self.stored.agent = name
-        self.stored.save()
+        await self.stored.save()
         self.session, self._session_task = None, None
         self._set_chat(chat=None)
         log.info("The current agent is %s", name)
@@ -847,25 +893,18 @@ class AgentClient:
     async def agents(self) -> list[AgentInfo]:
         return await self.link.agents()
 
-    async def agent_info(self) -> AgentInfo | None:
-        return next((a for a in await self.agents() if a.name == self.agent), None)
-
-    async def control(self, action: str) -> AgentResult:
-        """Start, stop or restart the current agent."""
-        return await self.link.control(agent=self.agent, action=action)
-
-    async def config(self) -> list[ConfigValue]:
-        return await self.link.config(agent=self.agent)
-
-    async def set_config(self, key: str, value: JsonValue) -> ConfigSetResult:
-        return await self.link.set_config(agent=self.agent, key=key, value=value)
-
     # --- the agent chats -------------------------------------------------------------------
 
     async def chats(self, limit: int) -> list[Chat]:
         """The agent chats of the user at the current agent: the last changed first, at most ``limit``."""
-        chats = await self.link.chats(agent=self.agent, user=self.user)
+        chats = await self.link.chats(agent=self.agent, user_id=self.user_id)
         return sorted(chats, key=lambda chat: chat.last_modified, reverse=True)[:limit]
+
+    async def workspaces(self) -> list[str]:
+        """The workspaces of the user at the current agent, the one of the current chat first."""
+        names = await self.link.workspaces(agent=self.agent, user_id=self.user_id)
+        current = self.chat.workspace if self.chat is not None else None
+        return sorted(names, key=lambda name: (name != current, name))
 
     async def select_chat(self, chat_id: str) -> Chat:
         """Make an existing chat the current chat of the session of the current agent. Give the chat.
@@ -893,8 +932,8 @@ class AgentClient:
             self._set_chat(chat=info.chat)
         return info.chat
 
-    async def delete_chat(self, chat_id: str) -> Chat | None:
-        """Delete an agent chat of the user at the current agent. Give the new current chat, or None.
+    async def delete_chat(self, chat_id: str) -> ChatDeletion:
+        """Delete an agent chat of the user at the current agent.
 
         For the current chat, a new chat first becomes the current chat as in ``new_chat``. Raise AgentBusyError
         while a command runs, AgentChatInUseError when another session has the chat, and AgentChatGoneError when
@@ -904,10 +943,10 @@ class AgentClient:
             # The Agent Broker deletes a chat that is not current also while a command runs.
             raise AgentBusyError(f"the agent {self.agent} works on a command")
         replaced = await self.new_chat() if chat_id == self.chat_id else None
-        await self.link.delete_chat(agent=self.agent, chat_id=chat_id)
-        return replaced
+        deletion = await self.link.delete_chat(agent=self.agent, chat_id=chat_id)
+        return ChatDeletion(replaced=replaced, waits=deletion is not None)
 
 
 __all__ = ["AgentBusyError", "AgentChatGoneError", "AgentChatInUseError", "AgentClient", "AgentClientError",
-           "AgentSettings", "BrokerLink", "DeliveryFailed", "Event", "LogEvent",
-           "NoticeEvent", "ReplyEvent", "StateFile", "StatusEvent", "StateEvent"]
+           "AgentSettings", "BrokerLink", "ChatDeletion", "DEFAULT_MODEL", "DEFAULT_WORKSPACE", "DeliveryFailed", "Event",
+           "LogEvent", "NoticeEvent", "ReplyEvent", "StatusEvent", "StateEvent"]

@@ -1,6 +1,6 @@
 """The API of voice_client: the shared part of the process and its conversations.
 
-A process makes one ``VoiceClient``. A front end opens a conversation for itself and a user, and gives it a
+A process makes one ``VoiceClient``. A front end logs in a user, and opens a conversation with the session ID and a
 ``FrontEnd``. The same front end and the same user always get the same conversation. This API has no
 dependency on a front end.
 """
@@ -8,22 +8,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 import sys
 from collections.abc import Callable, Sequence
 
-from gustav_agent_broker_client import messages
-
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import downloader, history, logs, recording, settings
+from gustav_voice_code_voice_client.agent_client import AgentClientError
 from gustav_voice_code_voice_client.conversation import (LISTENING, RECORDING_STATES, SPEAKING, TRANSCRIBING, WORKING,
                                                          Conversation, FrontEnd, SpeechOff, UnknownEntry)
 from gustav_voice_code_voice_client.credentials import (CredentialStore, CredentialStoreError, Credentials, SecretRef,
                                                         from_config, open_store)
+from gustav_voice_code_voice_client.database import DatabaseUnavailableError
 from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.shared import SharedPart
 from gustav_voice_code_voice_client.speech import Engines
 from gustav_voice_code_voice_client.state import conversation_key
+from gustav_voice_code_voice_client.users import DeletionWaitsError
 
 log_watchdog = logs.get("watchdog")
 
@@ -35,18 +35,15 @@ class VoiceClient(SharedPart):
                  at_restart: Callable[[str], bool] = settings.applies_at_restart, *,
                  check: Callable[[cfg.ConfigFile], None] = settings.check_models,
                  engines: Engines | None = None):
-        super().__init__(conf, creds, store, at_restart, check=check, engines=engines)
+        super().__init__(conf, creds, store, at_restart, release=self._release_user, check=check, engines=engines)
         self._conversations: dict[str, Conversation] = {}
         self._tasks: list[asyncio.Task[None]] = []
 
     # --- lifecycle -----------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Open the history store, start the broker stream and the cleanup of the recordings and of the history."""
-        try:
-            await self.history.open()
-        except (sqlite3.Error, OSError) as exc:
-            log_watchdog.warning("History: the store did not open: %s", exc)
+        """Wait for the database, start the broker stream and the cleanup of the recordings and of the history."""
+        await self.open_stores()
         self.link.start()
         loop = asyncio.get_running_loop()
         self._tasks.append(loop.create_task(self._cleanup_recordings()))
@@ -86,33 +83,42 @@ class VoiceClient(SharedPart):
                     retention_days=self.values.get_float("history.retention_days"))
                 if deleted:
                     log_watchdog.info("History: deleted %d old entries", deleted)
-            except (sqlite3.Error, OSError) as exc:
+            except DatabaseUnavailableError as exc:
                 log_watchdog.warning("History: cleanup failed: %s", exc)
             await asyncio.sleep(history.CLEANUP_INTERVAL_S)
 
     # --- conversations -------------------------------------------------------------------
 
-    def open_conversation(self, *, front_end: str, user: str, front: FrontEnd, history: bool = False,
-                          administrator: bool = False,
-                          read_administrator: Callable[[], bool] | None = None) -> Conversation:
-        """The conversation of a front end and a user: the open one, or a new one.
+    def open_conversation(self, *, session_id: str, front_end: str, front: FrontEnd, history: bool = False,
+                          settings_command: bool = False) -> Conversation:
+        """The conversation of a front end and the user of a session: the open one, or a new one.
 
-        An open conversation keeps its ``FrontEnd`` and its options; it takes the new administrator flag.
-        An ERROR log line of the current agent is a status cue of each conversation of an administrator.
-        ``read_administrator()`` reads the present flag when such a line comes. Call ``start`` of a new
-        conversation before its first use. A user that is not a user ID of the Agent Broker raises ConfigError.
+        Raise SessionEndedError for a session ID that is not valid at this front end. An open conversation keeps its
+        ``FrontEnd`` and its options, and takes the session. Call ``start`` of a new conversation before its first
+        use. ``history``: the history store is on. ``settings_command``: the commands have the command Settings.
         """
-        if not messages.is_user_id(value=user):
-            raise cfg.ConfigError(f"'{user}' is not a user ID: {settings.USER_ID_HINT}")
-        key = conversation_key(front_end=front_end, user=user)
+        session = self.users.session(session_id=session_id, front_end=front_end)
+        key = conversation_key(front_end=front_end, user_id=session.user_id)
         found = self._conversations.get(key)
         if found is None:
-            found = Conversation(self, front_end=front_end, user=user, front=front, history=history,
-                                 administrator=administrator, read_administrator=read_administrator)
+            found = Conversation(self, front_end=front_end, user_id=session.user_id, front=front, history=history,
+                                 settings_command=settings_command)
             self._conversations[key] = found
             log_watchdog.info("Conversation %s opened", key)
-        found.administrator = administrator
+        found.take_session(session=session)
         return found
+
+    async def _release_user(self, user_id: str) -> None:
+        """Close the conversations of a deleted user. Delete its recordings and its data at the agents."""
+        for key, conversation in list(self._conversations.items()):
+            if conversation.user_id == user_id:
+                del self._conversations[key]
+                await conversation.close()
+        try:
+            await asyncio.to_thread(recording.delete_user, settings.RECORDINGS_DIR, user_id)
+            await self.link.delete_user(user_id=user_id)
+        except (OSError, AgentClientError) as exc:
+            raise DeletionWaitsError(str(exc)) from exc
 
     def conversations(self) -> list[Conversation]:
         """The open conversations."""

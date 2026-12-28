@@ -1,8 +1,9 @@
 """The Discord bot: the front end of the voice client in Discord.
 
 The bot connects Discord to the API of voice_client: the voice channel, the text channel, the
-command channel and the log channel. It opens one conversation for DISCORD_USER and gives it the
-speech and the commands of each allowed Discord user. It ends each utterance with the segmenter of
+command channel and the log channel. It logs in DISCORD_USER, opens one conversation and gives it the
+speech and the commands of each allowed Discord user. Without a valid user the bot stays online and answers
+each request with the reason. It ends each utterance with the segmenter of
 voice_client or at the end of the Discord frames of the speaker. It holds no function of the voice client.
 """
 from __future__ import annotations
@@ -11,18 +12,20 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from typing import TYPE_CHECKING
 
 from gustav_agent_broker_client import LogEvent
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, tls
-from gustav_voice_code_voice_client.client import RECORDING_STATES, VoiceClient
+from gustav_voice_code_voice_client.client import RECORDING_STATES, Conversation, VoiceClient
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
+from gustav_voice_code_voice_client.database import DatabaseUnavailableError
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
 from gustav_voice_code_voice_client.timing import SpokenWord
+from gustav_voice_code_voice_client.users import LoginRefusedError, LoginUnavailableError, SessionEndedError
 
 from . import settings as bot_settings
 from .logchannel import ChannelLogHandler, pack
@@ -38,10 +41,13 @@ log_capture = logs.get("voice_capture")
 log_feedback = logs.get("feedback")
 log_server = logs.get("server_client")
 
-RESTART = 3
 FRONT_END = "discord"          # the front end ID of the Discord conversation
 HOURGLASS = "\N{HOURGLASS WITH FLOWING SAND}"
 THUMBS_UP = "\N{THUMBS UP SIGN}"
+
+
+class NoUserError(Exception):
+    """DISCORD_USER cannot log in now. The text is the answer for the Discord user."""
 
 
 class TextOutput:
@@ -71,7 +77,7 @@ class TextOutput:
 
 class VoiceBot:
     """The Discord front end. ``self.client`` is the shared part of the voice client. ``self.voice`` is the
-    conversation of DISCORD_USER."""
+    conversation of DISCORD_USER; None before its first login."""
 
     def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore,
                  channel_log: ChannelLogHandler | None = None):
@@ -87,15 +93,15 @@ class VoiceBot:
         self.creds = creds
         self.store = store
         self.text_output = TextOutput(self._post_text)
-        # One conversation, with no history store. Each allowed Discord user is a speaker of it.
-        self.voice = client.open_conversation(front_end=FRONT_END, user=bot_settings.user(conf=self.conf),
-                                              front=self, history=False, administrator=True)
         self.values = client.values
-        self.exit_code = 0
+        self.username = bot_settings.username(conf=self.conf)
+        self.voice: Conversation | None = None
+        self.menu: CommandChannel | None = None
+        self._login_lock = asyncio.Lock()
+        self._stopping = False
         # The handler of the front end holds the lines that waited before the bot was made.
         self.channel_log = channel_log if channel_log is not None else ChannelLogHandler()
         client.on_agent_log(self.on_agent_log)
-        self.menu = CommandChannel(self.voice.commands)
         self._downmixers: dict[str, Downmixer] = {}
         self._hourglass: set[int] = set()    # the IDs of the typed messages that show the hourglass
         self._reaction_lock = asyncio.Lock()
@@ -113,19 +119,43 @@ class VoiceBot:
         self.bot.add_listener(self._on_message, "on_message")
         self.bot.add_listener(self._on_voice_state_update, "on_voice_state_update")
 
-    @property
-    def state(self) -> str:
-        return self.voice.state
+    # --- the user --------------------------------------------------------------------------
 
-    async def _close_for_restart(self) -> None:
-        """Restart bot: end with exit code 3. Docker starts the container again (restart policy unless-stopped).
+    async def _logged_in(self) -> Conversation:
+        """The conversation of DISCORD_USER, logged in. A session that ended gets a new login. Raise NoUserError."""
+        async with self._login_lock:
+            voice = self._active()
+            try:
+                if voice is None:
+                    session = await self.client.users.login(front_end=FRONT_END, username=self.username)
+                    # One conversation, with no history store. Each allowed Discord user is a speaker of it.
+                    voice = self.client.open_conversation(session_id=session.id, front_end=FRONT_END, front=self,
+                                                          history=False, settings_command=True)
+                    if voice is not self.voice:
+                        self.voice, self.menu = voice, CommandChannel(voice.commands)
+                await voice.start()                     # only the first call starts it, or a call after a failed start
+            except (LoginRefusedError, LoginUnavailableError, SessionEndedError, DatabaseUnavailableError) as exc:
+                log_watchdog.warning("Discord: the user %s is not available: %s", self.username, exc)
+                raise NoUserError(f"The user {self.username} of the Discord front end is not available: {exc}") \
+                    from None
+            return voice
 
-        The bot closes only after it sent the reply of the command channel (_on_message).
-        """
-        self.exit_code = RESTART
-        log_watchdog.info("Restart of the bot")
-        await self.channel_log.flush_once()
-        await self.bot.close()
+    def _active(self) -> Conversation | None:
+        """The conversation while its user is logged in."""
+        return self.voice if self.voice is not None and self.voice.has_session else None
+
+    def on_session_end(self, reason: str) -> None:
+        """The session of DISCORD_USER ended: leave the voice channel. The next request logs in again."""
+        self._spawn(self._leave_after_session(reason=reason))
+
+    async def _leave_after_session(self, reason: str) -> None:
+        async with self._voice_lock:
+            if self._vc is not None:
+                await self._leave_voice(f"the session ended: {reason}")
+
+    def _spawn(self, work: Coroutine[object, object, None]) -> None:
+        self._tasks = [task for task in self._tasks if not task.done()]
+        self._tasks.append(asyncio.get_running_loop().create_task(work))
 
     # --- the front end of the conversation -------------------------------------------------
 
@@ -206,31 +236,36 @@ class VoiceBot:
         """One packet from Pycord, in the event loop."""
         if not bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), user_id):
             return
+        voice = self._active()
+        if voice is None:
+            return
         speaker = str(user_id)
         if speaker not in self._downmixers:
             self._downmixers[speaker] = self.audio.Downmixer()
         mono = self._downmixers[speaker].feed(pcm)
-        if self.voice.state in RECORDING_STATES:
-            utterance = self.voice.segmenter(speaker).feed(mono, now)
+        if voice.state in RECORDING_STATES:
+            utterance = voice.segmenter(speaker).feed(mono, now)
             if utterance is not None:
                 self._end(speaker, utterance)
         else:
-            self.voice.speech_while_working(speaker, mono)
+            voice.speech_while_working(speaker, mono)
 
     def _end(self, speaker: str, utterance: Utterance) -> None:
         """End an utterance: it goes to the voice client."""
-        if self.voice.state not in RECORDING_STATES:
+        voice = self._active()
+        if voice is None or voice.state not in RECORDING_STATES:
             return
-        self.voice.utterance(speaker, utterance)
+        voice.utterance(speaker, utterance)
 
     async def _segment_timer(self) -> None:
         """End an utterance when Discord sends no more frames of the speaker."""
         while True:
             await asyncio.sleep(0.05)
-            if self.voice.state not in RECORDING_STATES:
+            voice = self._active()
+            if voice is None or voice.state not in RECORDING_STATES:
                 continue
             now = time.monotonic()
-            for speaker, segmenter in self.voice.segmenters().items():
+            for speaker, segmenter in voice.segmenters().items():
                 utterance = segmenter.check(now)
                 if utterance is not None:
                     self._end(speaker, utterance)
@@ -266,9 +301,15 @@ class VoiceBot:
         def queued(on: bool) -> None:
             asyncio.get_running_loop().create_task(self._set_hourglass(msg, on))
 
-        if self.voice.agent_working:
-            await self._set_hourglass(msg, True)
-        done = self.voice.typed(str(msg.author.id), text, self.values.get_str("discord.typed_mode"), queued)
+        try:
+            voice = await self._logged_in()
+            if voice.agent_working:
+                await self._set_hourglass(msg, True)
+            done = voice.typed(str(msg.author.id), text, self.values.get_str("discord.typed_mode"), queued)
+        except (NoUserError, SessionEndedError) as exc:
+            await self._set_hourglass(msg, False)
+            await self._post_text(str(exc))
+            return
         accepted = await done
         await self._set_hourglass(msg, False)
         if accepted:
@@ -295,7 +336,8 @@ class VoiceBot:
             log_watchdog.error("The log channel %s is not available", self.values.get("discord.log_channel_id"))
         if await self._channel("discord.text_channel_id") is None:
             log_watchdog.error("The text channel %s is not available", self.values.get("discord.text_channel_id"))
-        await self.voice.start()
+        with contextlib.suppress(NoUserError):              # the log has the reason; the next request tries again
+            await self._logged_in()
         loop = asyncio.get_running_loop()
         self._tasks += [loop.create_task(self._segment_timer()), loop.create_task(self._voice_watchdog()),
                         loop.create_task(self._heartbeat())]
@@ -322,13 +364,20 @@ class VoiceBot:
     def _connected(self) -> bool:
         return self._vc is not None and self._vc.is_connected()
 
-    async def _voice_presence(self, channel: VoiceChannel) -> None:
-        """Join or leave the voice channel to match the users in it."""
+    async def _voice_presence(self, channel: VoiceChannel, *, request: bool = False) -> None:
+        """Join or leave the voice channel to match the users in it. The bot joins only with a user that is logged
+        in. ``request``: a person joined the channel: log in the user, or give the reason in the text channel."""
         async with self._voice_lock:
             users = self._users_in(channel)
             allowed = [u for u in users if bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), u)]
             if not self._connected() and allowed:
-                await self._join_voice(channel)
+                if request:
+                    try:
+                        await self._logged_in()
+                    except NoUserError as exc:
+                        await self._post_text(str(exc))
+                if self._active() is not None:
+                    await self._join_voice(channel)
             elif self._connected() and not users:
                 await self._leave_voice("no user is in the channel")
 
@@ -342,13 +391,17 @@ class VoiceBot:
         if before.channel is not None and after.channel is not None and before.channel.id == after.channel.id:
             return      # the same channel: e.g. mute, deafen or a stream; no join and no leave
         channel = after.channel if after.channel is not None and after.channel.id == target else before.channel
-        log_capture.info("User %s %s the voice channel", member.id,
-                         "joined" if after.channel is not None and after.channel.id == target else "left")
-        await self._voice_presence(channel)
+        joined = after.channel is not None and after.channel.id == target
+        log_capture.info("User %s %s the voice channel", member.id, "joined" if joined else "left")
+        await self._voice_presence(
+            channel, request=joined and bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), member.id))
 
     async def _join_voice(self, channel: VoiceChannel) -> bool:
         from .capture import ForwardSink
 
+        voice = self._active()
+        if voice is None:
+            return False
         try:
             if self._vc is not None:
                 with contextlib.suppress(Exception):
@@ -360,8 +413,12 @@ class VoiceBot:
             log_watchdog.warning("Voice join failed: %s", exc)
             return False
         log_capture.info("Voice connected to %s", channel.name)
-        self.voice.start_connection()
-        await self.voice.listen_sound()
+        try:
+            voice.start_connection()
+        except SessionEndedError:                       # the session ended during the join
+            await self._leave_voice("the session ended")
+            return False
+        await voice.listen_sound()
         return True
 
     async def _leave_voice(self, reason: str) -> None:
@@ -371,8 +428,9 @@ class VoiceBot:
                 vc.stop_recording()
             with contextlib.suppress(Exception):
                 await vc.disconnect(force=True)
-        self.voice.reset_segmenters()
-        self.voice.end_connection()
+        if self.voice is not None:
+            self.voice.reset_segmenters()
+            self.voice.end_connection()
         log_capture.info("Voice left: %s", reason)
 
     async def _channel(self, key: str) -> VoiceChannel | None:
@@ -415,8 +473,8 @@ class VoiceBot:
             vc = self._vc
             log_watchdog.debug("Health: voice %s, agent %s, state %s, free memory %s MB",
                                "connected" if vc is not None and vc.is_connected() else "not connected",
-                               "connected" if self.voice.agents.connected else "not connected",
-                               self.voice.state, gitinfo.free_memory_mb())
+                               "connected" if self.voice is not None and self.voice.agents.connected else "not connected",
+                               self.voice.state if self.voice is not None else "no user", gitinfo.free_memory_mb())
 
     async def _on_message(self, msg: Message) -> None:
         if msg.author.bot:
@@ -426,11 +484,9 @@ class VoiceBot:
         if channel_id == self.values.get_int("discord.command_channel_id"):
             if not allowed:
                 return
-            output = await self.menu.handle(msg.content)
+            output = await self._command(text=msg.content)
             for part in pack(output.splitlines()):
                 await msg.channel.send(part, allowed_mentions=self.discord.AllowedMentions.none())
-            if self.client.restart_requested:
-                await self._close_for_restart()
         elif channel_id == self.values.get_int("discord.text_channel_id"):
             # The text chat of the voice channel is not used: the bot ignores it.
             if not allowed:
@@ -439,24 +495,34 @@ class VoiceBot:
             if not text:
                 return
             # Accept typed commands in each state. They wait in the queue of the voice client.
-            self._tasks.append(asyncio.get_running_loop().create_task(self._typed(msg, text)))
+            self._spawn(self._typed(msg, text))
+
+    async def _command(self, text: str) -> str:
+        """The answer of the command channel; without a valid user, the reason."""
+        try:
+            await self._logged_in()
+            return await self.menu.handle(text) if self.menu is not None else ""
+        except (NoUserError, SessionEndedError) as exc:
+            return str(exc)
 
     async def run(self) -> int:
-        """Run the bot until it ends. Return the exit code: 3 after Restart bot."""
+        """Run the bot until it ends. Return the exit code."""
         try:
             token = bot_settings.bot_token(self.conf)
             await self.bot.start(self.store.get_secret(vault=self.creds.vault, system=token.system, key=token.key))
         except Exception:  # noqa: BLE001
-            # After close() for a restart, Pycord can fail on its closed session. That is not an error.
-            if self.exit_code != RESTART:
+            # After close(), Pycord can fail on its closed session. That is not an error.
+            if not self._stopping:
                 raise
         finally:
             for task in self._tasks:
                 task.cancel()
             await self.channel_log.flush_once()
             await self.channel_log.close_async()
-        return self.exit_code
+        return 0
 
     async def stop(self) -> None:
-        """End the bot: another front end ended the process."""
+        """End the bot: the process ends. The log channel gets the lines that wait."""
+        self._stopping = True
+        await self.channel_log.flush_once()
         await self.bot.close()

@@ -7,23 +7,25 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from gustav_agent_broker_client import Chat
 from gustav_voice_code_voice_client.commands import Choice, Command, CommandOutput
 from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
 from gustav_voice_code_voice_client.timing import SpokenWord
+from gustav_voice_code_voice_client.user_settings import UserSetting
 
 PROTOCOL = 1
 CONTENT_TOPIC = "voice_code.content"
 HELLO, TYPED, RUN = "voice_code.hello", "voice_code.typed", "voice_code.run"
 REPLAY = "voice_code.replay"
-METHODS = (HELLO, TYPED, RUN, REPLAY)
+SETTINGS, SET_SETTING = "voice_code.settings", "voice_code.set_setting"
+CHANGE_PASSWORD = "voice_code.change_password"
+METHODS = (HELLO, TYPED, RUN, REPLAY, SETTINGS, SET_SETTING, CHANGE_PASSWORD)
 # The participant attributes of the app.
 HOLD_ATTRIBUTE = "voice_code.hold"
 GUARD_ENABLED_ATTRIBUTE = "voice_code.guard_enabled"
-GUARD_PHRASE_ATTRIBUTE = "voice_code.guard_phrase"
 REQUEST_MAX = 64                       # the most characters of a request ID
 ENTRY_ID_MAX = 2 ** 63 - 1             # the largest ID that the history store can hold
 ITEM_MAX = 1024 * 1024                 # the most bytes of one text stream
@@ -31,8 +33,8 @@ ENTRY_TEXT_MAX = 256 * 1024            # ENTRY_TEXT_MAX: a longer text of an ent
 CUT_MARK = " (cut)"
 
 # The codes of the RPC errors.
-BAD_REQUEST, NO_HELLO, UNSUPPORTED_PROTOCOL, NOT_ALLOWED, UNKNOWN_COMMAND = 2001, 2002, 2003, 2004, 2005
-UNKNOWN_ENTRY, SPEECH_OFF = 2006, 2007
+BAD_REQUEST, NO_HELLO, UNSUPPORTED_PROTOCOL, UNKNOWN_COMMAND = 2001, 2002, 2003, 2005
+UNKNOWN_ENTRY, SPEECH_OFF, SESSION_ENDED = 2006, 2007, 2008
 
 
 class MessageError(ValueError):
@@ -100,22 +102,24 @@ def _request(body: JsonObject) -> str:
 
 @dataclass(frozen=True)
 class LoginRequest:
-    user: str
-    password: str
+    username: str
+    password: str = field(repr=False)
 
     @classmethod
     def of(cls, body: JsonObject) -> LoginRequest:
-        return cls(user=_text(body=body, key="user"), password=_text(body=body, key="password"))
+        return cls(username=_text(body=body, key="username"), password=_text(body=body, key="password"))
 
 
 @dataclass(frozen=True)
 class Hello:
+    """``session``: the session ID of the login."""
     protocol: int
+    session: str = field(repr=False)
     app_version: str | None
 
     @classmethod
     def of(cls, body: JsonObject) -> Hello:
-        return cls(protocol=_integer(body=body, key="protocol"),
+        return cls(protocol=_integer(body=body, key="protocol"), session=_text(body=body, key="session"),
                    app_version=_optional_text(body=body, key="app_version"))
 
 
@@ -144,21 +148,18 @@ class CommandRun:
 
 @dataclass(frozen=True)
 class AppAttributes:
-    """The participant attributes of the app. ``hold``: a hold of the speech. ``guard_enabled`` and
-    ``guard_phrase``: the guard values of the connection; None: the configuration of the service.
+    """The participant attributes of the app. ``hold``: a hold of the speech. ``guard_enabled``: the guard of the
+    connection is on or off; None: the configuration of the service.
 
     A missing or empty attribute has no value. A flag that is not "true" or "false" has no value.
     """
     hold: bool
     guard_enabled: bool | None
-    guard_phrase: str | None
 
     @classmethod
     def of(cls, attributes: Mapping[str, str]) -> AppAttributes:
-        phrase = attributes.get(GUARD_PHRASE_ATTRIBUTE, "")
         return cls(hold=_attribute_flag(value=attributes.get(HOLD_ATTRIBUTE, "")) is True,
-                   guard_enabled=_attribute_flag(value=attributes.get(GUARD_ENABLED_ATTRIBUTE, "")),
-                   guard_phrase=phrase or None)
+                   guard_enabled=_attribute_flag(value=attributes.get(GUARD_ENABLED_ATTRIBUTE, "")))
 
 
 def _attribute_flag(value: str) -> bool | None:
@@ -179,10 +180,45 @@ class Replay:
         return cls(entry=entry, active=_flag(body=body, key="active"))
 
 
+@dataclass(frozen=True)
+class SettingsRequest:
+    """The app asks for the user settings."""
+    request: str
+
+    @classmethod
+    def of(cls, body: JsonObject) -> SettingsRequest:
+        return cls(request=_request(body=body))
+
+
+@dataclass(frozen=True)
+class SettingChange:
+    """``value``: the new value of the user setting ``name``; None: back to the default."""
+    request: str
+    name: str
+    value: str | None
+
+    @classmethod
+    def of(cls, body: JsonObject) -> SettingChange:
+        return cls(request=_request(body=body), name=_text(body=body, key="name"),
+                   value=_optional_text(body=body, key="value"))
+
+
+@dataclass(frozen=True)
+class PasswordChange:
+    request: str
+    current: str = field(repr=False)
+    new: str = field(repr=False)
+
+    @classmethod
+    def of(cls, body: JsonObject) -> PasswordChange:
+        return cls(request=_request(body=body), current=_text(body=body, key="current"), new=_text(body=body, key="new"))
+
+
 # --- answers and items: JSON objects for the app ----------------------------------------------------
 
-def login_result(url: str, room: str, identity: str, token: str, expires_in_s: int) -> JsonObject:
-    return {"url": url, "room": room, "identity": identity, "token": token, "expires_in_s": expires_in_s}
+def login_result(url: str, room: str, identity: str, token: str, session: str, expires_in_s: int) -> JsonObject:
+    return {"url": url, "room": room, "identity": identity, "token": token, "session": session,
+            "expires_in_s": expires_in_s}
 
 
 def login_error(error: str, message: str, retry_after_s: int | None = None) -> JsonObject:
@@ -192,10 +228,9 @@ def login_error(error: str, message: str, retry_after_s: int | None = None) -> J
     return body
 
 
-def welcome(conversation: str, user: str, administrator: bool, load: int) -> JsonObject:
+def welcome(conversation: str, username: str, load: int) -> JsonObject:
     """``load``: the number of this Hello. Each item of the connection that it starts carries it."""
-    return {"protocol": PROTOCOL, "conversation": conversation, "user": user, "administrator": administrator,
-            "load": load}
+    return {"protocol": PROTOCOL, "conversation": conversation, "username": username, "load": load}
 
 
 def accepted(request: str | None) -> JsonObject:
@@ -252,7 +287,7 @@ def delivery_item(request: str, result: str, reason: str | None = None) -> JsonO
 
 def catalog_item(commands: Sequence[Command]) -> JsonObject:
     return {"type": "catalog", "commands": [
-        {"id": c.id, "number": c.number, "title": c.title, "global": c.is_global} for c in commands]}
+        {"id": c.id, "number": c.number, "title": c.title} for c in commands]}
 
 
 def choice_item(choice: Choice) -> JsonObject:
@@ -263,6 +298,24 @@ def choice_item(choice: Choice) -> JsonObject:
 def command_output_item(request: str, output: CommandOutput) -> JsonObject:
     return {"type": "command_output", "request": request, "command": output.command, "lines": list(output.lines),
             "choices": [choice_item(choice=choice) for choice in output.choices]}
+
+
+def setting_object(setting: UserSetting) -> JsonObject:
+    return {"name": setting.name, "title": setting.title, "kind": setting.kind.value, "value": setting.value,
+            "default": setting.default, "is_default": setting.is_default,
+            "values": [{"value": item.value, "title": item.title} for item in setting.values]}
+
+
+def settings_item(request: str, settings: Sequence[UserSetting] | None, error: str | None = None) -> JsonObject:
+    """The user settings after a request. ``error``: the reason of a change that was refused; ``settings`` None: the
+    settings did not change."""
+    return {"type": "settings", "request": request, "error": error,
+            "settings": [setting_object(setting=setting) for setting in settings] if settings is not None else None}
+
+
+def password_item(request: str, error: str | None = None) -> JsonObject:
+    """The result of a change of the password. ``error``: the reason why it did not change."""
+    return {"type": "password", "request": request, "error": error}
 
 
 def encode(item: JsonObject) -> str:

@@ -9,7 +9,10 @@ its own, with a dummy interface for the media: nothing outside the namespace rea
 namespace reaches no other network. Run it with:
 
     unshare -rn bash -c 'ip link set lo up; ip link add d0 type dummy; ip addr add 10.77.0.1/24 dev d0;
-        ip link set d0 up; GUSTAV_VOICE_CODE_LIVEKIT_SERVER=<binary> exec python -m pytest -m target_livekit tests'
+        ip link set d0 up; GUSTAV_VOICE_CODE_LIVEKIT_SERVER=<binary> exec unshare -U --map-user=1000 --map-group=1000
+        python -m pytest -m target_livekit tests'
+
+The second unshare gives the test a usual user: PostgreSQL does not start as root.
 """
 import array
 import asyncio
@@ -31,7 +34,7 @@ import pytest
 pytestmark = [pytest.mark.target, pytest.mark.target_livekit]
 rtc = pytest.importorskip("livekit.rtc")
 
-from fake_livekit import API_KEY, API_SECRET, FakeUsers, load_with_bot  # noqa: E402
+from fake_livekit import API_KEY, API_SECRET, USER_PASSWORD, load_with_bot  # noqa: E402
 from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from voice_rig import FakeVoices, make_rig, reply_script, until  # noqa: E402
@@ -40,16 +43,18 @@ from gustav_voice_code_livekit_bot import messages  # noqa: E402
 from gustav_voice_code_livekit_bot.frontend import LivekitBot  # noqa: E402
 from gustav_voice_code_voice_client import logs  # noqa: E402
 from gustav_voice_code_voice_client.conversation import Conversation  # noqa: E402
+from gustav_voice_code_voice_client.languages import VoicePair  # noqa: E402
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
-from gustav_voice_code_voice_client.speech import VoiceSynthesizer  # noqa: E402
+from gustav_voice_code_voice_client.speech import Speech, VoiceSynthesizer  # noqa: E402
 
 SERVER = os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_SERVER", "")
 VOICE_MODEL = os.environ.get("GUSTAV_VOICE_CODE_VOICE_MODEL", "")               # a Piper voice, a .onnx file
 OUTAGE_S = float(os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_OUTAGE_S", "60"))    # longer than the SDK waits
 NODE_IP = os.environ.get("GUSTAV_VOICE_CODE_LIVEKIT_NODE_IP", "10.77.0.1")       # the address of the media
-SIGNAL_PORT, MEDIA_PORT, LOGIN_PORT, PROXY_PORT = 17890, 17892, 38997, 17894
+SIGNAL_PORT, MEDIA_PORT, WEB_PORT, PROXY_PORT = 17890, 17892, 38997, 17894
 URL = f"ws://127.0.0.1:{SIGNAL_PORT}"
 OWNER = "user-1"
+SOUND_S = 0.2                       # the length of each sound of the test
 CONFIG = f"""port: {SIGNAL_PORT}
 bind_addresses: [127.0.0.1]
 keys: {{{API_KEY}: {API_SECRET}}}
@@ -74,9 +79,9 @@ def tone(rate: int, seconds: float) -> Pcm:
 class ToneVoices(FakeVoices):
     """The speech of each text is a tone of 0.5 s."""
 
-    def _made(self, text: str) -> Pcm:
+    def _made(self, text: str, spoken: str) -> Speech:
         self.made.append(text)
-        return tone(rate=22050, seconds=0.5)
+        return Speech(pcm=tone(rate=22050, seconds=0.5), words=())
 
 
 class Server:
@@ -115,6 +120,7 @@ class App:
         self.frames = 0
         self.tracks: list[str] = []
         self.disconnected: list[object] = []
+        self.session = ""                   # the session ID of the login
         self._readers: list[asyncio.Task[None]] = []
         self._started: list[dict[str, object]] = []
         self.room.on("track_subscribed", self._subscribed)
@@ -144,17 +150,21 @@ class App:
                     self.loud_frames += 1
         self._readers.append(asyncio.ensure_future(read()))
 
-    async def login(self, password: str = "password-1") -> tuple[int, dict[str, object]]:
+    async def login(self, password: str = USER_PASSWORD) -> tuple[int, dict[str, object]]:
         async with aiohttp.ClientSession() as session:
-            async with session.post(f"http://127.0.0.1:{LOGIN_PORT}/v1/login",
-                                    json={"user": OWNER, "password": password}) as response:
+            async with session.post(f"http://127.0.0.1:{WEB_PORT}/v1/login",
+                                    json={"username": OWNER, "password": password}) as response:
                 return response.status, await response.json()
 
     async def join(self) -> None:
         status, result = await self.login()
-        assert status == 200 and result["room"] == f"voice_code.{OWNER}"
+        assert status == 200 and result["room"] == f"voice_code.{result['identity']}"
+        self.session = str(result["session"])
         await self.room.connect(str(result["url"]), str(result["token"]))
         self.room.register_text_stream_handler(messages.CONTENT_TOPIC, self._text())
+
+    async def hello(self) -> dict[str, object]:
+        return await self.call(messages.HELLO, {"protocol": 1, "session": self.session})
 
     async def call(self, method: str, body: dict[str, object]) -> dict[str, object]:
         answer = await self.room.local_participant.perform_rpc(
@@ -176,16 +186,17 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
         server = Server(folder=tmp_path)
         await server.start()
         rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script, load=load_with_bot, changes={
-            "livekit.url": URL, "livekit.public_url": URL, "livekit.rejoin_s": 2.0, "login.port": LOGIN_PORT,
+            "livekit.url": URL, "livekit.public_url": URL, "livekit.rejoin_s": 2.0, "web.listen": ["127.0.0.1"], "web.port": WEB_PORT,
             "livekit.room_keep_s": 600.0,           # the room stays in the list for the whole outage
             "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
             "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"}})
         logs.add_handler(logging.StreamHandler(sys.stderr))       # the log of the bot, for a failed run
         rig.client.voices = ToneVoices()
-        rig.client.voices.load({}, {"en": {"en": "voice_en"}})
-        rig.client.sounds = {number: tone(rate=48000, seconds=0.2) for number in (1, 2, 3)}
-        users = FakeUsers({OWNER: ("password-1", True)})
-        bot = LivekitBot(rig.client, CREDENTIALS, store, users=users)          # the room server of the SDK
+        await rig.account(username=OWNER)
+        user_id = rig.user_id(username=OWNER)
+        rig.client.sounds = {number: tone(rate=48000, seconds=SOUND_S) for number in (1, 2, 3)}
+        bot = LivekitBot(rig.client, CREDENTIALS, store)          # the room server of the SDK
+        await rig.client.web.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
         running = asyncio.get_running_loop().create_task(bot.run())
         await asyncio.sleep(0.3)
         first, second, third = App(), App(), App()
@@ -193,13 +204,12 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             # A login, the join and Hello: the Welcome, then the start items in order, and the track speech.
             assert (await first.login(password="a wrong password"))[0] == 401
             await first.join()
-            assert bot.rooms.joined(user=OWNER)
+            assert bot.rooms.joined(user_id=user_id)
             await asyncio.sleep(1.0)
             assert first.content == [] and first.loud_frames == 0               # nothing before Hello
-            welcome = await first.call(messages.HELLO, {"protocol": 1})
+            welcome = await first.hello()
             load = welcome.pop("load")
-            assert welcome == {"protocol": 1, "conversation": f"livekit/{OWNER}", "user": OWNER,
-                               "administrator": True}
+            assert welcome == {"protocol": 1, "conversation": f"livekit/{user_id}", "username": OWNER}
             await until(lambda: "history_end" in first.types(), timeout=10)
             assert first.types()[:3] == ["catalog", "state", "history_end"]
             await until(lambda: first.tracks == ["speech"], timeout=10)
@@ -242,7 +252,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
                 "Listening", False), timeout=15)
 
             # The audio of the app comes to livekit_bot as 16 kHz mono; a mute is a state item.
-            connection = bot.connection_of(user=OWNER)
+            connection = bot.connection_of(user_id=bot.client.users.accounts()[-1].user_id)
             heard: list[int] = []
             given = connection.audio
             connection.audio = lambda identity, pcm: (heard.append(len(pcm)), given(identity, pcm))[1]   # type: ignore
@@ -264,7 +274,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             await second.join()
             await until(lambda: first.disconnected != [], timeout=10)
             await asyncio.sleep(0.5)
-            assert (await second.call(messages.HELLO, {"protocol": 1}))["conversation"] == f"livekit/{OWNER}"
+            assert (await second.hello())["conversation"] == f"livekit/{user_id}"
             await until(lambda: "history_end" in second.types(), timeout=10)
             entries = [(i["kind"], i["history"]) for i in second.content if i["type"] == "entry"]
             assert entries == [("typed", True), ("reply", True)] * 2 and min(int(str(i["seq"])) for i in second.content) == 1
@@ -276,16 +286,16 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             await second.leave()            # its SDK would join again after the restart, with the same identity
             server.stop()
             stopped = time.monotonic()
-            await until(lambda: not bot.rooms.joined(user=OWNER), timeout=30)
+            await until(lambda: not bot.rooms.joined(user_id=user_id), timeout=30)
             assert (await third.login())[0] == 503                              # a login in the outage
             await asyncio.sleep(max(0.0, OUTAGE_S - (time.monotonic() - stopped)))
-            assert not bot.rooms.joined(user=OWNER) and bot.rooms.users() == [OWNER]
+            assert not bot.rooms.joined(user_id=user_id) and bot.rooms.user_ids() == [user_id]
             await server.start()
             started = time.monotonic()
-            await until(lambda: bot.rooms.joined(user=OWNER), timeout=30)
+            await until(lambda: bot.rooms.joined(user_id=user_id), timeout=30)
             assert time.monotonic() - started < 2.0 + 3.0                       # within LIVEKIT_REJOIN of the test
             await third.join()
-            assert (await third.call(messages.HELLO, {"protocol": 1}))["user"] == OWNER
+            assert (await third.hello())["username"] == OWNER
             await until(lambda: "history_end" in third.types(), timeout=15)
             await until(lambda: third.loud_frames > 0, timeout=15)
             assert connection.conversation is conversation and conversation.agents.session_id == agent_session
@@ -303,10 +313,11 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
 class RateVoices(ToneVoices):
     """The text ``<rate> <seconds>`` gives a tone with this rate and length."""
 
-    def _made(self, text: str) -> Pcm:
+    def _made(self, text: str, spoken: str) -> Speech:
         words = text.split("|")[-1].rstrip(".").split()
         self.made.append(text)
-        return tone(rate=int(words[0]), seconds=float(words[1]) / 10) if words[0].isdigit() else tone(22050, 0.5)
+        pcm = tone(rate=int(words[0]), seconds=float(words[1]) / 10) if words[0].isdigit() else tone(22050, 0.5)
+        return Speech(pcm=pcm, words=())
 
 
 class SlowSignalling:
@@ -346,13 +357,15 @@ async def running_bot(tmp_path: Path, store: CredentialStore, voices: VoiceSynth
     server = Server(folder=tmp_path)
     await server.start()
     rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script, load=load_with_bot, changes={
-        "livekit.url": url, "livekit.public_url": URL, "login.port": LOGIN_PORT,
+        "livekit.url": url, "livekit.public_url": URL, "web.listen": ["127.0.0.1"], "web.port": WEB_PORT,
         "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
         "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"}})
     logs.add_handler(logging.StreamHandler(sys.stderr))
     rig.client.voices = voices
-    rig.client.sounds = {number: tone(rate=48000, seconds=0.2) for number in (1, 2, 3)}
-    bot = LivekitBot(rig.client, CREDENTIALS, store, users=FakeUsers({OWNER: ("password-1", True)}))
+    rig.client.sounds = {number: tone(rate=48000, seconds=SOUND_S) for number in (1, 2, 3)}
+    await rig.account(username=OWNER)
+    bot = LivekitBot(rig.client, CREDENTIALS, store)
+    await rig.client.web.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
     running = asyncio.get_running_loop().create_task(bot.run())
     await asyncio.sleep(0.3)
     try:
@@ -365,23 +378,22 @@ async def running_bot(tmp_path: Path, store: CredentialStore, voices: VoiceSynth
 
 
 async def heard_s(app: App, conversation: Conversation, text: str) -> float:
-    """Speak a text. Return the length of the loud audio that the app got."""
+    """Speak a text. Return the length of the speech that the app got, without sound 1 after it."""
     before = app.loud_frames
     await conversation.feedback.say(text, "en")
     await asyncio.sleep(0.5)
-    return (app.loud_frames - before) / 100          # frames of 10 ms
+    return (app.loud_frames - before) / 100 - SOUND_S          # frames of 10 ms
 
 
 @pytest.mark.skipif(not SERVER, reason="GUSTAV_VOICE_CODE_LIVEKIT_SERVER gives no server binary")
 def test_speech_of_each_sample_rate_arrives_in_its_length(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> None:
         voices = RateVoices()
-        voices.load({}, {"en": {"en": "voice_en"}})
         async with running_bot(tmp_path=tmp_path, store=store, voices=voices) as bot:
             app = App()
             await app.join()
-            await app.call(messages.HELLO, {"protocol": 1})
-            conversation = bot.connection_of(user=OWNER).conversation
+            await app.hello()
+            conversation = bot.connection_of(user_id=bot.client.users.accounts()[-1].user_id).conversation
             assert conversation is not None
             await until(lambda: app.loud_frames > 10, timeout=10)               # sound 1
             await asyncio.sleep(0.5)
@@ -400,16 +412,15 @@ def test_an_app_that_replaces_another_one_and_sends_hello_at_once(tmp_path: Path
     """The Hello comes before the server tells the leave of the earlier app and the join of the new one."""
     async def scenario() -> None:
         voices = RateVoices()
-        voices.load({}, {"en": {"en": "voice_en"}})
         signalling = SlowSignalling(delay_s=0.3)
         await signalling.start()
         async with running_bot(tmp_path=tmp_path, store=store, voices=voices,
                                url=f"ws://127.0.0.1:{PROXY_PORT}") as bot:
             apps = [App()]
             await apps[0].join()
-            await apps[0].call(messages.HELLO, {"protocol": 1})
+            await apps[0].hello()
             await until(lambda: apps[0].loud_frames > 10, timeout=10)
-            connection = bot.connection_of(user=OWNER)
+            connection = bot.connection_of(user_id=bot.client.users.accounts()[-1].user_id)
             conversation = connection.conversation
             assert conversation is not None
             for number in range(1, 5):
@@ -418,7 +429,7 @@ def test_an_app_that_replaces_another_one_and_sends_hello_at_once(tmp_path: Path
                 app = App()
                 apps.append(app)
                 await app.join()
-                load = (await app.call(messages.HELLO, {"protocol": 1}))["load"]
+                load = (await app.hello())["load"]
                 await asyncio.wait_for(speech, 2)                               # the output of the earlier app ended
                 await app.call(messages.TYPED, {"request": "r1", "text": f"command {number}"})
                 await until(lambda: any(i.get("text") == f"reply to command {number}" for i in app.content), timeout=15)
@@ -445,15 +456,16 @@ def test_a_real_voice_is_heard_in_the_room(tmp_path: Path, store: CredentialStor
         from gustav_voice_code_voice_client.engines import PiperVoices
 
         voices = PiperVoices(threads=2)
-        voices.load({"voice_en": Path(VOICE_MODEL)}, {"en": {"en": "voice_en"}})
+        voices.load({"voice_en": Path(VOICE_MODEL)})
+        pair = VoicePair(name="test", title="Test", language="en", method="split", voices={"en": "voice_en"})
         text = "The tests are green. The branch is pushed, and the pull request is open."
-        made = [voices.speak(text=sentence, language="en") for sentence in text.split(". ")]
+        made = [voices.speak(text=sentence, pair=pair).pcm for sentence in text.split(". ")]
         expected = sum(len(pcm.data) / 2 / pcm.rate for pcm in made)
         async with running_bot(tmp_path=tmp_path, store=store, voices=voices) as bot:
             app = App()
             await app.join()
-            await app.call(messages.HELLO, {"protocol": 1})
-            conversation = bot.connection_of(user=OWNER).conversation
+            await app.hello()
+            conversation = bot.connection_of(user_id=bot.client.users.accounts()[-1].user_id).conversation
             assert conversation is not None
             await until(lambda: app.loud_frames > 10, timeout=10)
             await asyncio.sleep(0.5)

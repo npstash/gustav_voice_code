@@ -1,0 +1,7 @@
+# Default configuration of the component admin_console: the section console.
+# The process merges it with config/config.yaml of the other components. Do not change this file for one
+# machine. Put the values of the machine into the one local file of the process (local.yaml).
+# A change of each key applies after a restart.
+console:                       # the administration console, under /admin of the web server
+  idle_min: 30.0               # CONSOLE_IDLE: a session with no request for this time ends
+  session_max_h: 12.0          # CONSOLE_SESSION_MAX: the longest time of a session

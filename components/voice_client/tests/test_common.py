@@ -145,6 +145,8 @@ credentials:
   secrets:
     broker_username: {system: "Example Broker 01"}
     broker_password: {system: "Example Broker 01"}
+    database_password: {system: "Example Database 01"}
+    admin_password: {system: "Example Admin 01"}
     hf_token: {system: "Example HF 01", key: token}
 """
 
@@ -159,6 +161,10 @@ def test_credentials_from_the_local_file(tmp_path: Path) -> None:
                                               env="GUSTAV_VOICE_CODE_BROKER_USERNAME")
     assert creds.broker_password == SecretRef(system="Example Broker 01", key="password",
                                               env="GUSTAV_VOICE_CODE_BROKER_PASSWORD")
+    assert creds.database_password == SecretRef(system="Example Database 01", key="password",
+                                                env="GUSTAV_VOICE_CODE_DATABASE_PASSWORD")
+    assert creds.admin_password == SecretRef(system="Example Admin 01", key="password",
+                                             env="GUSTAV_VOICE_CODE_ADMIN_PASSWORD")
     assert creds.hf_token == SecretRef(system="Example HF 01", key="token", env="GUSTAV_VOICE_CODE_HF_TOKEN")
 
 

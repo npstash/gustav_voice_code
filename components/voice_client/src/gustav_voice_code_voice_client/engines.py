@@ -21,6 +21,7 @@ if TYPE_CHECKING:   # the libraries load when an engine loads
 from gustav_voice_code_voice_client import logs
 
 from . import sounds, timing
+from .languages import VoicePair
 from .multilingual import Span, WordfreqFrequency
 from .pcm import Pcm, from_float
 from .speech import Engines, Part, Speech, VoiceSynthesizer, sentence_parts
@@ -42,7 +43,7 @@ SampleRanges = list[tuple[int, int]] | None
 
 
 class PiperVoices:
-    """Piper voices, all in memory. Each sentence language has one voice for each part language.
+    """Piper voices, all in memory. A voice pair selects the voices of a sentence.
 
     Each voice uses ``threads`` threads of onnxruntime (SPEECH_THREADS; 0: the default of onnxruntime).
     The threads do not spin while they wait. ``noise_w`` is SPEECH_NOISE_W for each voice; None: the value
@@ -52,13 +53,12 @@ class PiperVoices:
 
     def __init__(self, threads: int = 0, noise_w: float | None = None, alignments: bool = True) -> None:
         self._voices: dict[str, PiperVoice] = {}                 # by voice name
-        self._roles: dict[str, dict[str, str]] = {}              # sentence language -> part language -> name
         self._lock = threading.Lock()
         self._threads = threads
         self._noise_w = noise_w
         self._alignments = alignments
 
-    def load(self, models: Mapping[str, Path], roles: Mapping[str, Mapping[str, str]]) -> None:
+    def load(self, models: Mapping[str, Path]) -> None:
         import json
 
         import onnxruntime
@@ -78,10 +78,6 @@ class PiperVoices:
             self._voices[name] = PiperVoice(config=config, session=session, espeak_data_dir=Path(ESPEAK_DATA_DIR))
             feedback_log.info("Voice loaded: %s (%s threads%s)", path.name, self._threads or "default",
                               ", alignments" if isinstance(model, bytes) else "")
-        self._roles = {sentence: dict(parts) for sentence, parts in roles.items()}
-        for sentence, parts in self._roles.items():
-            feedback_log.info("Voices of %s sentences: %s", sentence,
-                              ", ".join(f"{part} {name}" for part, name in parts.items()))
 
     @staticmethod
     def _model(path: Path) -> bytes | str:
@@ -101,35 +97,28 @@ class PiperVoices:
         serialized: bytes = model.SerializeToString()
         return serialized
 
-    def languages(self) -> set[str]:
-        return set(self._roles)
+    def _voice(self, pair: VoicePair, part: str) -> PiperVoice:
+        """The voice that a pair has for the part language."""
+        return self._voices[pair.voice(part=part)]
 
-    def part_languages(self, language: str) -> set[str]:
-        return set(self._roles[language])
-
-    def _voice(self, language: str, part: str) -> PiperVoice:
-        """The voice that a sentence of ``language`` has for the part language; else its own voice."""
-        roles = self._roles[language]
-        return self._voices[roles.get(part, roles[language])]
-
-    def speak(self, text: str, language: str) -> Speech:
+    def speak(self, text: str, pair: VoicePair) -> Speech:
         """The speech of one sentence at the rate of the voice, with the times of its words."""
         with self._lock:
-            voice = self._voice(language, language)
+            voice = self._voice(pair, pair.language)
             samples, rate, ranges = self._synthesize(text, voice)
             words = self._word_times(text=text, ranges=ranges, rate=rate, length=len(samples),
                                      voice_of=lambda position: voice)
         return Speech(pcm=from_float(samples, rate), words=tuple(words))
 
-    def speak_phonemes(self, spans: Sequence[Span], language: str) -> Speech:
+    def speak_phonemes(self, spans: Sequence[Span], pair: VoicePair) -> Speech:
         with self._lock:
-            voice = self._voice(language, language)
-            samples, rate, ranges = self._synthesize(self._phoneme_text(spans, language), voice)
+            voice = self._voice(pair, pair.language)
+            samples, rate, ranges = self._synthesize(self._phoneme_text(spans, pair), voice)
             text = "".join(span.text for span in spans)
             starts: list[tuple[int, PiperVoice]] = []      # the voice of the words from each position
             position = 0
             for span in spans:
-                starts.append((position, self._voice(language, span.language)))
+                starts.append((position, self._voice(pair, span.language)))
                 position += len(span.text)
 
             def voice_of(at: int) -> PiperVoice:
@@ -142,10 +131,10 @@ class PiperVoices:
             words = self._word_times(text=text, ranges=ranges, rate=rate, length=len(samples), voice_of=voice_of)
         return Speech(pcm=from_float(samples, rate), words=tuple(words))
 
-    def speak_span(self, span: Span, language: str) -> Speech:
+    def speak_span(self, span: Span, pair: VoicePair) -> Speech:
         with self._lock:
-            rate = int(self._voice(language, language).config.sample_rate)
-            voice = self._voice(language, span.language)
+            rate = int(self._voice(pair, pair.language).config.sample_rate)
+            voice = self._voice(pair, span.language)
             text = span.text.strip()
             samples, span_rate, ranges = self._synthesize(text, voice)
             trimmed, cut = _trim(samples, span_rate)
@@ -201,18 +190,18 @@ class PiperVoices:
                 ranges = grouped
         return timing.timed(text=text, times_ms=[(ms(start), ms(end)) for start, end in ranges])
 
-    def _phoneme_text(self, spans: Sequence[Span], language: str) -> str:
-        """The sentence for the voice of ``language``: each span of another language as raw phonemes.
+    def _phoneme_text(self, spans: Sequence[Span], pair: VoicePair) -> str:
+        """The sentence for the voice of the sentence: each span of another language as raw phonemes.
 
-        The voice that the sentence language has for the span language makes the phonemes with its espeak
+        The voice that the pair has for the span language makes the phonemes with its espeak
         rules. It makes no sound. Piper reads ``[[ phonemes ]]`` in a text as phonemes.
         """
         text = ""
         for span in spans:
-            if span.language == language or span.language not in self._roles[language]:
+            if span.language == pair.language or span.language not in pair.voices:
                 text += span.text
                 continue
-            voice = self._voice(language, span.language)
+            voice = self._voice(pair, span.language)
             phonemes = "".join("".join(sentence) for sentence in voice.phonemize(span.text))
             phonemes = phonemes.strip().strip(_PHONEME_END).strip()
             text += f"[[ {phonemes} ]]" if phonemes else span.text

@@ -38,24 +38,12 @@ VOICE_MODE, TEXT_MODE = "voice", "text"      # the mode of an input: spoken or t
 
 
 @dataclass(frozen=True)
-class EntryKey:
-    """A stored entry. ``generation``: the number of the history file in the process. A new file after a damage
-    has a new generation, and its IDs start again."""
-    generation: int
-    id: int
-
-    def is_in_load(self, last: EntryKey) -> bool:
-        """The entry was in the history that ends with ``last``."""
-        return self.generation == last.generation and self.id <= last.id
-
-
-@dataclass(frozen=True)
 class Output:
     """One item for the user.
 
     ``mode``: the mode of an INPUT. ``original``: for a spoken input, the transcription before the guard.
     ``notice_kind``: the kind of a NOTICE of an agent.
-    ``entry`` gives the key of the history entry of the output, or None when the history store failed; it is
+    ``entry`` gives the ID of the history entry of the output, or None when the history store failed; it is
     None for an output without a history entry.
     ``spoken_text``: the text that the speech filters made for the speech of a reply or a notice; None:
     the channel ``voice`` speaks ``text``.
@@ -69,7 +57,7 @@ class Output:
     notice_kind: str | None = None
     command_id: str | None = None
     agent: str = ""
-    entry: asyncio.Future[EntryKey | None] | None = None
+    entry: asyncio.Future[int | None] | None = None
     spoken_text: str | None = None
 
     @property

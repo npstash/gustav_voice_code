@@ -1,0 +1,52 @@
+{% extends "page.html" %}
+{% from "fields.html" import value_field %}
+{% block title %}Service config{% endblock %}
+{% block content %}
+<h1>Service config</h1>
+{% if waiting %}
+<p class="notice">Changed settings that wait for a restart: {{ waiting }}. <a href="/admin/commands">Restart the service</a></p>
+{% endif %}
+{% for section in sections %}
+<section>
+<h2>{{ section.name }}{% if section.read_only %} <small>read only</small>{% endif %}</h2>
+<table>
+<thead><tr><th>Setting</th><th>Value</th><th>Default</th><th>Applies</th><th></th></tr></thead>
+<tbody>
+{% for item in section.settings %}
+<tr>
+<td><code>{{ item.key }}</code></td>
+<td data-label="Value"{% if not item.is_default %} class="changed"{% endif %}>{{ item.shown }}{% if item.waits %} <small>waits for a restart</small>{% endif %}</td>
+<td data-label="Default">{{ item.default }}</td>
+<td data-label="Applies">{{ "after a restart" if item.at_restart else "now" }}</td>
+<td>
+{% if item.read_only %}
+<small>read only</small>
+{% else %}
+<details>
+<summary>Edit</summary>
+<form method="post" action="/admin/config/set" class="stack">
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="key" value="{{ item.key }}">
+{{ value_field(item.kind, item.text, item.key) }}
+<button>Save</button>
+</form>
+{% if not item.is_default %}
+<form method="post" action="/admin/config/reset">
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="key" value="{{ item.key }}">
+<button>Back to default</button>
+</form>
+{% endif %}
+</details>
+{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+{% endfor %}
+<div hx-get="/admin/config/agents" hx-trigger="load">
+<p><a href="/admin/config/agents">Agent settings</a></p>
+</div>
+{% endblock %}

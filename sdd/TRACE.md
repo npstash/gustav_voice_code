@@ -19,6 +19,7 @@ None.
 | REQ-006 | gustav_voice_code | front end start | `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` |
 | REQ-007 | gustav_voice_code | transcriber | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` |
 | REQ-010 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
+| REQ-010 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
 | REQ-011 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-012 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-200 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
@@ -43,6 +44,7 @@ None.
 | REQ-145 | gustav_voice_code | segmenter | TRACE-OI-02 |
 | REQ-021 | gustav_voice_code | guard | `components/voice_client/src/gustav_voice_code_voice_client/guard.py` |
 | REQ-021 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
+| REQ-021 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
 | REQ-025 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-027 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-027 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
@@ -56,6 +58,11 @@ None.
 | REQ-154 | gustav_voice_code | multilingual | `components/voice_client/src/gustav_voice_code_voice_client/multilingual.py` |
 | REQ-154 | gustav_voice_code | engines | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` |
 | REQ-154 | gustav_voice_code | speech | `components/voice_client/src/gustav_voice_code_voice_client/speech.py` |
+| REQ-206 | gustav_voice_code | voice_client | `components/voice_client/src/gustav_voice_code_voice_client/languages.py` |
+| REQ-206 | gustav_voice_code | voice_client | `components/voice_client/config/languages.yaml` |
+| REQ-206 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
+| REQ-206 | gustav_voice_code | engines | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` |
+| REQ-206 | gustav_voice_code | speech | `components/voice_client/src/gustav_voice_code_voice_client/speech.py` |
 | REQ-197 | gustav_voice_code | speech filters | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters` |
 | REQ-197 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-197 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` |
@@ -83,25 +90,25 @@ None.
 | REQ-057 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
 | REQ-057 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` |
 | REQ-057 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
-| REQ-061 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
-| REQ-061 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
-| REQ-061 | gustav_voice_code | front end start | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` |
-| REQ-061 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
-| REQ-061 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` |
+| REQ-061 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
 | REQ-061 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/start.py` |
-| REQ-153 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-153 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
 | REQ-153 | gustav_voice_code | broker link | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-063 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
-| REQ-064 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-064 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-064 | gustav_voice_code | values | `components/admin_console/src/gustav_voice_code_admin_console/values.py` |
 | REQ-064 | gustav_voice_code | logs | `components/voice_client/src/gustav_voice_code_voice_client/logs.py` |
-| REQ-064 | gustav_voice_code | broker link | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
-| REQ-065 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-065 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-065 | gustav_voice_code | values | `components/admin_console/src/gustav_voice_code_admin_console/values.py` |
 | REQ-065 | gustav_voice_code | config | `components/voice_client/src/gustav_voice_code_voice_client/config.py` |
 | REQ-065 | gustav_voice_code | settings | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` |
-| REQ-066 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-066 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
 | REQ-066 | gustav_voice_code | broker link | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
-| REQ-068 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
-| REQ-068 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-068 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-068 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-205 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-205 | gustav_voice_code | sessions | `components/admin_console/src/gustav_voice_code_admin_console/sessions.py` |
+| REQ-205 | gustav_voice_code | web server | `components/voice_client/src/gustav_voice_code_voice_client/web.py` |
 | REQ-069 | host | — | `compose.yaml` |
 | REQ-152 | host | — | `compose.yaml` |
 | REQ-074 | host | — | `compose.yaml` |
@@ -141,6 +148,7 @@ None.
 | REQ-155 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-156 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
 | REQ-156 | gustav_voice_code | settings | `components/voice_client/src/gustav_voice_code_voice_client/settings.py` |
+| REQ-156 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-157 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
 | REQ-157 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
 | REQ-158 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
@@ -148,12 +156,14 @@ None.
 | REQ-138 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-138 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-140 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
-| REQ-140 | gustav_voice_code | state file | `components/voice_client/src/gustav_voice_code_voice_client/state.py` |
+| REQ-140 | gustav_voice_code | state | `components/voice_client/src/gustav_voice_code_voice_client/state.py` |
+| REQ-140 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
 | REQ-141 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
 | REQ-141 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-142 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-142 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
-| REQ-142 | gustav_voice_code | front end start | `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` |
+| REQ-142 | gustav_voice_code | state | `components/voice_client/src/gustav_voice_code_voice_client/state.py` |
+| REQ-142 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
 | REQ-159 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-159 | gustav_voice_code | voice_client | `components/voice_client/config/config.yaml` |
 | REQ-194 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
@@ -173,24 +183,44 @@ None.
 | REQ-162 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
 | REQ-162 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-163 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
-| REQ-163 | gustav_voice_code | state file | `components/voice_client/src/gustav_voice_code_voice_client/state.py` |
+| REQ-163 | gustav_voice_code | state | `components/voice_client/src/gustav_voice_code_voice_client/state.py` |
 | REQ-164 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-164 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
 | REQ-165 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | REQ-166 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/start.py` |
 | REQ-166 | gustav_voice_code | process | `components/process/src/gustav_voice_code_process/settings.py` |
-| REQ-167 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-166 | gustav_voice_code | front end start | `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` |
 | REQ-167 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-190 | gustav_voice_code | feedback | `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` |
 | REQ-190 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-192 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-192 | gustav_voice_code | feedback | `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` |
-| REQ-168 | gustav_voice_code | user store provider | `components/livekit_bot/src/gustav_voice_code_livekit_bot/users.py` |
-| REQ-168 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-168 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/users.py` |
+| REQ-168 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/accounts.py` |
+| REQ-168 | gustav_voice_code | database | `components/voice_client/src/gustav_voice_code_voice_client/database.py` |
+| REQ-168 | gustav_voice_code | database | `components/voice_client/src/gustav_voice_code_voice_client/schema.py` |
+| REQ-201 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/users.py` |
+| REQ-201 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/passwords.py` |
+| REQ-202 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
+| REQ-202 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
+| REQ-203 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/users.py` |
+| REQ-203 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
+| REQ-203 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
+| REQ-203 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
+| REQ-203 | gustav_voice_code | login endpoint | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` |
+| REQ-203 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-204 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/users.py` |
+| REQ-204 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
+| REQ-204 | gustav_voice_code | broker link | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
+| REQ-204 | gustav_voice_code | recording | `components/voice_client/src/gustav_voice_code_voice_client/recording.py` |
+| REQ-204 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
 | REQ-169 | gustav_voice_code | login endpoint | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` |
 | REQ-169 | gustav_voice_code | token maker | `components/livekit_bot/src/gustav_voice_code_livekit_bot/tokens.py` |
+| REQ-170 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/login_limit.py` |
+| REQ-170 | gustav_voice_code | users | `components/voice_client/src/gustav_voice_code_voice_client/users.py` |
+| REQ-170 | gustav_voice_code | web server | `components/voice_client/src/gustav_voice_code_voice_client/addresses.py` |
+| REQ-170 | gustav_voice_code | web server | `components/voice_client/src/gustav_voice_code_voice_client/web.py` |
 | REQ-170 | gustav_voice_code | login endpoint | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` |
-| REQ-170 | gustav_voice_code | login endpoint | `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` |
 | REQ-171 | gustav_voice_code | room link | `components/livekit_bot/src/gustav_voice_code_livekit_bot/rooms.py` |
 | REQ-172 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | REQ-173 | gustav_voice_code | audio in | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
@@ -206,6 +236,8 @@ None.
 | REQ-178 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |
 | REQ-178 | gustav_voice_code | menus | `components/discord_bot/src/gustav_voice_code_discord_bot/menus.py` |
 | REQ-178 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-207 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-207 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/messages.py` |
 | REQ-191 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | REQ-191 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/messages.py` |
 | REQ-195 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
@@ -214,6 +246,7 @@ None.
 | REQ-193 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | REQ-193 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/messages.py` |
 | REQ-183 | gustav_voice_code | history store | `components/voice_client/src/gustav_voice_code_voice_client/history.py` |
+| REQ-183 | gustav_voice_code | database | `components/voice_client/src/gustav_voice_code_voice_client/database.py` |
 | REQ-183 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-184 | gustav_voice_code | history reader | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | REQ-184 | gustav_voice_code | history store | `components/voice_client/src/gustav_voice_code_voice_client/history.py` |
@@ -230,6 +263,9 @@ None.
 | UI-02 | gustav_voice_code | requests | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
 | UI-03 | gustav_voice_code | logchannel | `components/discord_bot/src/gustav_voice_code_discord_bot/logchannel.py` |
 | UI-03 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
+| UI-05 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| UI-05 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/templates` |
+| UI-05 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/static` |
 
 ## 2. Open issues
 

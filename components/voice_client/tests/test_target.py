@@ -132,7 +132,7 @@ def engines() -> Engines:
                          noise_w=conf.get_float("feedback.speech_noise_w"))
     vad = SileroVad(plan.file(plan.vad_name(), ".onnx"), conf.get_float("segmenter.vad_threshold"))
     transcriber.load()
-    voices.load({name: plan.file(name, ".onnx") for name in plan.used_voices()}, plan.voice_roles())
+    voices.load({name: plan.file(name, ".onnx") for name in plan.used_voices()})
     vad.load()
     return Engines(conf, transcriber, voices, vad)
 
@@ -173,11 +173,12 @@ def test_reply_to_speech_time(engines: Engines, language: str) -> None:
     voices = engines.voices
     first = sentences(REPLY[language])[0]
     assert len(first.split()) <= 30 and len(REPLY[language].split()) >= 150
-    voices.speak("Start.", language)                      # warm-up
+    pair = LANGUAGE_SETTINGS.voice_pairs[language].pair(name=None)
+    voices.speak("Start.", pair)                          # warm-up
     times: list[float] = []
     for _ in range(5):
         started = time.monotonic()
-        voices.speak(sentences(REPLY[language])[0], language)
+        voices.speak(sentences(REPLY[language])[0], pair)
         times.append(time.monotonic() - started)
     median = sorted(times)[2]
     record(f"reply to speech {language}", {"first_sentence_words": len(first.split()), "median_s": round(median, 3),
@@ -200,14 +201,14 @@ def test_mixed_reply_to_speech_time(engines: Engines, language: str) -> None:
     voices = engines.voices
     words = WordfreqFrequency(LANGUAGES)
     words.load()
-    method = LANGUAGE_SETTINGS.sentences[language].method
+    pair = LANGUAGE_SETTINGS.voice_pairs[language].pair(name=None)
     assert any(part.language != language
-               for part in spans(text=MIXED[language], language=language, languages=voices.part_languages(language),
+               for part in spans(text=MIXED[language], language=language, languages=set(pair.voices),
                                  words=words, rules=LANGUAGE_SETTINGS.split))
 
     def start_s() -> tuple[float, int]:
         started = time.monotonic()
-        parts = sentence_parts(voices, words, MIXED[language], language, method, LANGUAGE_SETTINGS.split)
+        parts = sentence_parts(voices, words, MIXED[language], pair, LANGUAGE_SETTINGS.split)
         buffered = 0.0
         for make in parts:
             buffered += duration_s(make().pcm)
@@ -218,7 +219,7 @@ def test_mixed_reply_to_speech_time(engines: Engines, language: str) -> None:
     start_s()                                                           # warm-up
     times = [start_s()[0] for _ in range(5)]
     median = sorted(times)[2]
-    record(f"mixed reply to speech {language}", {"method": method, "parts": start_s()[1], "median_s": round(median, 3),
+    record(f"mixed reply to speech {language}", {"pair": pair.name, "method": pair.method, "parts": start_s()[1], "median_s": round(median, 3),
                                                  "max_s": round(max(times), 3)})
     assert median <= REPLY_TO_SPEECH_MAX
 

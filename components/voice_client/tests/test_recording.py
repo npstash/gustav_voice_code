@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import Output, OutputKind
-from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel, cleanup
+from gustav_voice_code_voice_client.recording import Recorder, RecordingChannel, cleanup, delete_user
 from gustav_voice_code_voice_client.timing import SpokenWord
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
@@ -28,7 +28,7 @@ KEY = "discord/user-1"          # the key of the conversation of the recorder
 
 
 def recorder(root: Path, values: Settings, conversation: str = KEY) -> Recorder:
-    return Recorder(root, lambda: values.enabled, lambda: "session-1", lambda: "chat-1", conversation=conversation,
+    return Recorder(root, conversation.rsplit("/", 1)[1], lambda: values.enabled, lambda: "session-1", lambda: "chat-1", conversation=conversation,
                     clock=lambda: values.now)
 
 
@@ -51,7 +51,7 @@ def test_a_recording_holds_the_audio_and_the_transcript_for_the_process_user_onl
     rec.input("discarded", "", "en", audio=AUDIO, raw_text="delete it")
     rec.input("input", "typed text", None)
     rec.output(Output(OutputKind.REPLY, "Pushed.", "en"))
-    assert rec.current is not None and re.fullmatch(r"20261130-\d{6}_[0-9a-f]{6}", rec.current)
+    assert rec.current is not None and re.fullmatch(r"user-1/20261130-\d{6}_[0-9a-f]{6}", rec.current)
     folder = tmp_path / "recordings" / rec.current
     assert sorted(p.name for p in folder.iterdir()) == ["0001.wav", "0002.wav", "transcript.jsonl"]
     with wave.open(str(folder / "0001.wav"), "rb") as audio:
@@ -77,13 +77,18 @@ def test_nothing_is_recorded_without_a_connection_or_when_the_recording_is_off(t
     rec.start()
     rec.input("input", "off", "en", audio=AUDIO)
     assert not (tmp_path / "recordings").exists()
-    values.enabled = True                                   # applies at once, in the same recording
+    values.enabled = True                                   # applies from the next voice connection
+    rec.input("input", "still off", "en", audio=AUDIO)
+    assert not (tmp_path / "recordings").exists()
+    rec.start()
     rec.input("input", "on", "en", audio=AUDIO)
+    values.enabled = False                                  # the open recording goes on
+    rec.input("input", "still on", "en", audio=AUDIO)
     assert rec.current is not None
-    assert [e["text"] for e in lines(tmp_path / "recordings" / rec.current)] == ["on"]
+    assert [e["text"] for e in lines(tmp_path / "recordings" / rec.current)] == ["on", "still on"]
     rec.end()
     rec.input("input", "after the end", "en")
-    assert len(list((tmp_path / "recordings").iterdir())) == 1
+    assert len(list((tmp_path / "recordings" / "user-1").iterdir())) == 1
 
 
 def make_recording(root: Path, name: str, size: int) -> None:
@@ -97,17 +102,18 @@ def test_cleanup_deletes_old_recordings_then_the_oldest_above_the_size_and_never
     values.storage_max_mb = 1.2
     mb = 1024 * 1024
     make_recording(root, "20261020-100000_aaaaaa", 10)          # 41 days old: deleted by the age
-    make_recording(root, "20261125-100000_bbbbbb", mb // 2)     # deleted by the size
-    make_recording(root, "20261128-100000_cccccc", mb // 2)
+    make_recording(root, "user-2/20261125-100000_bbbbbb", mb // 2)     # deleted by the size
+    make_recording(root, "user-1/20261128-100000_cccccc", mb // 2)
     (root / "notes").mkdir()                                    # not a recording folder: kept
     rec = recorder(root, values)
     rec.start()
     rec.input("input", "now", "en", audio=b"\x00" * (mb // 2))
     current = rec.current
-    assert clean(root, values, rec) == ["20261020-100000_aaaaaa", "20261125-100000_bbbbbb"]
-    assert sorted(p.name for p in root.iterdir()) == sorted(["20261128-100000_cccccc", "notes", str(current)])
+    assert clean(root, values, rec) == ["20261020-100000_aaaaaa", "user-2/20261125-100000_bbbbbb"]
+    assert sorted(p.name for p in root.iterdir()) == ["notes", "user-1", "user-2"]
+    assert sorted(f"user-1/{p.name}" for p in (root / "user-1").iterdir()) == ["user-1/20261128-100000_cccccc", current]
     values.storage_max_mb = 0.1                                 # a current recording is never deleted
-    assert clean(root, values, rec) == ["20261128-100000_cccccc"]
+    assert clean(root, values, rec) == ["user-1/20261128-100000_cccccc"]
     assert (root / str(current)).is_dir()
     values.now = NOW + 40 * DAY
     rec.end()
@@ -137,6 +143,15 @@ def test_cleanup_deletes_a_folder_of_an_earlier_version_only_by_its_age(tmp_path
     make_recording(legacy, "20261128-100000_bbbbbb", 4096)      # above the size, not old: kept
     assert clean(root, values, legacy_root=legacy) == ["20261020-100000_aaaaaa"]
     assert [p.name for p in legacy.iterdir()] == ["20261128-100000_bbbbbb"]
+
+
+def test_the_recordings_of_a_deleted_user_go(tmp_path: Path) -> None:
+    root = tmp_path / "recordings"
+    make_recording(root, "user-1/20261128-100000_aaaaaa", 10)
+    make_recording(root, "user-2/20261128-100000_bbbbbb", 10)
+    delete_user(root=root, user_id="user-1")
+    delete_user(root=root, user_id="user-1")                    # a second try finds nothing
+    assert [p.name for p in root.iterdir()] == ["user-2"]
 
 
 def test_the_channel_recording_writes_each_output_with_a_text(tmp_path: Path) -> None:

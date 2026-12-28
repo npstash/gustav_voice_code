@@ -19,7 +19,7 @@ class RunningFrontEnd(Protocol):
     """A front end of the process."""
 
     async def run(self) -> int:
-        """Run until the front end ends. Return its exit code: 0, 1 for an error, 3 for a restart."""
+        """Run until the front end ends. Return its exit code: 0, or 1 for an error."""
         ...
 
     async def stop(self) -> None:
@@ -41,6 +41,11 @@ class FrontEndStart(Protocol):
         ...
 
     @property
+    def needs_web_server(self) -> bool:
+        """The front end cannot work without the web server of the process."""
+        ...
+
+    @property
     def validators(self) -> Mapping[str, cfg.Validator]:
         """The validators of the keys of the front end."""
         ...
@@ -57,10 +62,9 @@ class FrontEndStart(Protocol):
         """Raise ConfigError for a configuration with which the front end cannot start."""
         ...
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
-             alone: bool) -> RunningFrontEnd:
+    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
         """Make the front end. It opens its conversations with ``client`` only when it runs: the process loads
-        the models first. ``alone``: no other front end is on."""
+        the models first."""
         ...
 
 

@@ -1,7 +1,7 @@
 """The recordings of the conversations, for debugging.
 
 A recording is one period with a voice connection of a conversation: from ``start`` to ``end``. Its folder
-``<UTC yyyymmdd-HHMMSS>_<id>/`` holds the audio of each input (``0001.wav``…, 16 kHz mono PCM16)
+``<user ID>/<UTC yyyymmdd-HHMMSS>_<id>/`` holds the audio of each input (``0001.wav``…, 16 kHz mono PCM16)
 and ``transcript.jsonl``: one JSON line for each input and each output, and one for the words of each speech
 that ended. The folder is made at the first entry. Only the process user can read the files. ``cleanup`` deletes old recordings.
 """
@@ -37,31 +37,35 @@ _NAME = re.compile(r"^(\d{8}-\d{6})_[0-9a-f]+$")
 class Recorder:
     """Write the entries of the current recording of one conversation.
 
-    ``enabled`` is read at each use: a change applies at once. ``conversation`` is the key of the conversation.
+    ``root`` is the folder of all recordings. ``enabled`` is read at the start of a recording. ``conversation`` is
+    the key of the conversation.
     """
 
-    def __init__(self, root: Path, enabled: Callable[[], bool], agent_session: Callable[[], str | None],
+    def __init__(self, root: Path, user_id: str, enabled: Callable[[], bool], agent_session: Callable[[], str | None],
                  agent_chat: Callable[[], str | None], *, conversation: str,
                  clock: Callable[[], float] = time.time):
         self.root = root
+        self.user_id = user_id
         self.conversation = conversation
         self._enabled = enabled
         self._agent_session = agent_session
         self._agent_chat = agent_chat
         self._clock = clock
         self._name: str | None = None
+        self._active = False
         self._audio_count = 0
 
     @property
     def current(self) -> str | None:
-        """The folder name of the current recording; None without a voice connection."""
-        return self._name
+        """The folder of the current recording in ``root``; None without a voice connection."""
+        return f"{self.user_id}/{self._name}" if self._name is not None else None
 
     def start(self) -> None:
         """A new recording starts: the conversation got a voice connection."""
         stamp = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y%m%d-%H%M%S")
         self._name = f"{stamp}_{secrets.token_hex(3)}"
         self._audio_count = 0
+        self._active = self._enabled()
 
     def end(self) -> None:
         self._name = None
@@ -114,11 +118,13 @@ class Recorder:
                              "spoken_words": [word.to_json() for word in words], "complete": complete})
 
     def _folder(self) -> Path | None:
-        if self._name is None or not self._enabled():
+        if self._name is None or not self._active:
             return None
-        folder = self.root / self._name
+        parent = self.root / self.user_id
+        folder = parent / self._name
         if not folder.is_dir():
             self.root.mkdir(mode=FOLDER_MODE, parents=True, exist_ok=True)
+            parent.mkdir(mode=FOLDER_MODE, exist_ok=True)
             folder.mkdir(mode=FOLDER_MODE, exist_ok=True)
             log.info("Recording of %s: %s", self.conversation, folder)
         return folder
@@ -133,19 +139,28 @@ class Recorder:
 
 
 def _folders(root: Path) -> list[tuple[float, str, int]]:
-    """The recordings of a folder: start time, name and size of each one, the oldest first."""
+    """The recordings below a folder: start time, path in the folder and size of each one, the oldest first. A
+    recording is in the folder of its user, or directly in ``root``."""
     found: list[tuple[float, str, int]] = []
     if not root.is_dir():
         return found
-    for folder in root.iterdir():
+    for folder in [*root.iterdir(), *root.glob("*/*")]:
         match = _NAME.match(folder.name)
-        if not folder.is_dir() or match is None:
+        if match is None or not folder.is_dir():
             continue
         started = datetime.strptime(match.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=UTC).timestamp()
         size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
-        found.append((started, folder.name, size))
+        found.append((started, str(folder.relative_to(root)), size))
     found.sort()
     return found
+
+
+def delete_user(root: Path, user_id: str) -> None:
+    """Delete the recordings of a user. Raise OSError when a file stays."""
+    folder = root / user_id
+    if folder.is_dir():
+        shutil.rmtree(folder)
+        log.info("Recording: deleted the recordings of the user %s", user_id)
 
 
 def cleanup(root: Path, *, retention_days: float, storage_max_mb: float, current: Collection[str],
@@ -155,7 +170,7 @@ def cleanup(root: Path, *, retention_days: float, storage_max_mb: float, current
     current recordings of the conversations.
 
     ``legacy_root`` holds the folders of an earlier version: they are deleted only by their age.
-    Return the names of the deleted recordings.
+    Return the paths of the deleted recordings in their root folder.
     """
     limit = (time.time() if now is None else now) - retention_days * 86400
     recordings = _folders(root=root)

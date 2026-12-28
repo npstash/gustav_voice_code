@@ -1,0 +1,78 @@
+{% extends "page.html" %}
+{% block title %}Users{% endblock %}
+{% macro hidden(account) %}
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="user_id" value="{{ account.user_id }}">
+{% endmacro %}
+{% block content %}
+<h1>Users</h1>
+<table>
+<thead><tr><th>Username</th><th>Type</th><th>Discord login</th><th>Connection</th><th>Last login (UTC)</th><th></th></tr></thead>
+<tbody>
+{% for row in rows %}
+{% set account = row.account %}
+<tr>
+<td>{{ account.username }}</td>
+<td data-label="Type">{{ "administrator" if account.administrator else "user" }}</td>
+<td data-label="Discord login">{{ "on" if account.discord else "off" }}</td>
+<td data-label="Connection">{% if account.deleting %}locked: the deletion waits for the Agent Broker{% else %}{{ row.connections | join(", ") or "none" }}{% endif %}</td>
+<td data-label="Last login (UTC)">{{ account.last_login.strftime("%Y-%m-%d %H:%M") if account.last_login else "never" }}</td>
+<td>
+{% if not account.deleting %}
+<details>
+<summary>Edit</summary>
+{% if not account.fixed %}
+<form method="post" action="/admin/users/type">
+{{ hidden(account) }}
+<input type="hidden" name="administrator" value="{{ 'false' if account.administrator else 'true' }}">
+<button>{{ "Make a user" if account.administrator else "Make an administrator" }}</button>
+</form>
+{% endif %}
+<form method="post" action="/admin/users/discord">
+{{ hidden(account) }}
+<input type="hidden" name="discord" value="{{ 'false' if account.discord else 'true' }}">
+<button>{{ "Discord login off" if account.discord else "Discord login on" }}</button>
+</form>
+<form method="post" action="/admin/users/end">
+{{ hidden(account) }}
+<button>End the sessions</button>
+</form>
+<form method="post" action="/admin/users/password" class="stack">
+{{ hidden(account) }}
+<label>New password <input name="password" type="password" autocomplete="new-password" required></label>
+<button>Set the password</button>
+</form>
+{% if not account.fixed %}
+<form method="post" action="/admin/users/delete" class="stack">
+{{ hidden(account) }}
+<label>Type {{ account.username }} to delete the user with all data <input name="confirm" autocomplete="off" autocapitalize="none" required></label>
+<button class="danger">Delete</button>
+</form>
+{% endif %}
+</details>
+{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<section>
+<h2>Add a user</h2>
+<form method="post" action="/admin/users/add" class="stack">
+<input type="hidden" name="token" value="{{ token }}">
+<label>Username <input name="username" autocomplete="off" autocapitalize="none" pattern="[a-z0-9_\-]{1,32}" title="{{ username_hint }}" required></label>
+<label>Password <input name="password" type="password" autocomplete="new-password" required></label>
+<label>Type <select name="administrator"><option value="false">user</option><option value="true">administrator</option></select></label>
+<label>Discord login <select name="discord"><option value="false">off</option><option value="true">on</option></select></label>
+<small>Discord login: the Discord bot can log in this user without a password.</small>
+<button>Add</button>
+</form>
+</section>
+<section>
+<h2>Open deletions</h2>
+<p>The Agent Broker repeats these deletions until the agent confirms them.</p>
+<div hx-get="/admin/users/deletions" hx-trigger="load">
+<p><a href="/admin/users/deletions">Open deletions</a></p>
+</div>
+</section>
+{% endblock %}

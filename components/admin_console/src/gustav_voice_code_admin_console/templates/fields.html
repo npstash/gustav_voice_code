@@ -1,0 +1,17 @@
+{# The form field of a value. #}
+{% macro value_field(kind, text, label) %}
+{% if kind == "flag" %}
+<select name="value" aria-label="{{ label }}">
+{% for option in ["true", "false"] %}
+<option{% if option == text %} selected{% endif %}>{{ option }}</option>
+{% endfor %}
+</select>
+{% elif kind == "line" %}
+<input name="value" value="{{ text }}" aria-label="{{ label }}">
+{% else %}
+<textarea name="value" rows="{{ [[text.count('\n') + 2, 3] | max, 20] | min }}" aria-label="{{ label }}">
+{{ text }}</textarea>
+{% if kind == "list" %}<small>One item in each line.</small>{% endif %}
+{% if kind == "mapping" %}<small>YAML: one “name: value” in each line.</small>{% endif %}
+{% endif %}
+{% endmacro %}

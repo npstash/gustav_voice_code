@@ -8,6 +8,7 @@ import pytest
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import settings
+from gustav_voice_code_voice_client.jsontypes import JsonValue
 
 
 def test_the_agent_client_loads_no_discord_and_no_audio_library() -> None:
@@ -21,7 +22,7 @@ def test_the_agent_client_loads_no_discord_and_no_audio_library() -> None:
 
 @pytest.mark.parametrize("own_folders", [False, True], ids=["default", "xdg"])
 def test_the_files_are_in_the_xdg_folders_of_the_process_user(tmp_path: Path, own_folders: bool) -> None:
-    names = ("LOCAL_CONFIG", "LANGUAGES_FILE", "LOG_FILE", "STATE_FILE", "HISTORY_FILE", "RECORDINGS_DIR",
+    names = ("LOCAL_CONFIG", "LANGUAGES_FILE", "LOG_FILE", "RECORDINGS_DIR",
              "LEGACY_RECORDINGS_DIR", "MODELS_DIR")
     folders = {"XDG_CONFIG_HOME": tmp_path / "c", "XDG_STATE_HOME": tmp_path / "s", "XDG_CACHE_HOME": tmp_path / "k"}
     environment = {name: value for name, value in os.environ.items() if name not in folders}
@@ -40,8 +41,6 @@ def test_the_files_are_in_the_xdg_folders_of_the_process_user(tmp_path: Path, ow
         config / app / "local.yaml",
         config / app / "languages.yaml",
         state / app / "logs" / "gustav_voice_code.log",
-        state / app / "state" / "agents.json",
-        state / app / "state" / "history.sqlite",
         state / app / "recordings",
         state / app / "sessions",
         cache / app / "models",
@@ -55,7 +54,7 @@ def test_committed_configuration_loads() -> None:
     assert conf.get_str("server.client_id") == "voice_code"
     agents = settings.agent_settings(conf.get_str, conf.get)
     assert conf.get_str("agents.default") == "claude"
-    assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
+    assert agents.model_of("claude") == "default"
     assert agents.kits == ("https://github.com/npstash/maya-agent-kit",)
     assert agents.instructions.startswith("Rules for voice mode. Apply them to each reply to a command marked [Voice mode].")
     assert "- Use a list for 3 or more items, steps or facts." in agents.instructions
@@ -69,12 +68,12 @@ def test_committed_configuration_loads() -> None:
 
 def test_agent_settings_of_each_agent(tmp_path: Path) -> None:
     local = tmp_path / "local.yaml"
-    local.write_text("agents:\n  workspaces: {opencode: other}\n  models: {opencode: cloudflare/x}\n",
+    local.write_text("agents:\n  models: {opencode: cloudflare/x}\n",
                      encoding="utf-8")
     conf = settings.load(settings.CONFIG_FILE, local)
     agents = settings.agent_settings(conf.get_str, conf.get)
-    assert (agents.workspace_of("opencode"), agents.model_of("opencode")) == ("other", "cloudflare/x")
-    assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
+    assert agents.model_of("opencode") == "cloudflare/x"
+    assert agents.model_of("claude") == "default"
     local.write_text("agents:\n  models: {opencode: ''}\n", encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match="agents.models"):
         settings.load(settings.CONFIG_FILE, local)
@@ -168,10 +167,41 @@ def test_keys_that_apply_at_once_and_after_a_restart() -> None:
 
 
 def test_local_values_of_the_machine(tmp_path: Path) -> None:
-    """local values replace the defaults; menus write only the local file."""
+    """local values replace the defaults; the console writes only the local file."""
     local = tmp_path / "local.yaml"
     local.write_text("server:\n  reconnect_s: 9\nold_section:\n  enabled: true\n", encoding="utf-8")
     conf = settings.load(settings.CONFIG_FILE, local)
     assert conf.get("server.reconnect_s") == 9 and conf.unknown_keys == ["old_section.enabled"]
     conf.set("guard.enabled", True)
     assert "guard:" in local.read_text(encoding="utf-8")
+    conf.set("server.reconnect_s", 7)
+    assert conf.reset("server.reconnect_s") == 5 == conf.get("server.reconnect_s")       # back to the default
+    assert "server:" not in local.read_text(encoding="utf-8") and "guard:" in local.read_text(encoding="utf-8")
+    assert "old_section:" in local.read_text(encoding="utf-8")
+    assert conf.reset("server.reconnect_s") == 5                                         # it has no local value
+
+
+def test_a_mapping_without_a_default_entry_is_one_value(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    conf = settings.load(settings.CONFIG_FILE, local)
+    assert ("agents.models", {}) in conf.default_items() and conf.default("agents.models") == {}
+    conf.set("agents.models", {"opencode": "x", "claude": "y"})
+    again = settings.load(settings.CONFIG_FILE, local)
+    assert again.get("agents.models") == {"opencode": "x", "claude": "y"}
+    assert ("agents.models", {}) in again.default_items()
+    again.reset("agents.models")
+    assert settings.load(settings.CONFIG_FILE, local).get("agents.models") == {}
+
+
+@pytest.mark.parametrize(("key", "wrong", "right"), [
+    ("debug.recording.users", ["Not A Name"], ["owner"]),
+    ("accounts.password_character_types", ["vowel"], ["digit", "symbol"]),
+    ("accounts.password_min", 0, 8),
+    ("accounts.password_refuse_username", "yes", False),
+    ("web.trusted_proxies", ["0.0.0.0/0"], ["172.18.0.0/16"]),
+    ("web.listen", [], ["127.0.0.1"]),
+    ("web.port", 70000, 38447)])
+def test_the_values_of_the_users_and_of_the_web_server_are_checked(key: str, wrong: JsonValue, right: JsonValue) -> None:
+    with pytest.raises(cfg.ConfigError):
+        settings.VALIDATORS[key](wrong)
+    settings.VALIDATORS[key](right)

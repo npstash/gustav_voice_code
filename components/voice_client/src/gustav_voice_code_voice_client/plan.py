@@ -39,13 +39,10 @@ class ModelPlan:
         """The voices that exist for a language. Each of them is downloaded or copied."""
         return list(self.languages.voices[language])
 
-    def voice_roles(self) -> dict[str, dict[str, str]]:
-        """For each sentence language: the voice of each part language."""
-        return {sentence: dict(voices.voices) for sentence, voices in self.languages.sentences.items()}
-
     def used_voices(self) -> list[str]:
-        """The voices that a sentence language uses. Only these load into memory."""
-        return list(dict.fromkeys(name for roles in self.voice_roles().values() for name in roles.values()))
+        """The voices of all voice pairs. Only these load into memory."""
+        return list(dict.fromkeys(name for pairs in self.languages.voice_pairs.values()
+                                  for pair in pairs.pairs.values() for name in pair.voices.values()))
 
     def vad_name(self) -> str:
         return self._str("vad.model")

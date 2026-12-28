@@ -18,7 +18,7 @@ NAME = "discord"
 
 class DiscordFrontEnd:
     """The running Discord front end. The log lines of the process wait in ``channel_log`` from the start.
-    ``run`` makes the bot: the bot opens its conversation only then, after the models are in memory."""
+    ``run`` makes the bot: the bot logs in its user only then, after the models are in memory."""
 
     def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore):
         self._client = client
@@ -49,6 +49,7 @@ class DiscordStart:
 
     name = NAME
     config_file: Path = bot_settings.CONFIG_FILE
+    needs_web_server = False
     validators: Mapping[str, cfg.Validator] = bot_settings.VALIDATORS
 
     def applies_at_restart(self, key: str) -> bool | None:
@@ -58,11 +59,10 @@ class DiscordStart:
         return [bot_settings.bot_token(conf)]
 
     def check(self, conf: cfg.ConfigFile) -> None:
-        """An empty DISCORD_USER, or one that is not a user ID of the Agent Broker, stops the start."""
-        bot_settings.user(conf=conf)
+        """A missing DISCORD_USER, Discord ID or allowed Discord user stops the start."""
+        bot_settings.check_front_end(conf=conf)
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
-             alone: bool) -> RunningFrontEnd:
+    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
         front = DiscordFrontEnd(client=client, creds=creds, store=store)
         # The log lines of the process go also to the log channel, at the levels of their components.
         logs.add_handler(handler=front.channel_log, by_level=True)

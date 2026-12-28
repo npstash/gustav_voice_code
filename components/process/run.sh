@@ -17,11 +17,13 @@ venv() {
     # The bytecode caches of each Python of the runtime go into .local_assets/.
     .venv/bin/python -c 'import pathlib, sys, sysconfig; pathlib.Path(sysconfig.get_paths()["purelib"], "local-assets-pycache.pth").write_text(f"import sys; sys.pycache_prefix = {sys.argv[1]!r}\n")' "$dir/.local_assets/pycache" || return 1
     if ! cmp -s requirements.txt .venv/requirements.txt 2>/dev/null \
-        || ! cmp -s ../voice_client/pyproject.toml .venv/voice_client-pyproject.toml 2>/dev/null; then
+        || ! cmp -s ../voice_client/pyproject.toml .venv/voice_client-pyproject.toml 2>/dev/null \
+        || ! cmp -s ../admin_console/pyproject.toml .venv/admin_console-pyproject.toml 2>/dev/null; then
         .venv/bin/python -m pip install --quiet --upgrade pip || return 1
         .venv/bin/python -m pip install --quiet -r requirements.txt || return 1
         cp requirements.txt .venv/requirements.txt
         cp ../voice_client/pyproject.toml .venv/voice_client-pyproject.toml
+        cp ../admin_console/pyproject.toml .venv/admin_console-pyproject.toml
     fi
 }
 

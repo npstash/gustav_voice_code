@@ -2,3 +2,5 @@
 pytest==9.1.1
 pytest-cov==7.0.0
 mypy==1.20.2
+# The PostgreSQL server of the tests: voice_client/tests/postgres_server.py starts its binaries.
+pixeltable-pgserver==0.7.2

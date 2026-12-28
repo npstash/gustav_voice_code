@@ -3,13 +3,16 @@
 pytest makes --basetemp without its parent folder. .local_assets/ is gitignored, so a
 new clone has no such folder. Make the parent folder before the first test.
 
-maya-creds gives one store and one preload to each process. The fixture ``store`` makes the fake store one time
-and preloads each secret of the tests, as the start of a process does.
+maya-creds gives one store and one preload to each process. The fixture ``credential_store`` makes the fake store
+one time and preloads each secret of the tests, as the start of a process does. The fixture ``store`` gives it with
+an empty database.
 """
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from maya_creds import CredentialStore, CredentialStoreFactory
+from postgres_server import Current, PostgresServer
 from secrets_rig import FAKE_SECRETS, SECRET_VALUES, VAULT
 
 from gustav_voice_code_voice_client import credentials
@@ -25,7 +28,31 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(scope="session")
-def store() -> CredentialStore:
+def credential_store() -> CredentialStore:
     made = CredentialStoreFactory.fake(secrets=FAKE_SECRETS)
     credentials.preload(made, VAULT, [ref for ref, _ in SECRET_VALUES])
     return made
+
+
+@pytest.fixture(scope="session")
+def postgres(tmp_path_factory: pytest.TempPathFactory) -> Iterator[PostgresServer]:
+    """The PostgreSQL server of the test process."""
+    server = PostgresServer(folder=tmp_path_factory.mktemp("postgres") / "data")
+    server.create()
+    Current.server = server
+    yield server
+    Current.server = None
+    server.stop()
+
+
+@pytest.fixture
+def database(postgres: PostgresServer) -> PostgresServer:
+    """The PostgreSQL server with an empty database."""
+    postgres.clear()
+    return postgres
+
+
+@pytest.fixture
+def store(credential_store: CredentialStore, database: PostgresServer) -> CredentialStore:
+    """The credential store for a voice client. Its database is empty."""
+    return credential_store

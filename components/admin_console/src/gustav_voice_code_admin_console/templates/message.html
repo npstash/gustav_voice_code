@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{% if wait_s is not none %}<meta http-equiv="refresh" content="{{ wait_s }};url=/admin/login">{% endif %}{% endblock %}
+{% block body %}
+<main class="narrow">
+<h1>{{ title }}</h1>
+<p>{{ text }}</p>
+<p><a href="/admin/config">Open the console</a></p>
+</main>
+{% endblock %}

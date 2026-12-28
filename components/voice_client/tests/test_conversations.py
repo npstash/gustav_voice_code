@@ -10,16 +10,18 @@ from pathlib import Path
 import pytest
 from gustav_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_creds import CredentialStore
-from voice_rig import FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
+from voice_rig import USER_PASSWORD, FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
 from gustav_voice_code_voice_client import settings
 from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, TRANSCRIBING, WORKING, SpeechOff, UnknownEntry
-from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.conversation import Conversation
 from gustav_voice_code_voice_client.history import HistoryEntry
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue, clean_text
-from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, EntryKey, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client.outputs import TEXT_MODE, Delivery, Output, OutputKind, Outputs
+from gustav_voice_code_voice_client.languages import VoicePair
 from gustav_voice_code_voice_client.speech import Speech
+from gustav_voice_code_voice_client.state import ConversationState
+from gustav_voice_code_voice_client.users import SessionEndedError
 
 OWNER, GUEST = "user-1", "user-2"
 
@@ -42,26 +44,98 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[Rig], Awaita
     asyncio.run(main())
 
 
-def state_entries(tmp_path: Path) -> JsonObject:
-    data = json.loads((tmp_path / "state" / "agents.json").read_text(encoding="utf-8"))
-    entries = data["conversations"]
-    assert isinstance(entries, dict)
-    return entries
-
-
 def test_the_same_front_end_and_user_get_the_same_conversation(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: Rig) -> None:
         discord, front = await rig.open("discord", OWNER)
-        again = rig.client.open_conversation(front_end="discord", user=OWNER, front=front, administrator=False)
+        again, _ = await rig.open("discord", OWNER)
         app, _ = await rig.open("livekit", OWNER)
-        assert again is discord and app is not discord
-        assert not discord.administrator                     # an open conversation takes the new flag
-        assert [c.key for c in rig.client.conversations()] == [f"discord/{OWNER}", f"livekit/{OWNER}"]
+        user_id = rig.user_id(OWNER)
+        assert again is discord and app is not discord and discord.front is front
+        assert [c.key for c in rig.client.conversations()] == [f"discord/{user_id}", f"livekit/{user_id}"]
         assert discord.agents.session_id != app.agents.session_id    # two conversations never share a session
-        assert {str(s["user"]) for s in rig.broker.sessions.values()} == {OWNER}
-        with pytest.raises(ConfigError, match="is not a user ID"):
-            rig.client.open_conversation(front_end="livekit", user="Not A User", front=front)
+        assert {str(s["user_id"]) for s in rig.broker.sessions.values()} == {user_id}
+        assert (discord.username, discord.user_id) == (OWNER, user_id)
         assert len(rig.client.conversations()) == 2
+
+    run(tmp_path, store, scenario)
+
+
+# --- the session of the user ---------------------------------------------------------------------------------------
+
+def test_a_conversation_needs_a_session_of_its_front_end(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        await rig.account(username=OWNER, discord=True)
+        session = await rig.login(front_end="discord", username=OWNER)
+        for session_id, front_end in (("unknown", "livekit"), ("", "livekit"), (session.id, "livekit")):
+            with pytest.raises(SessionEndedError):
+                rig.client.open_conversation(session_id=session_id, front_end=front_end, front=FakeFront())
+        assert rig.client.conversations() == []
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_end_of_the_session_ends_the_connection_and_a_new_login_goes_on(tmp_path: Path,
+                                                                           store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, front = await rig.open("livekit", OWNER, history=True)
+        assert await app.typed(OWNER, "run the tests", TEXT_MODE)
+        await wait_listening(app)
+        agent_session, chat = app.agents.session_id, app.agents.chat_id
+        commands = len(rig.broker.commands)
+        rig.client.users.end_sessions(user_id=app.user_id, reason="the test")
+        assert front.session_ends == ["the test"] and not app.connected and not app.has_session
+        for operation in (app.start_connection, lambda: app.typed(OWNER, "no session", TEXT_MODE)):
+            with pytest.raises(SessionEndedError):
+                operation()
+        with pytest.raises(SessionEndedError):
+            await app.last_entries(count=5)
+        with pytest.raises(SessionEndedError):
+            await app.list_settings()
+        with pytest.raises(SessionEndedError):
+            await app.change_setting(name="guard_phrase", value="x")
+        with pytest.raises(SessionEndedError):
+            await app.change_password(current=USER_PASSWORD, new="another password")
+        assert not app.utterance(OWNER, UTTERANCE)
+        await asyncio.sleep(0.1)
+        assert len(rig.broker.commands) == commands
+
+        again, _ = await rig.open("livekit", OWNER)
+        assert again is app and app.connected and app.has_session
+        assert (app.agents.session_id, app.agents.chat_id) == (agent_session, chat)
+        assert await app.typed(OWNER, "go on", TEXT_MODE)
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_end_of_an_earlier_session_does_not_end_the_conversation(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, front = await rig.open("livekit", OWNER)
+        first, = rig.client.users.sessions(user_id=app.user_id)
+        await rig.open("livekit", OWNER)
+        rig.client.users.logout(session=first)
+        assert front.session_ends == [] and app.connected and app.has_session
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_deleted_user_loses_its_conversations_its_recordings_and_its_data_at_the_agents(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, front = await rig.open("livekit", OWNER, history=True)
+        guest, _ = await rig.open("livekit", GUEST, history=True)
+        for conversation in (app, guest):
+            assert await conversation.typed("7", "run the tests", TEXT_MODE)
+            await wait_listening(conversation)
+        user_id, other_id = app.user_id, guest.user_id
+        assert {p.name for p in (tmp_path / "recordings").iterdir()} == {user_id, other_id}
+        await rig.client.users.delete(user_id=user_id)
+        assert front.session_ends == ["the user is deleted"]
+        await until(lambda: rig.client.users.account(user_id=user_id) is None)
+        assert rig.client.conversations() == [guest] and guest.has_session
+        assert {p.name for p in (tmp_path / "recordings").iterdir()} == {other_id}
+        assert {str(chat["user_id"]) for chat in rig.broker.chats.values()} == {other_id}
+        assert {str(session["user_id"]) for session in rig.broker.sessions.values()} == {other_id}
+        assert not any(owner == user_id for owner, _ in rig.broker.workspaces)
 
     run(tmp_path, store, scenario)
 
@@ -124,13 +198,16 @@ def test_each_conversation_has_its_own_language_agent_and_state_entry(tmp_path: 
         await app.agents.select_agent("opencode")
         await app.agents.wait_state(lambda s: s is not None, 5)
         assert (app.agent, discord.agent) == ("opencode", "claude")
-        entries = state_entries(tmp_path)
-        assert entries[discord.key] == {"agent": None, "sessions": {"claude": discord.agents.session_id}}
-        app_entry = entries[app.key]
-        assert isinstance(app_entry, dict) and app_entry["agent"] == "opencode"
-        app_sessions = app_entry["sessions"]
-        assert isinstance(app_sessions, dict)
-        assert set(app_sessions) == {"claude", "opencode"}               # one agent session for each agent it used
+        stored = {}
+        for conversation in (discord, app):
+            state = ConversationState(database=rig.client.database, front_end=conversation.front_end,
+                                      user_id=conversation.user_id)
+            await state.load()
+            stored[conversation.key] = state
+        assert (stored[discord.key].agent, stored[discord.key].sessions) == (
+            None, {"claude": discord.agents.session_id})
+        assert stored[app.key].agent == "opencode"
+        assert set(stored[app.key].sessions) == {"claude", "opencode"}   # one agent session for each agent it used
         assert app.agent_state is not None and app.agent_chat is not None and app_front.agent_changes > 0
 
     run(tmp_path, store, scenario)
@@ -253,18 +330,11 @@ def test_an_error_log_line_is_a_status_of_each_conversation_of_an_administrator_
         await rig.client.link.dispatch(LogEvent("claude", "api", LogLevel.WARNING, "t", "only a warning"))
         assert discord.feedback.latest_status == status
 
-        # The flag is read when the line comes.
-        flag = [True]
-        late = rig.client.open_conversation(front_end="livekit", user="user-4", front=FakeFront(),
-                                            administrator=True, read_administrator=lambda: flag[0])
-        await late.start()
+        # The account type is read when the line comes.
+        app.feedback.drop_cues()
+        await rig.client.users.set_administrator(user_id=app.user_id, administrator=False)
         await rig.client.link.dispatch(line)
-        assert late.feedback.latest_status == status
-        late.feedback.drop_cues()
-        flag[0] = False
-        assert late.administrator                                        # the front end did not set it yet
-        await rig.client.link.dispatch(line)
-        assert late.feedback.latest_status is None and not late.administrator
+        assert app.feedback.latest_status is None
         assert not any("secret" in text for text in guest_front.spoken + discord_front.spoken)
 
     run(tmp_path, store, scenario)
@@ -298,11 +368,13 @@ def test_half_of_a_surrogate_pair_does_not_stop_a_conversation(tmp_path: Path, s
 def test_a_conversation_whose_start_failed_can_start_again(tmp_path: Path, store: CredentialStore,
                                                            monkeypatch: pytest.MonkeyPatch) -> None:
     async def scenario(rig: Rig) -> None:
-        conversation = rig.client.open_conversation(front_end="livekit", user=OWNER, front=FakeFront())
+        await rig.account(username=OWNER)
+        session = await rig.login(front_end="livekit", username=OWNER)
+        conversation = rig.client.open_conversation(session_id=session.id, front_end="livekit", front=FakeFront())
         start = conversation.agents.start
 
         async def fail() -> None:
-            raise RuntimeError("the state file is not readable")
+            raise RuntimeError("the start failed")
 
         reasons: list[str] = []
         early = conversation.typed(OWNER, "before the start", TEXT_MODE, None, reasons.append)
@@ -798,7 +870,8 @@ def test_a_reply_is_spoken_through_the_speech_filters_and_the_text_stays_for_the
         await wait_listening(conversation)
         assert front.spoken[0] == "en|reply to see src/main.py (line 3)."
         assert front.timings[0][0] == reply.id and len(front.timings[0][1]) == 6
-        again = await conversation.history.entry(conversation=conversation.key, entry_id=reply.id) \
+        again = await conversation.history.entry(
+            front_end="livekit", user_id=conversation.user_id, entry_id=reply.id) \
             if conversation.history is not None else None
         assert again == reply
 
@@ -812,14 +885,14 @@ def test_the_word_times_of_the_sentences_keep_their_order_when_the_entry_is_stor
         stored, release = asyncio.Event(), asyncio.Event()
         add, speech = rig.client.history.add, rig.client.speech
 
-        async def held_add(entry: HistoryEntry) -> EntryKey:
+        async def held_add(entry: HistoryEntry) -> int | None:
             key = await add(entry=entry)
             stored.set()
             await release.wait()
             return key
 
-        async def parts(text: str, language: str) -> AsyncIterator[Speech]:
-            async for part in speech(text=text, language=language):
+        async def parts(text: str, pair: VoicePair) -> AsyncIterator[Speech]:
+            async for part in speech(text=text, pair=pair):
                 yield part
             if text == "Two.":
                 await stored.wait()

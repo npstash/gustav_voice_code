@@ -3,14 +3,15 @@
 # machine. Put the values of the machine into the one local file of the process (local.yaml).
 # The files hold no secrets. They hold the names of the systems in the vault.
 discord:
-  guild_id: 630768654807728158
-  voice_channel_id: 1557105709378703360
-  text_channel_id: 1557830589049208925   # typed commands and replies
-  log_channel_id: 1557105529812287539
-  command_channel_id: 1557105577581092944
-  allowed_user_ids: ["245090435301638146"]
+  # local.yaml gives the Discord IDs. Without one of them, the process does not start with this front end.
+  guild_id: 0
+  voice_channel_id: 0
+  text_channel_id: 0           # typed commands and replies
+  log_channel_id: 0
+  command_channel_id: 0
+  allowed_user_ids: []         # the Discord users that the bot obeys; "*": each user
   typed_mode: text             # the mode of typed commands: text or voice
-  user: ""                     # DISCORD_USER: the user at the Agent Broker; local.yaml gives it
+  user: ""                     # DISCORD_USER: the username of an account with the Discord flag; local.yaml gives it
   bot_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN}   # local.yaml gives the system
 
 watchdog:

@@ -269,14 +269,15 @@ class Feedback:
     """Give the outputs of the voice client to the output channels. Speak status cues while the agent works."""
 
     def __init__(self, outputs: Outputs, *, first_s: Callable[[], float], interval_s: Callable[[], float],
-                 cooldown_s: Callable[[], float], clock: Callable[[], float] = time.monotonic):
+                 cooldown_s: Callable[[], float], language: Callable[[], str] = lambda: "en",
+                 clock: Callable[[], float] = time.monotonic):
         self.outputs = outputs
+        self._language = language          # the current language of the conversation
         self._first_s = first_s
         self._interval_s = interval_s
         self._cooldown_s = cooldown_s
         self._clock = clock
         self.latest_status: JsonObject | None = None
-        self.language = "en"
         self._working = False
         self._timer: asyncio.Task[None] | None = None
         self._last_on_demand = -1e9
@@ -290,7 +291,7 @@ class Feedback:
 
     async def say(self, text: str, language: str | None = None, *, kind: OutputKind = OutputKind.MESSAGE) -> None:
         """Give a text to each channel that accepts its kind. Return when each channel delivered it."""
-        await self.outputs.send(Output(kind, text, language or self.language))
+        await self.outputs.send(Output(kind, text, language or self._language()))
 
     async def send(self, output: Output) -> None:
         """Give an output to each channel that accepts it. Return when each channel delivered it."""
@@ -363,7 +364,7 @@ class Feedback:
         self._cueing = True
         number = self._cues
         try:
-            output = Output(OutputKind.CUE, cue, language if isinstance(language, str) else self.language)
+            output = Output(OutputKind.CUE, cue, language if isinstance(language, str) else self._language())
             await self.outputs.send(output, wanted=lambda: number == self._cues)
         finally:
             self._cueing = False

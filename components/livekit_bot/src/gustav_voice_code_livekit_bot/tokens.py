@@ -10,9 +10,9 @@ BOT_IDENTITY = "voice_code.bot"      # LIVEKIT_IDENTITY: no user ID has a dot
 BOT_TOKEN_TTL_S = 60.0
 
 
-def room_of(user: str) -> str:
+def room_of(user_id: str) -> str:
     """The room of a user."""
-    return f"{ROOM_PREFIX}{user}"
+    return f"{ROOM_PREFIX}{user_id}"
 
 
 class TokenMaker:
@@ -33,10 +33,10 @@ class TokenMaker:
                 .with_grants(grants)
                 .to_jwt())
 
-    def app_token(self, user: str) -> str:
+    def app_token(self, user_id: str) -> str:
         """The token of the app: only the room of the user, with the user ID as identity, for TOKEN_TTL."""
-        return self._token(identity=user, room=room_of(user=user), ttl_s=self.ttl_s)
+        return self._token(identity=user_id, room=room_of(user_id=user_id), ttl_s=self.ttl_s)
 
-    def bot_token(self, user: str) -> str:
+    def bot_token(self, user_id: str) -> str:
         """A token of livekit_bot for the room of a user. Each join gets a new one."""
-        return self._token(identity=BOT_IDENTITY, room=room_of(user=user), ttl_s=BOT_TOKEN_TTL_S)
+        return self._token(identity=BOT_IDENTITY, room=room_of(user_id=user_id), ttl_s=BOT_TOKEN_TTL_S)

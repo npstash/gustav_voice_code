@@ -607,3 +607,29 @@
 - 20261228-02 Nestor ae4824471fd1 The sockets of the host daemons are in /run/maya; this replaces /run/gustav
 - 20261228-03 Opus-5.6/Nestor ae4824471fd1 The image records its base image in the standard labels org.opencontainers.image.base.name and org.opencontainers.image.base.digest; this replaces the label gustav.base.image
 - 20261228-04 Nestor 0ee993f5dbbd The rules for a reply to a command with the mode voice are in SYSTEM_PROMPT, independent of an agent kit; a reply to a command with the mode text has no rules of form
+- 20261228-05 Nestor 4dd0f77fbf79 The accounts, the user settings, the history and the state of the conversations are in a PostgreSQL database of the gustav system, with one database and one role for this service; this replaces the user store file, the history file and the state file
+- 20261228-06 Nestor 4dd0f77fbf79 The writable configuration files stay files; they do not go into the database
+- 20261228-07 Opus-5.6/Nestor 4dd0f77fbf79 The recordings stay files in the state folder, one folder for each user ID; the deletion of a user deletes them
+- 20261228-08 Opus-5.6/Nestor 4dd0f77fbf79 The voice client uses psycopg 3 with plain SQL, and applies numbered schema updates at the start
+- 20261228-09 Opus-5.6/Nestor 4dd0f77fbf79 Without the database the start waits; while the system runs, logins and new user sessions are refused, the open sessions continue and the history entries of this time are lost
+- 20261228-10 Nestor 4dd0f77fbf79 A user has an account with a password, an account type and user settings; the passwords are not in the vault
+- 20261228-11 Opus-5.6/Nestor 4dd0f77fbf79 The database holds a password only as a salted scrypt hash, with no key of the vault
+- 20261228-12 Nestor 4dd0f77fbf79 The user ID is random, is never used again and is different from the username; the other services of the gustav system get the user ID
+- 20261228-13 Opus-5.6/Nestor 4dd0f77fbf79 The username does not change
+- 20261228-14 Nestor 4dd0f77fbf79 The deployment makes the fixed account admin with a password of the vault; a changed password of the vault applies at the next start; no command-line tool administers the users
+- 20261228-15 Nestor 4dd0f77fbf79 Each operation of a front end needs the session ID of a login of the user
+- 20261228-16 Nestor 4dd0f77fbf79 discord_bot logs in with only the username, in the process, and only for an account with the Discord flag
+- 20261228-17 Nestor 4dd0f77fbf79 The deletion of a user also deletes the agent sessions, the agent chats and the workspaces of the user
+- 20261228-18 Opus-5.6/Nestor 4dd0f77fbf79 The deletion of a user locks the account at once and tries again until the Agent Broker accepted it, also after a restart
+- 20261228-19 Nestor 4dd0f77fbf79 A web console under /admin administers the users, the configuration and the commands of the service
+- 20261228-20 Opus-5.6/Nestor 4dd0f77fbf79 The console is public behind the reverse proxy and uses the web server of the login endpoint; only administrators log in
+- 20261228-21 Opus-5.6/Nestor 4dd0f77fbf79 The console makes its pages on the server with Jinja2 and htmx, with no build of a web application
+- 20261228-22 Nestor 4dd0f77fbf79 The administration is only in the console; Discord and the app have no global command; this replaces 20261003-24 and 20261003-27
+- 20261228-23 Opus-5.6/Nestor 4dd0f77fbf79 The app sends the session ID of its login in each Hello; a user session with no Hello ends after a time
+- 20261228-24 Opus-5.6/Nestor 4dd0f77fbf79 The app changes the user settings and the own password through the calls of the room
+- 20261228-25 Nestor 4dd0f77fbf79 A user selects one of the predefined voice pairs for each language; a voice pair has two voices and a method; the service gives the voice pairs and the default
+- 20261228-26 Nestor 4dd0f77fbf79 The voice pair, the guard phrase, the agent of a new conversation, the model of each agent and the start language are user settings; the guard on or off is a setting of the app
+- 20261228-27 Nestor 4dd0f77fbf79 The workspace is an argument of a new agent chat and no setting; this replaces the setting of the workspace
+- 20261228-28 Opus-5.6/Nestor 4dd0f77fbf79 The command New chat uses the current workspace, and New chat in… gives the workspaces of the user and a new one
+- 20261228-29 Nestor 4dd0f77fbf79 The recording is on for a list of usernames
+- 20261228-30 Nestor 4dd0f77fbf79 The Discord IDs have no default value; the host gives them, and a missing one stops the start of discord_bot

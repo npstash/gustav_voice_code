@@ -1,73 +1,75 @@
-"""CI tests of the state file: one entry for each conversation, and the migration of a file of version 1."""
-import json
-import logging
-from pathlib import Path
+"""CI tests of the stored state of the conversations."""
+import asyncio
+from collections.abc import Awaitable, Callable
 
 import pytest
+from postgres_server import PostgresServer
+from store_rig import open_database
 
-from gustav_voice_code_voice_client.jsontypes import JsonObject
-from gustav_voice_code_voice_client.state import StateFile, conversation_key
-
-DISCORD = conversation_key(front_end="discord", user="owner")
-LIVEKIT = conversation_key(front_end="livekit", user="owner")
-
-
-def content(path: Path) -> JsonObject:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    assert isinstance(data, dict)
-    return data
+from gustav_voice_code_voice_client.accounts import AccountStore
+from gustav_voice_code_voice_client.database import Database
+from gustav_voice_code_voice_client.state import ConversationState
 
 
-def test_a_write_changes_only_the_entry_of_one_conversation(tmp_path: Path) -> None:
-    path = tmp_path / "state" / "agents.json"
-    first, second = StateFile(path), StateFile(path)        # two processes with the same file
-    discord, livekit = first.conversation(DISCORD), second.conversation(LIVEKIT)
-    discord.load()
-    livekit.load()
-    discord.agent, discord.sessions = "claude", {"claude": "ses_1"}
-    discord.save()
-    livekit.sessions = {"opencode": "ses_2"}                 # this process did not read the entry of the other
-    livekit.save()
-    assert content(path) == {"version": 2, "conversations": {
-        DISCORD: {"agent": "claude", "sessions": {"claude": "ses_1"}},
-        LIVEKIT: {"agent": None, "sessions": {"opencode": "ses_2"}}}}
-    again = StateFile(path).conversation(DISCORD)
-    again.load()
-    assert (again.agent, again.sessions) == ("claude", {"claude": "ses_1"})
-    assert sorted(p.name for p in path.parent.iterdir()) == ["agents.json", "agents.json.lock"]
+def run(server: PostgresServer, scenario: Callable[[Database, AccountStore], Awaitable[None]]) -> None:
+    async def main() -> None:
+        async with open_database(server=server) as opened:
+            await scenario(opened, AccountStore(database=opened))
+    asyncio.run(main())
 
 
-def test_the_discord_conversation_takes_the_content_of_a_file_of_version_1(tmp_path: Path) -> None:
-    path = tmp_path / "agents.json"
-    path.write_text(json.dumps({"agent": "opencode", "sessions": {"claude": "ses_1", "opencode": "ses_2"}}),
-                    encoding="utf-8")
-    livekit = StateFile(path).conversation(LIVEKIT)
-    livekit.load()
-    assert (livekit.agent, livekit.sessions) == (None, {})   # only the Discord conversation takes the old content
-    livekit.sessions = {"claude": "ses_9"}
-    livekit.save()                                           # until the migration, each write keeps the old content
-    assert content(path)["agent"] == "opencode" and content(path)["sessions"] == {"claude": "ses_1",
-                                                                                 "opencode": "ses_2"}
-    discord = StateFile(path).conversation(DISCORD)
-    discord.load()
-    assert (discord.agent, discord.sessions) == ("opencode", {"claude": "ses_1", "opencode": "ses_2"})
-    assert content(path) == {"version": 2, "conversations": {
-        LIVEKIT: {"agent": None, "sessions": {"claude": "ses_9"}},
-        DISCORD: {"agent": "opencode", "sessions": {"claude": "ses_1", "opencode": "ses_2"}}}}
-    other = StateFile(path).conversation(conversation_key(front_end="discord", user="guest"))
-    other.load()
-    assert (other.agent, other.sessions) == (None, {})       # the old content has one owner
+async def loaded(opened: Database, front_end: str, user_id: str) -> tuple[str | None, dict[str, str]]:
+    state = ConversationState(database=opened, front_end=front_end, user_id=user_id)
+    await state.load()
+    return state.agent, state.sessions
 
 
-def test_a_file_that_is_not_readable_starts_empty_with_a_warning(tmp_path: Path,
-                                                                caplog: pytest.LogCaptureFixture) -> None:
-    path = tmp_path / "agents.json"
-    path.write_text("{not json", encoding="utf-8")
-    entry = StateFile(path).conversation(DISCORD)
-    with caplog.at_level(logging.WARNING, logger="voice_code"):
-        entry.load()
-    assert (entry.agent, entry.sessions) == (None, {})
-    assert any("is not readable" in record.getMessage() for record in caplog.records)
-    entry.agent = "claude"
-    entry.save()
-    assert content(path) == {"version": 2, "conversations": {DISCORD: {"agent": "claude", "sessions": {}}}}
+def test_each_conversation_has_its_own_entry(database: PostgresServer) -> None:
+    async def scenario(opened: Database, accounts: AccountStore) -> None:
+        first = (await accounts.add(username="first", administrator=False, password_hash="x")).user_id
+        second = (await accounts.add(username="second", administrator=False, password_hash="x")).user_id
+        assert await loaded(opened=opened, front_end="discord", user_id=first) == (None, {})
+        state = ConversationState(database=opened, front_end="discord", user_id=first)
+        state.agent, state.sessions = "claude", {"claude": "ses_1", "opencode": "ses_2"}
+        await state.save()
+        other = ConversationState(database=opened, front_end="livekit", user_id=first)
+        other.sessions = {"opencode": "ses_3"}
+        await other.save()
+        state.sessions.pop("claude")
+        await state.save()                                      # a session that is gone is not stored any more
+        assert await loaded(opened=opened, front_end="discord", user_id=first) == ("claude", {"opencode": "ses_2"})
+        assert await loaded(opened=opened, front_end="livekit", user_id=first) == (None, {"opencode": "ses_3"})
+        assert await loaded(opened=opened, front_end="discord", user_id=second) == (None, {})
+    run(server=database, scenario=scenario)
+
+
+def test_a_deleted_user_gets_no_entry(database: PostgresServer) -> None:
+    async def scenario(opened: Database, accounts: AccountStore) -> None:
+        user_id = (await accounts.add(username="first", administrator=False, password_hash="x")).user_id
+        state = ConversationState(database=opened, front_end="livekit", user_id=user_id)
+        state.agent, state.sessions = "claude", {"claude": "ses_1"}
+        await state.save()
+        await accounts.start_deletion(user_id=user_id)
+        await state.save()                                      # the conversation closes after the deletion
+        assert await loaded(opened=opened, front_end="livekit", user_id=user_id) == (None, {})
+        await accounts.remove(user_id=user_id)
+        await state.save()
+        assert await loaded(opened=opened, front_end="livekit", user_id=user_id) == (None, {})
+    run(server=database, scenario=scenario)
+
+
+def test_a_failed_write_gives_a_warning_and_the_next_write_has_all(database: PostgresServer,
+                                                                   caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario(opened: Database, accounts: AccountStore) -> None:
+        user_id = (await accounts.add(username="first", administrator=False, password_hash="x")).user_id
+        state = ConversationState(database=opened, front_end="livekit", user_id=user_id)
+        state.sessions = {"claude": "ses_1"}
+        await asyncio.to_thread(database.stop)
+        await state.save()
+        await asyncio.to_thread(database.start)
+        assert "are not stored" in caplog.text
+        state.sessions["opencode"] = "ses_2"
+        await state.save()
+        assert await loaded(opened=opened, front_end="livekit", user_id=user_id) == (
+            None, {"claude": "ses_1", "opencode": "ses_2"})
+    run(server=database, scenario=scenario)

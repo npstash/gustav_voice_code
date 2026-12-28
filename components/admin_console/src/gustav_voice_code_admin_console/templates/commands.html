@@ -1,0 +1,56 @@
+{% extends "page.html" %}
+{% block title %}Service commands{% endblock %}
+{% block content %}
+<h1>Service commands</h1>
+<section>
+<h2>Status</h2>
+<ul class="plain">
+{% for line in status %}
+<li>{{ line }}</li>
+{% endfor %}
+</ul>
+<p><a href="/admin/commands">Refresh</a></p>
+</section>
+<section>
+<h2>Agents</h2>
+<div hx-get="/admin/commands/agents" hx-trigger="load">
+<p><a href="/admin/commands/agents">Agents</a></p>
+</div>
+</section>
+<section>
+<h2>Log levels</h2>
+<p>The levels apply to the log channel in Discord. The log file gets all lines.</p>
+<table>
+<thead><tr><th>Component</th><th>Level</th></tr></thead>
+<tbody>
+{% for component, level in levels.items() %}
+<tr><td><code>{{ component }}</code></td><td data-label="Level">{{ level }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<form method="post" action="/admin/commands/level" class="line">
+<input type="hidden" name="token" value="{{ token }}">
+<label>Component <select name="component">
+<option value="">all components</option>
+{% for component in levels %}
+<option>{{ component }}</option>
+{% endfor %}
+</select></label>
+<label>Level <select name="level">
+{% for choice in choices %}
+<option{% if choice == "INFO" %} selected{% endif %}>{{ choice }}</option>
+{% endfor %}
+</select></label>
+<button>Set</button>
+</form>
+</section>
+<section>
+<h2>Restart</h2>
+<p>The restart ends each connection and each session, also the one of this console.</p>
+<form method="post" action="/admin/commands/restart" class="line" hx-boost="false">
+<input type="hidden" name="token" value="{{ token }}">
+<label><input type="checkbox" required> Restart the service</label>
+<button class="danger">Restart</button>
+</form>
+</section>
+{% endblock %}

@@ -1,4 +1,5 @@
-# Image of gustav_voice_code: the components process, voice_client, discord_bot and livekit_bot in one process.
+# Image of gustav_voice_code: the components process, voice_client, admin_console, discord_bot and livekit_bot in one
+# process.
 # The build context is the root of the repository: the release workflow builds from the files of the tag.
 # .dockerignore keeps git data and local files out. The image holds no secret and no vault.
 # maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL in requirements.txt.

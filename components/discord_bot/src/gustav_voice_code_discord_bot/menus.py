@@ -17,13 +17,11 @@ BACK = "0\\. Back"
 # The last line of the menu of each command: what the user sends.
 HINTS: dict[str, str] = {
     commands.AGENT: "Send <number> <name>, for example: 1 claude.",
-    commands.LOG_LEVELS: "Send <number> <level>, for example: 1 debug. Levels: error, warning, info, debug. "
-                         "The bot levels apply to the log channel. The log files get all levels.",
-    commands.CONFIGURATION: "Send <number> <new value>. For a list, separate the items with commas. "
-                            "A change applies now, or after Restart bot for the entries marked (restart).",
-    commands.SERVER_CONFIGURATION: "Send <number> <new value>. For a list, separate the items with commas.",
+    commands.NEW_CHAT_IN: "Send <number> to start a chat in this workspace. For a new workspace, send <number> <name>.",
     commands.CHATS: "Send <number> to make an agent chat the current agent chat.",
     commands.DELETE_CHAT: "Send <number> to select an agent chat. Then send 1 to delete it.",
+    commands.SETTINGS: "Send <number> to select a setting. Then send <number> to select its value, or "
+                       "<number> <text> for a new text.",
 }
 
 

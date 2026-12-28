@@ -1,0 +1,28 @@
+{% if error %}
+<p class="notice error" role="alert">The Agent Broker does not answer: {{ error }}</p>
+{% elif not deletions %}
+<p>None.</p>
+{% else %}
+<table>
+<thead><tr><th>Agent</th><th>Kind</th><th>ID</th><th>Since (UTC)</th><th>Tries</th><th>Last error</th><th></th></tr></thead>
+<tbody>
+{% for item in deletions %}
+<tr>
+<td>{{ item.agent }}</td>
+<td data-label="Kind">{{ item.kind }}</td>
+<td data-label="ID"><code>{{ item.target }}</code></td>
+<td data-label="Since (UTC)">{{ item.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+<td data-label="Tries">{{ item.attempts }}</td>
+<td data-label="Last error">{{ item.last_error or "" }}</td>
+<td>
+<form method="post" action="/admin/users/drop" hx-confirm="Drop this deletion? The data at the agent stays.">
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="deletion_id" value="{{ item.id }}">
+<button class="danger">Drop</button>
+</form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}

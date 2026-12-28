@@ -1,5 +1,5 @@
 # The pins are in pyproject.toml.
 # maya-creds and the client library of the Agent Broker come as release wheels, pinned by URL.
 maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl
-gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/releases/download/gustav-agent-broker-client-v0.1.2/gustav_agent_broker_client-0.1.2-py3-none-any.whl
+gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/releases/download/gustav-agent-broker-client-v0.2.0/gustav_agent_broker_client-0.2.0-py3-none-any.whl
 -e .

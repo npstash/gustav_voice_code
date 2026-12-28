@@ -1,9 +1,9 @@
 # Default configuration of the component voice_client.
 # Each other component adds its own file of default values, e.g. config/config.yaml of discord_bot.
 # Do not change this file for one machine. Put the values of the machine into
-# local.yaml of the configuration folder (~/.config/gustav_voice_code): only the keys that differ. The menus write
-# that file. Relative paths start at the configuration folder.
-# The bot reads the files only at start. A menu change applies at once or after Restart bot.
+# local.yaml of the configuration folder (~/.config/gustav_voice_code): only the keys that differ. The administration
+# console writes that file. Relative paths start at the configuration folder.
+# The process reads the files only at the start. A change in the console applies at once or after a restart.
 # The files hold no secrets. They hold the names of the systems in the vault.
 server:                        # the Agent Broker
   url: http://gustav_agent_broker:38443   # BROKER_URL
@@ -11,10 +11,8 @@ server:                        # the Agent Broker
   client_id: voice_code        # CLIENT_ID
 
 agents:
-  default: claude              # AGENT: the agent when the state file names none
-  workspace: voice_code_workspace   # WORKSPACE of a new chat
-  model: default               # AGENT_MODEL of a new chat; default: the default model of the agent
-  workspaces: {}               # the workspace of an agent that differs, e.g. {opencode: other_workspace}
+  default: claude              # AGENT: the agent of a new conversation; a user can select another one
+  model: default               # AGENT_MODEL of a new chat; default: the default model of the agent; a user can select another one
   models: {}                   # the model of an agent that differs, e.g. {opencode: provider/model}
   # The instructions that the agent gets for each session of the voice client: the rules for voice mode.
   system_prompt: |
@@ -60,7 +58,7 @@ segmenter:
 
 guard:
   enabled: false
-  phrase: '^gusta(v|w)(?P<command>.*)'  # GUARD_PHRASE: a regular expression; the group "command" is the command
+  phrase: '^gusta(v|w)(?P<command>.*)'  # GUARD_PHRASE: a regular expression; the group "command" is the command; a user can set another one
 
 transcription:                 # the audio service
   service_url: http://gustav_audio_service:38445   # AUDIO_SERVICE_URL
@@ -106,14 +104,39 @@ logging:
     downloader: INFO
 
 debug:                         # options for debugging
-  recording:                   # the recording of each voice connection: the audio of each input and a transcript
-    enabled: true              # RECORDING_ENABLED
+  recording:                   # the recording of a voice connection: the audio of each input and a transcript
+    users: []                  # RECORDING_USERS: the usernames whose voice connections are recorded; from the next connection
     retention_days: 30         # RECORDING_RETENTION: delete older recordings
     storage_max_mb: 500        # RECORDING_STORAGE_MAX: delete the oldest recordings above this size
 
 history:                       # the history store of the conversations that turn it on
   retention_days: 30           # HISTORY_RETENTION: delete older entries
   load: 50                     # HISTORY_LOAD: the entries that a front end loads at each connect
+
+database:                      # the PostgreSQL database of the accounts, the user settings, the agent sessions and the history
+  host: postgres               # DATABASE_HOST
+  port: 5432                   # DATABASE_PORT
+  name: gustav_voice_code      # DATABASE_NAME
+  role: gustav_voice_code      # DATABASE_ROLE; the password is the secret database_password
+
+web:                           # the web server: the login of the app (/v1/login) and the console (/admin); the reverse proxy gives the public HTTPS
+  listen: ["0.0.0.0"]          # WEB_LISTEN: the addresses of the web server
+  port: 38447                  # WEB_PORT
+  # WEB_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
+  # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
+  # Behind a proxy, local.yaml must give it: else no address is blocked, and each login gives a WARNING.
+  trusted_proxies: []
+
+login:                         # the limit of the failed logins of the app and of the console
+  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
+  block_min: 30.0              # LOGIN_BLOCK: the time of a block of an address and of a limit of a username
+  user_attempts_max: 20        # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one username from all addresses in 30 min
+                               # that limit the username to its known addresses
+
+accounts:                      # the password policy: it applies when a password is set
+  password_min: 12             # PASSWORD_MIN: the fewest characters of a password
+  password_character_types: [] # PASSWORD_CHARACTER_TYPES: lowercase, uppercase, digit, symbol: a password needs one of each
+  password_refuse_username: true   # PASSWORD_REFUSE_USERNAME: a password must not contain the username
 
 # A model is a Hugging Face repository at a fixed revision (all its files, or the listed files),
 # or a list of file URLs with SHA-256.
@@ -163,4 +186,6 @@ credentials:
   secrets:
     broker_username: {system: "", key: username, env: GUSTAV_VOICE_CODE_BROKER_USERNAME}
     broker_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_BROKER_PASSWORD}
+    database_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_DATABASE_PASSWORD}
+    admin_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_ADMIN_PASSWORD}   # the password of the account "admin"
     hf_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_HF_TOKEN}

@@ -1,0 +1,36 @@
+{% from "fields.html" import value_field %}
+{% if error %}
+<p class="notice error" role="alert">Agent settings: the Agent Broker gives no agents: {{ error }}</p>
+{% endif %}
+{% for agent in agents %}
+<section>
+<h2>Agent {{ agent.agent }}</h2>
+{% if agent.error %}
+<p class="notice error">The agent gives no settings: {{ agent.error }}</p>
+{% else %}
+<table>
+<thead><tr><th>Setting</th><th>Value</th><th></th></tr></thead>
+<tbody>
+{% for item in agent.settings %}
+<tr>
+<td><code>{{ item.key }}</code></td>
+<td data-label="Value">{{ item.shown }}</td>
+<td>
+<details>
+<summary>Edit</summary>
+<form method="post" action="/admin/config/agent" class="stack">
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="agent" value="{{ agent.agent }}">
+<input type="hidden" name="key" value="{{ item.key }}">
+{{ value_field(item.kind, item.text, item.key) }}
+<button>Save</button>
+</form>
+</details>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+</section>
+{% endfor %}

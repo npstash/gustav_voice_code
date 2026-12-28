@@ -1,44 +1,57 @@
 """The shared part of the voice client: what all conversations of the process use together.
 
-It holds the configuration, the models, the one speech worker, the transcriber, the broker link and the
-state file. It knows no conversation and no front end.
+It holds the configuration, the models, the one speech worker, the transcriber, the broker link, the database
+and the users. It knows no conversation and no front end.
 """
 from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from gustav_agent_broker_client import BrokerEvent, LogEvent
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, settings, speech_filters
-from gustav_voice_code_voice_client.agent_client import BrokerLink
+from gustav_voice_code_voice_client.accounts import AccountStore
+from gustav_voice_code_voice_client.agent_client import AgentSettings, BrokerLink
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
+from gustav_voice_code_voice_client.database import Database, DatabaseLogin
 from gustav_voice_code_voice_client.history import HistoryStore
+from gustav_voice_code_voice_client.languages import VoicePair
+from gustav_voice_code_voice_client.login_limit import LoginLimit, RefusedLoginLog
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.plan import ModelPlan
+from gustav_voice_code_voice_client.schema import SCHEMA_UPDATES
 from gustav_voice_code_voice_client.speech import Engines, Speech, VoiceActivity, VoiceSynthesizer, sentence_parts
 from gustav_voice_code_voice_client.multilingual import WordFrequency
-from gustav_voice_code_voice_client.state import StateFile
 from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcriber
+from gustav_voice_code_voice_client.user_settings import UserSettings
+from gustav_voice_code_voice_client.users import Users
+from gustav_voice_code_voice_client.web import WebServer
 
 log_watchdog = logs.get("watchdog")
 
 type AgentLogListener = Callable[[LogEvent], None]
 
+# The front ends of the process itself that can log in a user with the Discord flag without a password.
+PASSWORDLESS_FRONT_ENDS = frozenset({"discord"})
+
 
 class SharedPart:
-    """The models, the speech worker, the transcriber, the broker link, the configuration and the state file.
+    """The models, the speech worker, the transcriber, the broker link, the configuration, the database, the users
+    and the web server.
 
     ``at_restart(key)`` tells if a key applies only after a restart. ``check(conf)`` raises ConfigError for a
-    configuration that stops the next start. ``engines`` gives the engines and the sounds; without it, the
+    configuration that stops the next start. ``release(user_id)`` removes the data of a deleted user outside the
+    database. ``engines`` gives the engines and the sounds; without it, the
     shared part makes Piper, Silero and the sounds of the service.
     """
 
     def __init__(self, conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore,
                  at_restart: Callable[[str], bool] = settings.applies_at_restart, *,
+                 release: Callable[[str], Awaitable[None]],
                  check: Callable[[cfg.ConfigFile], None] = settings.check_models,
                  engines: Engines | None = None):
         self.conf = conf
@@ -76,10 +89,37 @@ class SharedPart:
             client_id=self.values.get_str("server.client_id"),
             reconnect_s=self.values.get_float("server.reconnect_s"))
         self.link.subscribe(self._broker_event)
-        self.state_file = StateFile(settings.STATE_FILE)
-        self.history = HistoryStore(path=settings.HISTORY_FILE)
-        self.restart_requested = False
+        self.database = Database(updates=SCHEMA_UPDATES, login=DatabaseLogin(
+            host=self.values.get_str("database.host"), port=self.values.get_int("database.port"),
+            name=self.values.get_str("database.name"), role=self.values.get_str("database.role"),
+            password=store.get_secret(vault=creds.vault, system=creds.database_password.system,
+                                      key=creds.database_password.key)))
+        self.history = HistoryStore(database=self.database)
+        self._admin_password = store.get_secret(vault=creds.vault, system=creds.admin_password.system,
+                                                key=creds.admin_password.key)
+        self.refused_logins = RefusedLoginLog()
+        self.users = Users(
+            AccountStore(database=self.database), policy=lambda: settings.password_policy(conf=conf),
+            limit=LoginLimit(attempts_max=self.values.get_int("login.attempts_max"),
+                             block_s=self.values.get_float("login.block_min") * 60,
+                             user_attempts_max=self.values.get_int("login.user_attempts_max"),
+                             known=lambda username: self.users.known(username=username)),
+            release=release, refused=self.refused_logins, passwordless=PASSWORDLESS_FRONT_ENDS)
+        self.user_settings = UserSettings(
+            users=self.users, languages=self.languages, link=self.link, agents=self.agent_settings,
+            default_agent=lambda: self.values.get_str("agents.default"),
+            guard_phrase=lambda: self.values.get_str("guard.phrase"))
+        self.web = WebServer(trusted_proxies=settings.trusted_proxies(conf=conf), refused=self.refused_logins)
         self._agent_log_listeners: list[AgentLogListener] = []
+
+    def agent_settings(self) -> AgentSettings:
+        """The service settings of a new session and of a new chat."""
+        return settings.agent_settings(self.values.get_str, self.values.get)
+
+    async def open_stores(self) -> None:
+        """Wait for the database, then read the accounts."""
+        await self.database.open()
+        await self.users.start(admin_password=self._admin_password)
 
     # --- models and speech -------------------------------------------------------------------
 
@@ -87,8 +127,7 @@ class SharedPart:
         """Load all models one time. Call it before the start."""
         started = time.monotonic()
         self.transcriber.load()
-        self.voices.load({name: self.plan.file(name, ".onnx") for name in self.plan.used_voices()},
-                         self.plan.voice_roles())
+        self.voices.load({name: self.plan.file(name, ".onnx") for name in self.plan.used_voices()})
         self.words.load()
         self.vad.load()
         log_watchdog.info("All models loaded in %.1f s", time.monotonic() - started)
@@ -99,13 +138,7 @@ class SharedPart:
 
     def speech_language(self, language: str) -> str:
         """The language of the voice for a text: ``language``, or the first language with a voice."""
-        if language in self.voices.languages():
-            return language
-        return next(iter(self.voices.languages()), language)
-
-    def _method(self, language: str) -> str:
-        voices = self.languages.sentences.get(language)
-        return voices.method if voices is not None else "none"
+        return language if language in self.languages.voice_pairs else self.languages.languages[0]
 
     def spoken_text(self, text: str, language: str, fallback: str) -> str:
         """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS.
@@ -120,16 +153,15 @@ class SharedPart:
             language=language, code_omitted=phrases.text(key="code_omitted", language=phrase_language))
         return speech_filters.SpeechFilters.of(names).apply(text=text, context=context)
 
-    async def speech(self, text: str, language: str) -> AsyncIterator[Speech]:
-        """The parts of the speech of one sentence, made one by one on the speech worker.
+    async def speech(self, text: str, pair: VoicePair) -> AsyncIterator[Speech]:
+        """The parts of the speech of one sentence with a voice pair, made one by one on the speech worker.
 
         The next part enters the queue of the worker only after the part before is made. Thus the parts of
         two conversations alternate.
         """
-        language = self.speech_language(language=language)
         loop = asyncio.get_running_loop()
         makers = await loop.run_in_executor(self._speech_worker, sentence_parts, self.voices, self.words, text,
-                                            language, self._method(language=language), self.languages.split)
+                                            pair, self.languages.split)
         for make in makers:
             yield await loop.run_in_executor(self._speech_worker, make)
 
@@ -145,10 +177,6 @@ class SharedPart:
                 listener(event)
 
     # --- process -------------------------------------------------------------------------------
-
-    def request_restart(self) -> None:
-        """Restart bot: the front end that ran the command sends its answer, then the process ends."""
-        self.restart_requested = True
 
     def gap_s(self, channel: str, default: float) -> float:
         """The gap of an output channel: the key outputs.<channel>.gap_s, or the default of the channel."""
@@ -173,7 +201,10 @@ class SharedPart:
         ]
 
     async def close_shared(self) -> None:
+        await self.web.stop()
+        await self.users.close()
+        self.refused_logins.close()
         await self.link.close()
         await self.transcriber.close()
-        await self.history.close()
+        await self.database.close()
         self._speech_worker.shutdown(wait=False, cancel_futures=True)

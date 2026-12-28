@@ -5,33 +5,24 @@ These parts do no voice processing.
 import asyncio
 import hashlib
 import socket
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
 
 import pytest
 from aiohttp import web
-from gustav_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker
 from maya_creds import CredentialStore
 from secrets_rig import CREDENTIALS
-from voice_rig import close_agent_client, fake_engines, point_settings_at, start_agent_client
+from voice_rig import fake_engines, make_rig, point_settings_at
 
-from gustav_voice_code_voice_client import downloader, settings
 from gustav_voice_code_discord_bot import logchannel
 from gustav_voice_code_discord_bot import settings as bot_settings
 from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart
 from gustav_voice_code_discord_bot.menus import CommandChannel
+from gustav_voice_code_voice_client import downloader, logs, settings
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_voice_client.plan import ModelPlan
-from gustav_voice_code_voice_client.agent_client import AgentClient, AgentSettings, BrokerLink, StateFile
-from gustav_voice_code_voice_client.commands import Commands
-from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
-from gustav_voice_code_voice_client.jsontypes import JsonObject
-
+from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
+from gustav_voice_code_voice_client.plan import ModelPlan
 
 
 @pytest.fixture(autouse=True)
@@ -40,180 +31,71 @@ def levels() -> Iterator[None]:
     yield
 
 
+IDS: dict[str, JsonValue] = {"discord.guild_id": 1, "discord.voice_channel_id": 2, "discord.text_channel_id": 3,
+                             "discord.log_channel_id": 4, "discord.command_channel_id": 5,
+                             "discord.allowed_user_ids": ["7"]}
+USER = "user-1"          # DISCORD_USER of the tests
+
+
 def copy_config(tmp_path: Path) -> ConfigFile:
+    """The committed configuration as a copy, with the values that a host gives."""
     path, bot_path = tmp_path / "config.yaml", tmp_path / "bot.yaml"
     path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
     bot_path.write_text(bot_settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
-    return bot_settings.load(path, None, bot_path)
+    conf = bot_settings.load(path, None, bot_path)
+    for key, value in {"discord.user": USER, **IDS}.items():
+        conf.set(key, value)
+    return conf
 
 
 # --- command channel ------------------------------------------------------------------
 
-USER = "user-1"          # DISCORD_USER of the tests
-KEY = f"discord/{USER}"  # the key of the Discord conversation
-
-
-def agent_client(tmp_path: Path, url: str, reconnect_s: float) -> AgentClient:
-    link = BrokerLink.http(url=url, username=USERNAME, password=PASSWORD, client_id="voice_code",
-                           reconnect_s=reconnect_s)
-    return AgentClient(link, StateFile(tmp_path / "state" / "agents.json").conversation(key=KEY), "claude",
-                       AgentSettings, user=USER)
-
-
-async def started_client(tmp_path: Path, broker: FakeBroker) -> AgentClient:
-    client = agent_client(tmp_path=tmp_path, url=broker.url, reconnect_s=0.2)
-    await start_agent_client(client=client)
-    await client.wait_state(lambda s: s is not None, 5)
-    return client
-
-
-def test_new_chat_command(tmp_path: Path) -> None:
-    async def scenario() -> None:
-        broker = FakeBroker()
-        await broker.start()
-        client = await started_client(tmp_path, broker)
-        menu = CommandChannel(Commands(agents=client, conf=copy_config(tmp_path), status=lambda: [],
-                                       restart=lambda: None, at_restart=bot_settings.applies_at_restart,
-                                       check=bot_settings.check))
+def menu_answers(tmp_path: Path, store: CredentialStore, texts: list[str], broker_down: bool = False) -> list[str]:
+    """The answers of the command channel to these texts."""
+    async def scenario() -> list[str]:
+        rig = await make_rig(tmp_path=tmp_path, store=store)
         try:
-            session_id, before = client.session_id, client.chat_id
-            assert session_id is not None and before is not None
-            answer = await menu.handle("10")
-            assert client.session_id == session_id and client.chat_id not in (None, before)
-            assert before in broker.chats                                         # the earlier chat stays
-            assert answer.startswith(f"New chat of the agent claude: {client.chat_id}, workspace voice_code_workspace")
-            current = client.chat_id
-            broker.sessions[session_id]["state"] = "working"                     # a command runs
-            busy = await menu.handle("10")
-            assert busy.startswith("The agent claude works on a command: no new chat.")
-            assert client.chat_id == current and broker.sessions[session_id]["chat"] == current
+            conversation, _ = await rig.open("discord", USER, settings_command=True)
+            if broker_down:
+                await rig.broker.stop()
+            menu = CommandChannel(commands=conversation.commands)
+            return [await menu.handle(text) for text in texts]
         finally:
-            await close_agent_client(client=client)
-            await broker.stop()
+            await rig.close()
 
-    asyncio.run(scenario())
-
-
-def test_menus(tmp_path: Path) -> None:
-    async def scenario() -> tuple[dict[str, str], list[int], ConfigFile, FakeBroker, str, str | None, str | None]:
-        broker = FakeBroker()
-        broker.config["claude"] = {"listen.port": 38443, "logging.levels.api": "INFO"}
-        await broker.start()
-        client = await started_client(tmp_path, broker)
-        conf = copy_config(tmp_path)
-        conf.set("discord.user", USER)
-        session_id, chat_id = client.session_id, client.chat_id
-        restarts: list[int] = []
-        menu = CommandChannel(Commands(agents=client, conf=conf, status=lambda: ["state: Listening"],
-                                       restart=lambda: restarts.append(3),
-                                       at_restart=bot_settings.applies_at_restart, check=bot_settings.check))
-        out: dict[str, str] = {}
-        try:
-            out["hello"] = await menu.handle("hello")
-            out["status"] = await menu.handle("1")
-            out["stop"] = await menu.handle("3")
-            out["start"] = await menu.handle("2")
-            out["levels"] = await menu.handle("7")
-            out["set_level"] = await menu.handle("1 debug")
-            out["bad_level"] = await menu.handle("1 loud")
-            out["all"] = await menu.handle("8 warning")
-            out["server_levels"] = await menu.handle("9 debug")
-            out["back"] = await menu.handle("0")
-            out["config"] = await menu.handle("8")
-            number = [k for k, _ in conf.items()].index("guard.enabled") + 1
-            out["set_guard"] = await menu.handle(f"{number} true")
-            ids = [k for k, _ in conf.items()].index("discord.allowed_user_ids") + 1
-            out["set_ids"] = await menu.handle(f"{ids} 111, 222")
-            out["bad_value"] = await menu.handle(f"{number} maybe")
-            switch = [k for k, _ in conf.items()].index("segmenter.silence_timeout_ms") + 1
-            out["set_switch"] = await menu.handle(f"{switch} 3000")
-            model = [k for k, _ in conf.items()].index("vad.model") + 1
-            out["bad_model"] = await menu.handle(f"{model} nothing")
-            user = [k for k, _ in conf.items()].index("discord.user") + 1
-            out["empty_user"] = await menu.handle(f"{user} ")
-            level = [k for k, _ in conf.items()].index("logging.levels.transcription") + 1
-            out["set_transcription_level"] = await menu.handle(f"{level} error")
-            await menu.handle("0")
-            out["server"] = await menu.handle("9")
-            port = [k for k, _ in broker.config["claude"].items()].index("listen.port") + 1
-            out["server_set"] = await menu.handle(f"{port} 9000")
-            out["server_bad"] = await menu.handle(f"{port} x")
-            await menu.handle("0")
-            out["agents"] = await menu.handle("6")
-            out["no_agent"] = await menu.handle("2 nothing")
-            out["select"] = await menu.handle("2 opencode")
-            out["restart_bot"] = await menu.handle("5")
-            out["unknown"] = await menu.handle("42")
-            return out, restarts, conf, broker, client.agent, session_id, chat_id
-        finally:
-            await close_agent_client(client=client)
-            await broker.stop()
-
-    out, restarts, conf, broker, agent, session_id, chat_id = asyncio.run(scenario())
-    main_list = "1. Status\n2. Start agent\n3. Stop agent\n4. Restart agent\n5. Restart bot\n6. Agent"
-    for key in ("hello", "status", "stop", "start", "back", "restart_bot", "unknown", "select"):
-        assert main_list in out[key], key
-    assert out["hello"].startswith("Send a number from the list.")
-    assert "Bot:\n  state: Listening" in out["status"]
-    assert f"Agent claude:\n  session: ID {session_id}, state idle, stream connected" in out["status"]
-    assert "container: running" in out["status"] and "version: 1.0" in out["status"]
-    assert out["stop"].startswith("Agent claude: container exited")
-    assert out["start"].startswith("Agent claude: container running")
-    assert "8. all bot components" in out["levels"]
-    assert "9. all server components of claude (api INFO)" in out["levels"]
-    assert out["set_level"].startswith("Log level DEBUG: bot watchdog.")
-    assert out["server_levels"].startswith("Log level DEBUG: server api.")
-    assert "9. all server components of claude (api DEBUG)" in out["server_levels"]
-    assert "the level must be one of" in out["bad_level"]
-    assert out["all"].startswith("Log level WARNING:")
-    assert logs.levels_now(["segmenter"]) == {"segmenter": "WARNING"}
-    assert conf.get("logging.levels.watchdog") == "WARNING"
-    assert "guard.enabled = true" in out["set_guard"] and conf.get("guard.enabled") is True
-    assert conf.get("discord.allowed_user_ids") == ["111", "222"]
-    assert "not true or false" in out["bad_value"]
-    assert "guard.enabled = false (now)" in out["config"] and "segmenter.silence_timeout_ms = 1500 (restart)" in out["config"]
-    assert out["set_guard"].startswith("guard.enabled = true. The change applies now.")
-    assert out["set_switch"].startswith("segmenter.silence_timeout_ms = 3000. The change applies after Restart bot.")
-    assert "not in the section models" in out["bad_model"]
-    assert conf.get("vad.model") == "silero_vad"   # the refused value is not kept
-    assert "discord.user is empty" in out["empty_user"] and conf.get("discord.user") == USER
-    assert out["set_transcription_level"].startswith("logging.levels.transcription = ERROR. The change applies now.")
-    assert logs.levels_now(["transcription"]) == {"transcription": "ERROR"}
-    assert "listen.port = 38443" in out["server"]
-    assert out["server_set"].startswith("listen.port = 9000: applies at restart.")
-    assert broker.config["claude"]["listen.port"] == 9000
-    assert broker.config["claude"]["logging.levels.api"] == "DEBUG"
-    assert out["server_bad"].startswith("listen.port: 'x' is not an integer")
-    assert "1. claude (current): container running, agent ok, version 1.0" in out["agents"]
-    assert "2. opencode: container exited" in out["agents"]
-    assert out["no_agent"].startswith("There is no agent nothing.")
-    assert out["select"].startswith("The current agent is opencode.") and agent == "opencode"
-    assert restarts == [3]
-    assert out["unknown"].startswith("There is no command 42.")
-    assert out["hello"].endswith("10. New chat\n11. Chats\n12. Delete chat")
-    assert f"  chat: {chat_id}, workspace voice_code_workspace\n  container: running" in out["status"]
-    saved = (tmp_path / "config.yaml").read_text(encoding="utf-8")
-    assert "# safety limit" in saved and "watchdog: WARNING" in saved
+    return asyncio.run(scenario())
 
 
-def test_status_when_the_broker_is_down(tmp_path: Path) -> None:
-    async def scenario() -> tuple[str, str]:
-        broker = FakeBroker()
-        await broker.start()
-        url = broker.url
-        await broker.stop()
-        client = agent_client(tmp_path=tmp_path, url=url, reconnect_s=5)
-        await start_agent_client(client=client)
-        menu = CommandChannel(Commands(agents=client, conf=copy_config(tmp_path), status=lambda: [],
-                                       restart=lambda: None))
-        try:
-            return await menu.handle("1"), await menu.handle("2")
-        finally:
-            await close_agent_client(client=client)
+def test_the_command_channel_shows_the_commands_and_the_choices_as_numbered_text(tmp_path: Path,
+                                                                                store: CredentialStore) -> None:
+    hello, status, agents, back, unknown, empty = menu_answers(
+        tmp_path=tmp_path, store=store, texts=["hello", "1", "2", "0", "42", ""])
+    commands = ("Commands:\n1. Status\n2. Agent\n3. New chat\n4. New chat in…\n5. Chats\n6. Delete chat\n7. Settings")
+    assert hello == f"Send a number from the list.\n\n{commands}"
+    assert "Agent claude:" in status and status.endswith(commands)
+    lines = agents.splitlines()
+    assert lines[0] == "Menu:" and lines[1] == "0\\. Back"        # Discord shows "0. Back" after "9. ..." as 10
+    assert any(line.startswith("1. claude") for line in lines) and lines[-1].startswith("Send <number> <name>")
+    assert back == commands == empty
+    assert unknown == f"There is no command 42.\n\n{commands}"
 
-    status, start = asyncio.run(scenario())
-    assert "session: ID none, state unknown, stream not connected" in status and "status not available" in status
-    assert start.startswith("Agent Broker: ")
+
+def test_the_command_channel_goes_through_the_steps_of_a_command(tmp_path: Path, store: CredentialStore) -> None:
+    new, workspaces, made, settings_list, one, changed, no_entry = menu_answers(
+        tmp_path=tmp_path, store=store, texts=["3", "4", "2 second-one", "7", "1", "2", "99"])
+    assert new.startswith("New chat of the agent claude: ") and "\nCommands:\n" in new
+    assert "(current)" in workspaces and "2. New workspace" in workspaces
+    assert workspaces.splitlines()[-1].endswith("For a new workspace, send <number> <name>.")
+    assert "workspace second-one" in made and "\nCommands:\n" in made
+    assert "(default)" in settings_list and settings_list.splitlines()[-1].startswith("Send <number> to select a setting")
+    assert "\nMenu:\n0\\. Back\n1. Default = " in one
+    assert "\nMenu:\n" in changed
+    assert no_entry.startswith("There is no entry 99.") and "\nMenu:\n" in no_entry
+
+
+def test_the_command_channel_without_the_agent_broker(tmp_path: Path, store: CredentialStore) -> None:
+    status, agents = menu_answers(tmp_path=tmp_path, store=store, texts=["1", "2"], broker_down=True)
+    assert "status not available" in status and agents.startswith("Agent Broker: ")
 
 
 # --- log channel ------------------------------------------------------------------------
@@ -433,11 +315,10 @@ def test_the_front_end_keeps_the_log_lines_and_opens_no_conversation_before_it_r
                                                                                      store: CredentialStore) -> None:
     async def scenario() -> tuple[list[str], list[str]]:
         point_settings_at(tmp_path=tmp_path)
-        conf = bot_settings.load(local_path=tmp_path / "local.yaml")
-        conf.set("discord.user", "user-1")
+        conf = copy_config(tmp_path=tmp_path)
         client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
                              check=bot_settings.check, engines=fake_engines())
-        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store, alone=True)
+        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store)
         assert isinstance(front, DiscordFrontEnd)
         sent: list[str] = []
 
@@ -463,11 +344,10 @@ def test_the_front_end_keeps_the_log_lines_and_opens_no_conversation_before_it_r
 def test_a_front_end_that_stops_before_its_run_makes_no_bot(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> tuple[int, list[str]]:
         point_settings_at(tmp_path=tmp_path)
-        conf = bot_settings.load(local_path=tmp_path / "local.yaml")
-        conf.set("discord.user", "user-1")
+        conf = copy_config(tmp_path=tmp_path)
         client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
                              check=bot_settings.check, engines=fake_engines())
-        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store, alone=True)
+        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store)
         try:
             await front.stop()
             code = await asyncio.wait_for(front.run(), timeout=5)
@@ -486,30 +366,12 @@ def test_model_plan(tmp_path: Path) -> None:
     plan = ModelPlan(conf_get=conf.get, models_dir=tmp_path / "models", languages=settings.load_languages())
     assert plan.names() == ["piper_en_us_hfc_male_medium", "piper_en_us_amy_medium", "piper_pl_gosia_medium",
                             "piper_pl_mc_speech_medium", "silero_vad"]
-    assert plan.used_voices() == ["piper_en_us_hfc_male_medium", "piper_pl_mc_speech_medium"]
-    assert plan.voice_roles()["pl"] == {"en": "piper_en_us_hfc_male_medium", "pl": "piper_pl_mc_speech_medium"}
+    assert sorted(plan.used_voices()) == ["piper_en_us_amy_medium", "piper_en_us_hfc_male_medium",
+                                          "piper_pl_gosia_medium", "piper_pl_mc_speech_medium"]
     assert plan.file("piper_pl_gosia_medium", ".onnx") == (
         tmp_path / "models" / "piper_pl_gosia_medium" / "pl" / "pl_PL" / "gosia" / "medium" / "pl_PL-gosia-medium.onnx")
     assert plan.file("silero_vad", ".onnx") == tmp_path / "models" / "silero_vad" / "silero_vad.onnx"
     assert plan.folder("silero_vad") == tmp_path / "models" / "silero_vad"
-
-
-def test_back_is_first_and_escaped(tmp_path: Path) -> None:
-    """Discord showed "0. Back" after "9. ..." as "10. Back" (2026-10-10)."""
-    from gustav_voice_code_discord_bot import menus
-
-    async def scenario() -> tuple[str, str]:
-        conf = copy_config(tmp_path)
-        agent = cast(AgentClient, SimpleNamespace(agent="claude"))
-        menu = menus.CommandChannel(Commands(agents=agent, conf=conf, status=lambda: [], restart=lambda: None))
-        out = await menu.handle("7")
-        lines = out.splitlines()
-        back_at = lines.index("Menu:") + 1
-        return lines[back_at], await menu.handle("0")
-
-    first, after_back = asyncio.run(scenario())
-    assert first == "0\\. Back"
-    assert "Commands:" in after_back
 
 
 # --- configuration ------------------------------------------------------------------------
@@ -536,20 +398,29 @@ def test_a_section_in_both_default_files_stops_the_load(tmp_path: Path) -> None:
         bot_settings.load(local_path=None, bot_path=bot_path)
 
 
-def test_discord_user_must_be_a_user_id_of_the_agent_broker(tmp_path: Path) -> None:
-    conf = copy_config(tmp_path)
-    assert conf.get("discord.user") == ""                     # the committed default: the host gives the value
-    with pytest.raises(ConfigError, match="discord.user is empty"):
-        bot_settings.user(conf=conf)
-    with pytest.raises(ConfigError, match="discord.user is empty"):
-        bot_settings.check(conf)                               # the menu refuses an empty value
+def test_the_start_needs_the_user_and_each_discord_id_of_the_host(tmp_path: Path) -> None:
     local = tmp_path / "local.yaml"
-    for value in ("Owner", "a b", "x" * 33):
-        local.write_text(f"discord:\n  user: '{value}'\n", encoding="utf-8")
-        with pytest.raises(ConfigError, match="discord.user"):
-            bot_settings.load(local_path=local)
-    local.write_text("discord:\n  user: owner_1-a\n", encoding="utf-8")
-    assert bot_settings.user(conf=bot_settings.load(local_path=local)) == "owner_1-a"
+    conf = bot_settings.load(local_path=local)                # the committed defaults give no ID and no user
+    assert conf.get("discord.user") == "" and conf.get("discord.allowed_user_ids") == []
+    with pytest.raises(ConfigError, match="discord.user is empty"):
+        DiscordStart().check(conf=conf)
+    conf.set("discord.user", "owner_1-a")
+    with pytest.raises(ConfigError, match=", ".join(IDS)):
+        DiscordStart().check(conf=conf)
+    for key, value in IDS.items():
+        with pytest.raises(ConfigError, match=key):
+            bot_settings.check(conf=conf)
+        conf.set(key, value)
+    DiscordStart().check(conf=conf)
+    bot_settings.check(conf=conf)
+    assert bot_settings.username(conf=bot_settings.load(local_path=local)) == "owner_1-a"
+    for wrong in ("Owner", "a b", "x" * 33):
+        with pytest.raises(ConfigError):
+            conf.set("discord.user", wrong)
+    wrong_lists: list[JsonValue] = ["7", ["a name"]]
+    for wrong_ids in wrong_lists:
+        with pytest.raises(ConfigError):
+            conf.set("discord.allowed_user_ids", wrong_ids)
     assert bot_settings.applies_at_restart("discord.user")
 
 

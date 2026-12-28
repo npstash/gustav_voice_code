@@ -8,6 +8,8 @@ The configuration has this section::
       secrets:
         broker_username: {system: "<system>", key: "<secret key>", env: "<VARIABLE>"}
         broker_password: ...
+        database_password: ...
+        admin_password: ...     # the password of the account "admin"
         hf_token: ...
 
 The local file of the host gives the vault and the system of each secret. A process makes one
@@ -40,11 +42,13 @@ class Credentials:
     socket: str
     broker_username: SecretRef
     broker_password: SecretRef
+    database_password: SecretRef
+    admin_password: SecretRef
     hf_token: SecretRef
 
     def refs(self) -> tuple[SecretRef, ...]:
         """Each secret reference of the section."""
-        return (self.broker_username, self.broker_password, self.hf_token)
+        return (self.broker_username, self.broker_password, self.database_password, self.admin_password, self.hf_token)
 
 
 def secret_ref(value: JsonValue) -> SecretRef:
@@ -58,6 +62,8 @@ def from_config(conf: cfg.ConfigFile) -> Credentials:
     return Credentials(vault=conf.get_str("credentials.vault"), socket=conf.get_str("credentials.socket"),
                        broker_username=secret_ref(conf.get("credentials.secrets.broker_username")),
                        broker_password=secret_ref(conf.get("credentials.secrets.broker_password")),
+                       database_password=secret_ref(conf.get("credentials.secrets.database_password")),
+                       admin_password=secret_ref(conf.get("credentials.secrets.admin_password")),
                        hf_token=secret_ref(conf.get("credentials.secrets.hf_token")))
 
 

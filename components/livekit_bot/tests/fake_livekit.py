@@ -9,12 +9,12 @@ import jwt
 from maya_creds import CredentialStore
 from broker_fake import Script
 from secrets_rig import CREDENTIALS, LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
-from voice_rig import Rig, make_rig, reply_script
+from voice_rig import USER_PASSWORD, Rig, make_rig, reply_script
 
 from gustav_voice_code_livekit_bot import messages
+from gustav_voice_code_livekit_bot.connection import Connection
 from gustav_voice_code_livekit_bot.frontend import LivekitBot
 from gustav_voice_code_livekit_bot.sdk import RoomError, RoomEvents
-from gustav_voice_code_livekit_bot.users import User, UserStoreError
 from gustav_voice_code_livekit_bot import settings as bot_settings
 from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_voice_client.config import ConfigFile
@@ -82,7 +82,8 @@ class FakeSession:
 
 
 class FakeServer:
-    """A room server in memory. ``down``: each join fails, as with a server that does not run."""
+    """A room server in memory. ``down``: each join fails, as with a server that does not run. The calls of the app
+    get a username."""
 
     def __init__(self) -> None:
         self.down = False
@@ -91,6 +92,8 @@ class FakeServer:
         self.sessions: dict[str, FakeSession] = {}
         self.hold_joins: asyncio.Event | None = None            # the answer to a join waits until it is set
         self._sid = 0
+        self.ids: dict[str, str] = {}              # the user ID of each username of the test
+        self.app_sessions: dict[str, str] = {}     # the session ID of the last login of each username
 
     async def join(self, url: str, token: str, events: RoomEvents) -> FakeSession:
         if self.down:
@@ -114,78 +117,72 @@ class FakeServer:
 
     # --- the app -----------------------------------------------------------------------------------
 
+    def _events(self, user: str) -> RoomEvents:
+        return self.sessions[f"voice_code.{self.ids[user]}"].events
+
     def app_join(self, user: str) -> str:
         """The app of a user joins its room. Return the ID of its presence."""
         self._sid += 1
         sid = f"PA_{self._sid}"
-        events = self.sessions[f"voice_code.{user}"].events
-        events.participant_joined(user, sid)
-        events.attributes(user, {})                 # as the SDK: the attributes of the new presence
+        events = self._events(user=user)
+        events.participant_joined(self.ids[user], sid)
+        events.attributes(self.ids[user], {})                 # as the SDK: the attributes of the new presence
         return sid
 
     def app_attributes(self, user: str, attributes: dict[str, str]) -> None:
         """The app of a user sets its participant attributes: all of them."""
-        self.sessions[f"voice_code.{user}"].events.attributes(user, attributes)
+        self._events(user=user).attributes(self.ids[user], attributes)
 
     def app_leave(self, user: str, sid: str) -> None:
-        self.sessions[f"voice_code.{user}"].events.participant_left(user, sid)
+        self._events(user=user).participant_left(self.ids[user], sid)
 
     async def call(self, user: str, method: str, body: JsonObject, caller: str | None = None) -> JsonObject:
-        """An RPC call of the app. Raise RpcRefused as the app gets an RPC error."""
-        answer = await self.sessions[f"voice_code.{user}"].events.rpc(method, caller or user, json.dumps(body))
+        """An RPC call of the app. Raise RpcRefused as the app gets an RPC error. A Hello without a session gets the
+        one of the last login."""
+        if method == messages.HELLO:
+            body = {"session": self.app_sessions.get(user, ""), **body}
+        answer = await self._events(user=user).rpc(method, self.ids[caller or user], json.dumps(body))
         result = json.loads(answer)
         assert isinstance(result, dict)
         return result
 
 
-class FakeUsers:
-    """A user store in memory. ``broken``: the store is not readable. ``broken_with``: an error of the provider
-    that is not its own."""
-
-    def __init__(self, users: dict[str, tuple[str, bool]]):
-        self.users = users
-        self.broken = False
-        self.broken_with: Exception | None = None
-
-    def check(self, user: str, password: str) -> User | None:
-        if self.broken_with is not None:
-            raise self.broken_with
-        if self.broken:
-            raise UserStoreError("the user store is not readable")
-        found = self.users.get(user)
-        if found is None or found[0] != password:
-            return None
-        return User(id=user, administrator=found[1])
-
-    def find(self, user: str) -> User | None:
-        if self.broken_with is not None:
-            raise self.broken_with
-        if self.broken:
-            raise UserStoreError("the user store is not readable")
-        found = self.users.get(user)
-        return User(id=user, administrator=found[1]) if found is not None else None
-
-
 class BotRig:
-    """livekit_bot with a fake room server, a fake user store and a voice client with fakes."""
+    """livekit_bot with a fake room server and a voice client with fakes. It has the users ``user-1``, an
+    administrator, and ``user-2``."""
 
-    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer, users: FakeUsers):
-        self.rig, self.bot, self.server, self.users = rig, bot, server, users
+    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer):
+        self.rig, self.bot, self.server = rig, bot, server
 
-    async def login(self, user: str, administrator: bool = True) -> FakeSession:
-        """livekit_bot joins the room of a user, as after a login."""
-        await self.bot.rooms.join(user=User(id=user, administrator=administrator))
-        return self.server.sessions[f"voice_code.{user}"]
+    def user_id(self, user: str) -> str:
+        return self.server.ids[user]
 
-    async def connect(self, user: str, administrator: bool = True) -> tuple[FakeSession, str, JsonObject]:
+    def connection(self, user: str) -> Connection:
+        """The connection object of a username."""
+        return self.bot.connection_of(user_id=self.user_id(user))
+
+    def joined(self, user: str) -> bool:
+        return self.bot.rooms.joined(user_id=self.user_id(user))
+
+    def room(self, user: str) -> FakeSession:
+        """livekit_bot in the room of a username."""
+        return self.server.sessions[f"voice_code.{self.user_id(user)}"]
+
+    async def login(self, user: str) -> FakeSession:
+        """A login of the app: a session, and livekit_bot joins the room of the user."""
+        session = await self.rig.login(front_end="livekit", username=user)
+        self.server.app_sessions[user] = session.id
+        await self.bot.rooms.join(user_id=session.user_id)
+        return self.room(user)
+
+    async def connect(self, user: str) -> tuple[FakeSession, str, JsonObject]:
         """A login, the join of the app and Hello. Return the session, the presence ID and the Welcome."""
-        session = await self.login(user=user, administrator=administrator)
+        session = await self.login(user=user)
         sid = self.server.app_join(user=user)
         return session, sid, await self.server.call(user=user, method=messages.HELLO, body={"protocol": 1})
 
     async def close(self) -> None:
         await self.bot.rooms.close()
-        await self.bot.endpoint.stop()
         await self.rig.close()
 
 
@@ -198,13 +195,18 @@ def load_with_bot(path: Path) -> ConfigFile:
 async def make_bot_rig(tmp_path: Path, store: CredentialStore, script: Script = reply_script,
                        changes: dict[str, JsonValue] | None = None) -> BotRig:
     # The tests listen only on the loopback address of the test machine.
-    all_changes: dict[str, JsonValue] = {"login.listen": ["127.0.0.1"], "livekit.public_url": "wss://livekit.example.org",
+    all_changes: dict[str, JsonValue] = {"web.listen": ["127.0.0.1"], "livekit.public_url": "wss://livekit.example.org",
                                          "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
                                          "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"},
                                          **(changes or {})}
     rig = await make_rig(tmp_path=tmp_path, store=store, script=script, changes=all_changes, load=load_with_bot)
     server = FakeServer()
-    users = FakeUsers({"user-1": ("password-1", True), "user-2": ("password-2", False)})
-    bot = LivekitBot(rig.client, CREDENTIALS, store, server=server, users=users)
+    for user, administrator in (("user-1", True), ("user-2", False)):
+        server.ids[user] = (await rig.account(username=user, administrator=administrator)).user_id
+    bot = LivekitBot(rig.client, CREDENTIALS, store, server=server)
     bot.rooms.start()
-    return BotRig(rig=rig, bot=bot, server=server, users=users)
+    return BotRig(rig=rig, bot=bot, server=server)
+
+
+__all__ = ["API_KEY", "API_SECRET", "BotRig", "FakeServer", "FakeSession", "USER_PASSWORD", "load_with_bot",
+           "make_bot_rig"]

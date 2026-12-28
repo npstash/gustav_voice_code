@@ -1,6 +1,6 @@
 """The configuration of the process: the section frontends, and the default files of all components.
 
-The process merges its own default file with the default file of voice_client and of each front end. One local
+The process merges its own default file with the default file of voice_client, of admin_console and of each front end. One local
 file holds the local values of all. The key ``frontends.<name>`` turns a front end on or off.
 """
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from gustav_voice_code_admin_console import settings as console_settings
 from gustav_voice_code_discord_bot.frontend import DiscordStart
 from gustav_voice_code_livekit_bot.frontend import LivekitStart
 from gustav_voice_code_voice_client import config as cfg
@@ -34,11 +35,11 @@ VALIDATORS: dict[str, cfg.Validator] = {f"{SECTION}.{front.name}": _switch for f
 
 def load(local_path: Path | None = voice_settings.LOCAL_CONFIG) -> cfg.ConfigFile:
     """Load the default values of all components and the local values of this machine."""
-    validators: dict[str, cfg.Validator] = dict(VALIDATORS)
+    validators: dict[str, cfg.Validator] = {**VALIDATORS, **console_settings.VALIDATORS}
     for front in FRONT_ENDS:
         validators.update(front.validators)
-    return voice_settings.load(local_path=local_path, extra_paths=[CONFIG_FILE, *(f.config_file for f in FRONT_ENDS)],
-                               extra_validators=validators)
+    files = [CONFIG_FILE, console_settings.CONFIG_FILE, *(front.config_file for front in FRONT_ENDS)]
+    return voice_settings.load(local_path=local_path, extra_paths=files, extra_validators=validators)
 
 
 def enabled(conf: cfg.ConfigFile) -> list[FrontEndStart]:
@@ -55,6 +56,11 @@ def applies_at_restart(key: str) -> bool:
         if answer is not None:
             return answer
     return voice_settings.applies_at_restart(key)
+
+
+def needs_web_server(conf: cfg.ConfigFile) -> bool:
+    """Each front end that is on needs the web server: without it, no front end can work."""
+    return all(front.needs_web_server for front in enabled(conf=conf))
 
 
 def check(conf: cfg.ConfigFile) -> None:
