@@ -6,21 +6,15 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | ae4824471fd1 + changes |
-| Version of the image gustav_voice_code | 0.5.2 |
-| Date of the test run | 2026-12-27 |
+| Commit | cb26fcc04b1f |
+| Version of the image gustav_voice_code | 0.5.3 |
+| Date of the test run | 2026-12-28 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 420 |
-
-### 2.1 Failed tests
-
-| Test | Info |
-| --- | --- |
-| `components/livekit_bot/tests/test_login.py::test_a_connection_with_no_complete_request_closes_after_a_time` | The test client could not connect to the login server of the test: connection refused on the loopback address. |
+| pytest | 421 |
 
 ### 2.3 Skipped tests
 
@@ -58,7 +52,7 @@ The values are the union of the test runs of the four components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 95 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 97 % |
@@ -74,7 +68,7 @@ The values are the union of the test runs of the four components.
 | `components/process/src/gustav_voice_code_process/start.py` | 90 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/__init__.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` | 91 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 65 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 67 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 88 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` | 100 % |
