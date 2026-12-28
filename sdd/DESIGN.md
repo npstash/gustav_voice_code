@@ -1986,7 +1986,7 @@ flowchart TD
 | `${HOST_CONFIG_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.config/gustav_voice_code/` | Read-write: the menus write `local.yaml` |
 | `${HOST_STATE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.local/state/gustav_voice_code/` | Read-write |
 | `${HOST_CACHE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.cache/gustav_voice_code/` | Read-write |
-| `/run/gustav` → `/run/gustav` | Read-only. `compose.override.yaml` of the host adds it. |
+| `/run/maya` → `/run/maya` | Read-only. `compose.override.yaml` of the host adds it. |
 
 The host folders are the XDG folders of the process user. The secrets that the credential daemon does not give come from `gustav_voice_code.env` of the configuration folder (`env_file`, optional, mode 640).
 
@@ -2021,11 +2021,11 @@ The host folders are the XDG folders of the process user. The secrets that the c
 
 - A tag `gustav_voice_code-vX.Y.Z` starts the release workflow. The tests of all components run first. The tag version must equal the version of `components/process/pyproject.toml`.
 - The workflow builds the image `ghcr.io/npstash/gustav_voice_code:X.Y.Z` from the files of the tag and pushes it also as `latest`. The package is public.
-- The release has the deploy bundle `gustav_voice_code-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle has `compose.yaml` with the image of the version, `prepare.sh` and the grants files of the project, if they exist.
+- The release has the deploy bundle `gustav_voice_code-deploy-X.Y.Z.tar.gz`, `image-signature.json` and `SHA256SUMS`. The bundle has `compose.yaml` with the image of the version, `prepare.sh`, the grants file of the project and `image-signature.json`. The grants file of the project names only the repository that signs the image. The workflow signs the image with a GitHub artifact attestation: `image-signature.json` of the release and of the bundle. The daemons of a host accept the container only with it.
 - The build context is the repository. The image holds no secret, no vault and no file of another repository. The other projects come as release wheels, pinned by URL.
 - The code is in `/opt/gustav_voice_code` of the image.
 - The `Dockerfile` names the base image `ubuntu:26.04` by its tag and its digest in `BASE_IMAGE`. Each build uses the image of this digest. The owner changes the digest by hand (REQ-076). Each build upgrades the apt packages from the live Ubuntu archive. Python 3.14 of Ubuntu; a venv with the pinned requirements.
-- `prepare.sh` makes the host folders and the deploy folder `${HOME}/containers/gustav_voice_code/` with `compose.yaml` and `.env`. It copies the grants files into the deploy folder.
+- `prepare.sh` makes the host folders and the deploy folder `${HOME}/containers/gustav_voice_code/` with `compose.yaml` and `.env`. It copies the grants files and `image-signature.json` into the deploy folder.
 
 ### 9.5 LiveKit server and public path
 
@@ -2068,7 +2068,7 @@ This document uses also the values of [SRS.md](SRS.md#default-values) and of [QA
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
 | BROKER_URL | `http://gustav_agent_broker:38443` | — | client `server.url` | Address of the Agent Broker |
-| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustav/maya-creds-vaultkeeper-daemon.sock`. Empty: no credential daemon |
+| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/maya/maya-creds-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
