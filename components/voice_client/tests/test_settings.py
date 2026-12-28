@@ -57,8 +57,9 @@ def test_committed_configuration_loads() -> None:
     assert conf.get_str("agents.default") == "claude"
     assert (agents.workspace_of("claude"), agents.model_of("claude")) == ("voice_code_workspace", "default")
     assert agents.kits == ("https://github.com/npstash/maya-agent-kit",)
-    assert agents.instructions.startswith("Commands marked [Voice mode] were spoken")
-    assert agents.instructions.endswith("The reply will be spoken.")
+    assert agents.instructions.startswith("Rules for voice mode. Apply them to each reply to a command marked [Voice mode].")
+    assert "- Use a list for 3 or more items, steps or facts." in agents.instructions
+    assert agents.instructions.endswith("Continue with the next step.")
     assert "- maya-agent-kit: https://github.com/npstash/maya-agent-kit\n" in agents.kit_command
     assert agents.kit_command.startswith("Agent kits.") and ".agent_kits/<name>" in agents.kit_command
     assert "setup.sh skills --workspace <workspace folder>" in agents.kit_command

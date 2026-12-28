@@ -6,8 +6,8 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | cb26fcc04b1f |
-| Version of the image gustav_voice_code | 0.5.3 |
+| Commit | 0ee993f5dbbd + changes |
+| Version of the image gustav_voice_code | 0.5.4 |
 | Date of the test run | 2026-12-28 |
 
 ## 2. Results
@@ -52,7 +52,7 @@ The values are the union of the test runs of the four components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 92 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 96 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 95 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 97 % |
@@ -68,7 +68,7 @@ The values are the union of the test runs of the four components.
 | `components/process/src/gustav_voice_code_process/start.py` | 90 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/__init__.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` | 91 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 67 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 65 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 88 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` | 100 % |

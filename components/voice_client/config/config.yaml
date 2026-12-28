@@ -16,8 +16,25 @@ agents:
   model: default               # AGENT_MODEL of a new chat; default: the default model of the agent
   workspaces: {}               # the workspace of an agent that differs, e.g. {opencode: other_workspace}
   models: {}                   # the model of an agent that differs, e.g. {opencode: provider/model}
-  # The instructions that the agent gets for each session of the voice client.
-  system_prompt: "Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken."
+  # The instructions that the agent gets for each session of the voice client: the rules for voice mode.
+  system_prompt: |
+    Rules for voice mode. Apply them to each reply to a command marked [Voice mode]. Other replies have no special form.
+
+    Input:
+    - A command marked [Voice mode] was spoken and transcribed by speech recognition. It can have recognition errors: wrong words, names and technical terms, wrong punctuation, words of the other language.
+    - Repair the errors from the context of the conversation and of the workspace. Do not mention a repair that does not change the result.
+    - If a repair changes the meaning and the result, first confirm the repaired command in one short sentence.
+
+    Reply:
+    - The reply is spoken, and it is also shown as Markdown text.
+    - The voice client removes the Markdown marks before the speech. It does not speak code blocks, text in parentheses or hashes. It speaks only the host of a URL and only the file name of a path. It speaks a table row by row.
+    - Put the most important information first. Keep the spoken text short.
+    - Write short paragraphs: a maximum of 3 sentences in each.
+    - Use a list for 3 or more items, steps or facts. Write each item as a complete sentence.
+    - Use headings for a reply with separate parts.
+    - Put details that are only for reading, e.g. commands, IDs and long output, in code blocks or parentheses.
+    - Ask one question in each reply. Give the options as short words.
+    - When the user confirms a decision, do not repeat it. Continue with the next step.
   kits:                        # agent kits: git repositories with an AGENTS.md. Each new chat gets a command to clone each kit and to read its rules.
     - https://github.com/npstash/maya-agent-kit
   # The kit command: the first command of each new chat. {kits} becomes the list of the kits, one "- <name>: <URL>" line
