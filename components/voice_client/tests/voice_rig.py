@@ -114,12 +114,14 @@ class FakeTranscriber:
         self.raw_text = "git push the branch"
         self.fail = False
         self.guard_text: str | None = None      # the text of the second model, if it differs
+        self.prompts: list[str] = []            # the prompt of each transcription
         self.loads = 0
 
     def load(self) -> None:
         self.loads += 1
 
-    async def transcribe(self, pcm16k: bytes) -> Transcript:
+    async def transcribe(self, pcm16k: bytes, prompt: str) -> Transcript:
+        self.prompts.append(prompt)
         if self.fail:
             raise TranscriptionError("the audio service answered 500")
         text = pcm16k.decode() if pcm16k[:5] == b"text:" else self.raw_text

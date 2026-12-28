@@ -69,10 +69,12 @@ class Recorder:
     # --- entries ------------------------------------------------------------------------
 
     def input(self, kind: str, text: str, language: str | None, *, audio: bytes | None = None,
-              raw_text: str | None = None, models: Mapping[str, str] | None = None) -> None:
+              raw_text: str | None = None, models: Mapping[str, str] | None = None,
+              context_terms: Sequence[str] | None = None) -> None:
         """An input: ``input`` (also a typed command) or ``discarded``.
 
         ``models``: the text of each model of the audio service for the utterance, by the name of the model.
+        ``context_terms``: the context terms of the prompt of the utterance (REQ-022).
         """
         folder = self._folder()
         if folder is None:
@@ -82,6 +84,8 @@ class Recorder:
             entry["raw_text"] = raw_text
         if models:
             entry["models"] = dict(models)
+        if context_terms is not None:
+            entry["context_terms"] = list(context_terms)
         entry["language"] = language
         if audio is not None:
             self._audio_count += 1

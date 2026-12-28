@@ -368,7 +368,7 @@ Conversation part:
 | Component | Responsibility |
 | --- | --- |
 | conversation API (`conversation`) | The class of a conversation and the protocol `FrontEnd` (section 6.2.1). The only entry of a front end for the work of one conversation. |
-| pipeline (`conversation`) | The states Listening, Transcribing, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. |
+| pipeline (`conversation`) | The states Listening, Transcribing, Working and Speaking of the conversation. The queue of the jobs. The delivery of the commands (REQ-027). The replies and the narration. The context terms of the last reply for the prompt of each utterance (REQ-022). |
 | `segmenter` | A helper that a front end calls. A provider, selected by SEGMENTER_PROVIDER (`silero`). Finds the start and the end of each utterance in 16 kHz mono PCM (REQ-015, REQ-016, REQ-145). Cuts the audio after the last speech. One segmenter for each speaker of the conversation. |
 | owner check | When OWNER_FILTER_ENABLED (false) is true, accepts a spoken command only from OWNER_IDENTITY (empty) (REQ-143). |
 | `guard` | Checks and removes the guard phrase (REQ-021). |
@@ -428,7 +428,7 @@ Recording (REQ-155 to REQ-158):
 - A recording is the folder `recordings/<UTC yyyymmdd-HHMMSS>_<id>/` in the state folder (section 8.6). `recording` makes the folder at the first entry. Folders have the mode 0700, files 0600.
 - The pipeline records each input: the audio of the utterance as `0001.wav`, `0002.wav`… (16 kHz mono PCM16, the audio of the transcription request), and a line in `transcript.jsonl`. A typed command has no audio. A failed transcription is an input with an empty text. An utterance that the segmenter drops as noise is a line `discarded` with its audio and no `raw_text`: it was not transcribed.
 - The output channel `recording` writes a line for each output with a text: reply, notice, cue and message. It accepts no sound. The pipeline writes a line `speech_timing` when the speech of a reply or a notice ends (REQ-198).
-- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `conversation` (the key of the conversation), `kind` (`input`, `discarded`, `reply`, `notice`, `cue`, `message`, `kit_reply` or `speech_timing`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `language`, `audio` (inputs from speech only), `spoken_text` (reply and notice only: the text after the speech filters, REQ-197), `spoken_words` and `complete` (`speech_timing` only: the words of the speech with their times as in section 8.9, `SpokenWord`, and `false` when a hold or a stop cut the speech; `text` is the spoken text), `agent_session` (the agent session ID of the current agent) and `agent_chat` (the ID of the current agent chat of that agent session; `null` while it is not known).
+- Each line of `transcript.jsonl` is a JSON object: `time` (UTC, ISO 8601), `conversation` (the key of the conversation), `kind` (`input`, `discarded`, `reply`, `notice`, `cue`, `message`, `kit_reply` or `speech_timing`), `text`, `raw_text` (inputs from speech only), `models` (inputs from speech only: the text of each model of the audio service, by the configuration ID of the model), `context_terms` (inputs that went to the audio service only: the context terms of the prompt, REQ-022), `language`, `audio` (inputs from speech only), `spoken_text` (reply and notice only: the text after the speech filters, REQ-197), `spoken_words` and `complete` (`speech_timing` only: the words of the speech with their times as in section 8.9, `SpokenWord`, and `false` when a hold or a stop cut the speech; `text` is the spoken text), `agent_session` (the agent session ID of the current agent) and `agent_chat` (the ID of the current agent chat of that agent session; `null` while it is not known).
 - RECORDING_ENABLED (true), RECORDING_RETENTION (30 days) and RECORDING_STORAGE_MAX (500 MB) are read at each use: a change applies at once.
 - The cleanup of the shared part runs at the start and then each RECORDING_CLEANUP_INTERVAL (24 h). It deletes whole recordings of all conversations, oldest first, and never a current recording. It deletes each folder of an earlier version in `sessions/` that is older than RECORDING_RETENTION (30 days). A failure of the recording or of the cleanup does not stop the command.
 
@@ -667,7 +667,7 @@ Use of the Agent Broker:
 | --- | --- |
 | `file` | The utterance, WAV with 16 kHz mono PCM |
 | `model` | TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`) |
-| `prompt` | VOCABULARY_PROMPT |
+| `prompt` | VOCABULARY_PROMPT, then the context terms of the last reply (REQ-022); no field when both are empty |
 | `priority` | `true`, always |
 | `audio_preprocessing` | `true`, always |
 | `speakers` | `identify` only when the owner check is on ("Owner check" below); no field when it is off |
@@ -864,7 +864,7 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `transcription.context_terms_max`, `transcription.context_score_min`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `watchdog.*`, `logging.levels.*` |
 
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`, or a name in `speech.filters` that is no speech filter.
 
@@ -960,7 +960,7 @@ Conversation part, one for each conversation:
 | `logs` | Logger of a component; set and read levels; setup; handlers; the last lines that go out | all |
 | `gitinfo` | Uptime, git commit, version, free memory | shared API |
 | `segmenter` | Feed audio, check time; returns an utterance | front end, through the conversation API |
-| `transcriber` | Utterance in; text and the detected language out; on request, the speaker identity | pipeline |
+| `transcriber` | Utterance and prompt in; text and the detected language out; on request, the speaker identity | pipeline |
 | owner check | Accept or reject a transcription result | pipeline |
 | `engines` | Voices and voice activity detection; speech of a sentence with parts in other languages | `feedback`, `segmenter` |
 | `multilingual` | Sentence and its language in; parts with their languages out | pipeline, `feedback` |
@@ -1665,7 +1665,7 @@ At start, the process merges the default files of all components. The local valu
 | `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
 | `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`^gusta(v\|w)(?P<command>.*)`) |
-| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3) |
+| `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3), CONTEXT_TERMS_MAX (10), CONTEXT_SCORE_MIN (1) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `speech` | voice_client | SPEECH_FILTERS (`markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols`): the speech filters of the spoken text, in order (REQ-197). A name that is no filter stops the start and is refused by the menus. |

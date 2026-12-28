@@ -127,8 +127,7 @@ def engines() -> Engines:
     if missing:
         pytest.skip(f"the model files are not downloaded: {', '.join(missing)}; start the bot one time")
     transcriber = AudioServiceTranscriber(conf.get_str("transcription.service_url"),
-                                          conf.get_str("transcription.model"),
-                                          LANGUAGE_SETTINGS.prompt())
+                                          conf.get_str("transcription.model"))
     voices = PiperVoices(threads=conf.get_int("feedback.speech_threads"),
                          noise_w=conf.get_float("feedback.speech_noise_w"))
     vad = SileroVad(plan.file(plan.vad_name(), ".onnx"), conf.get_float("segmenter.vad_threshold"))
@@ -148,12 +147,12 @@ def test_speech_to_command_time(engines: Engines, language: str, seconds: float)
     audio = pcm(joined(language, seconds))
 
     async def measure() -> tuple[list[float], Transcript]:
-        await transcriber.transcribe(audio)               # warm-up
+        await transcriber.transcribe(pcm16k=audio, prompt=LANGUAGE_SETTINGS.prompt())   # warm-up
         times: list[float] = []
         result = Transcript("", None)
         for _ in range(3):
             started = time.monotonic()
-            result = await transcriber.transcribe(audio)
+            result = await transcriber.transcribe(pcm16k=audio, prompt=LANGUAGE_SETTINGS.prompt())
             times.append(time.monotonic() - started)
         await transcriber.close()
         return times, result
