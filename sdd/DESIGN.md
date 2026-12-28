@@ -380,7 +380,7 @@ Conversation part:
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
 - The client library of the Agent Broker gives the event streams and the check of the messages. voice_client has no own code for them.
-- The text after the guard goes to the agent. The voice client does not change the text. The command has the mode `voice`. The agent repairs the recognition errors, e.g. with the rule voice-mode of maya-agent-kit.
+- The text after the guard goes to the agent. The voice client does not change the text. The command has the mode `voice`. The agent repairs the recognition errors by the rules for voice mode of SYSTEM_PROMPT (REQ-159). These rules do not depend on an agent kit.
 - All models of the voice client stay in memory from the start (REQ-006). Nothing is loaded on demand.
 - The voice client removes no noise. The audio service transcribes only the speech parts of an utterance.
 

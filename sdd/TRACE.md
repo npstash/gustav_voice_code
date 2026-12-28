@@ -155,6 +155,7 @@ None.
 | REQ-142 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/client.py` |
 | REQ-142 | gustav_voice_code | front end start | `components/discord_bot/src/gustav_voice_code_discord_bot/frontend.py` |
 | REQ-159 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
+| REQ-159 | gustav_voice_code | voice_client | `components/voice_client/config/config.yaml` |
 | REQ-194 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-194 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-194 | gustav_voice_code | feedback | `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` |

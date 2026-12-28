@@ -1,5 +1,10 @@
 # Releases
 
+## 0.5.4 — 2026-12-28 — 0ee993f5dbbd
+
+### Functional changes
+- REQ-159: the instructions of an agent session hold the rules for a reply to a spoken command: short paragraphs, lists for 3 or more items, headings for separate parts, and details only for reading in code blocks or parentheses. The rules do not depend on an agent kit. A reply to a typed command has no rules of form.
+
 ## 0.5.3 — 2026-12-28 — cb26fcc04b1f
 
 ### Functional changes

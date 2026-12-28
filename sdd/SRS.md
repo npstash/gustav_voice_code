@@ -522,7 +522,7 @@
 #### REQ-159 — Instructions of an agent session
 
 - **Trigger:** The voice client creates an agent session, or opens a stored agent session.
-- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT.
+- **Basic Flow:** The voice client shall give the agent its instructions for the agent session: the text SYSTEM_PROMPT. The default text holds the rules for a reply to a command with the mode `voice`: the repair of recognition errors, the Markdown elements that the speech omits or shortens (REQ-197), short paragraphs, a list for 3 or more items, headings for separate parts, details only for reading in code blocks or parentheses, and one question in each reply. A reply to a command with the mode `text` has no rules of form.
 - **Alternative Flow:** The agent session is a stored agent session → the voice client sends the instructions as a setting of the agent session. The agent applies them only when they differ from the instructions of the agent session.
 - **Exception Flow:** The agent or the Agent Broker refuses the setting → the voice client uses the agent session.
 
@@ -960,7 +960,7 @@ None.
 | DISCORD_USER | empty | — | client `discord.user` | The user of the Discord front end at the Agent Broker: a user ID of the Agent Broker. The local configuration of the host gives it. Empty stops the start |
 | WORKSPACE | `voice_code_workspace` | — | client `agents.workspace`; for one agent `agents.workspaces` | Workspace of a new chat, for each agent |
 | AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
-| SYSTEM_PROMPT | `Commands marked [Voice mode] were spoken and transcribed by speech recognition. They can contain recognition errors. The reply will be spoken.` | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
+| SYSTEM_PROMPT | The rules for voice mode of REQ-159 | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
 | LOGIN_LISTEN | `0.0.0.0` | — | livekit_bot `login.listen` | Addresses of the login endpoint; a list |
