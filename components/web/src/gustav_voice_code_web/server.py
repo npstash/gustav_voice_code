@@ -13,8 +13,8 @@ from pathlib import Path
 from aiohttp import web
 
 from gustav_voice_code_voice_client import logs
-from gustav_voice_code_voice_client.addresses import FORWARDED_FOR, Network, client_address
-from gustav_voice_code_voice_client.login_limit import RefusedLoginLog
+from gustav_voice_code_web.addresses import FORWARDED_FOR, Network, client_address
+from gustav_voice_code_web.login_limit import RefusedLoginLog
 
 log = logs.get("watchdog")
 

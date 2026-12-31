@@ -1,15 +1,14 @@
-"""The configuration of the voice client."""
+"""The configuration of the voice client: its default file and its own local file voice_client.yaml."""
 from __future__ import annotations
 
 import functools
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from pathlib import Path
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import languages, speech_filters
 from gustav_voice_code_voice_client.accounts import USERNAME_HINT, is_username
-from gustav_voice_code_voice_client.addresses import TRUSTED_PROXIES_KEY, Network, networks
 from gustav_voice_code_voice_client.agent_client import AgentSettings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
 from gustav_voice_code_voice_client.passwords import PASSWORD_LENGTH_MAX, CharacterType, PasswordPolicy
@@ -25,13 +24,13 @@ def _xdg(variable: str, default: str) -> Path:
     return Path(os.environ.get(variable) or Path.home() / default) / APP_FOLDER
 
 
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # local.yaml
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")       # the local file of each component
 STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")    # the logs and the recordings
 CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")          # the model files
-LOCAL_CONFIG = CONFIG_DIR / "local.yaml"
+NAME = "voice_client"
+LOCAL_CONFIG = CONFIG_DIR / f"{NAME}.yaml"
 DEFAULT_LANGUAGES_FILE = PROJECT / "config" / "languages.yaml"   # the language settings
 LANGUAGES_FILE = CONFIG_DIR / "languages.yaml"   # the language settings of this machine: values that override the default
-LOG_FILE = STATE_DIR / "logs" / "gustav_voice_code.log"
 MODELS_DIR = CACHE_DIR / "models"
 RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings
 LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
@@ -54,7 +53,6 @@ LIVE_PREFIXES = (
     "speech.filters",
     "outputs.",
     "feedback.status_cooldown_s",
-    "logging.levels.",
     "debug.recording.",
     "history.retention_days",
     "agents.chat_list_max",
@@ -74,11 +72,6 @@ def _model_name(value: JsonValue) -> None:
 def _text(value: JsonValue) -> None:
     if not isinstance(value, str):
         raise cfg.ConfigError("give a text")
-
-
-def _socket(value: JsonValue) -> None:
-    if not isinstance(value, str) or (value and not Path(value).is_absolute()):
-        raise cfg.ConfigError("give an absolute socket path, or an empty text")
 
 
 def _name(value: JsonValue) -> None:
@@ -101,13 +94,13 @@ def _kit_urls(value: JsonValue) -> None:
         raise cfg.ConfigError("give a list of https URLs of git repositories")
 
 
-def username(key: str, value: str) -> str:
-    """The username of a front end from the key ``key``.
+def username(key: str, value: str, local_path: Path) -> str:
+    """The username of a front end from the key ``key`` of the local file ``local_path``.
 
     Raise ConfigError for an empty value and for a value that is not a username: the start stops.
     """
     if not value:
-        raise cfg.ConfigError(f"{key} is empty: give the username of the front end in {LOCAL_CONFIG}")
+        raise cfg.ConfigError(f"{key} is empty: give the username of the front end in {local_path}")
     if not is_username(value=value):
         raise cfg.ConfigError(f"{key}: '{value}' is not a username: {USERNAME_HINT}")
     return value
@@ -133,26 +126,6 @@ def _character_types(value: JsonValue) -> None:
     names = [kind.value for kind in CharacterType]
     if not isinstance(value, list) or not all(isinstance(v, str) and v in names for v in value):
         raise cfg.ConfigError(f"give a list of: {', '.join(names)}")
-
-
-def _addresses(value: JsonValue) -> None:
-    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v.strip() for v in value):
-        raise cfg.ConfigError("give a list of addresses, e.g. 127.0.0.1")
-
-
-def _networks(value: JsonValue) -> None:
-    try:
-        if not isinstance(value, list) or not all(isinstance(text, str) for text in value):
-            raise ValueError
-        networks(values=[str(text) for text in value])
-    except ValueError:
-        raise cfg.ConfigError("give a list of addresses or networks, e.g. 172.18.0.0/16; the list can be empty; "
-                              "a prefix length of 0 is not allowed") from None
-
-
-def trusted_proxies(conf: cfg.ConfigFile) -> list[Network]:
-    """WEB_TRUSTED_PROXIES: the networks of the proxies whose X-Forwarded-For gives the address of a login."""
-    return networks(values=[str(value) for value in conf.get_list(TRUSTED_PROXIES_KEY)])
 
 
 def password_policy(conf: cfg.ConfigFile) -> PasswordPolicy:
@@ -208,20 +181,11 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "feedback.status_cooldown_s": cfg.number_range(0),
     "speech.filters": speech_filters.check_names,
     "outputs.voice.gap_s": cfg.number_range(0, 10),
-    "outputs.text.gap_s": cfg.number_range(0, 10),
-    **{f"logging.levels.{c}": cfg.log_level for c in COMPONENTS},
     "debug.recording.users": _usernames,
     "debug.recording.retention_days": cfg.number_range(1),
     "debug.recording.storage_max_mb": cfg.number_range(1),
     "history.retention_days": cfg.number_range(1),
-    "history.load": cfg.number_range(0, 1000),
     "agents.chat_list_max": cfg.number_range(1, 200),
-    "web.listen": _addresses,
-    "web.port": cfg.integer_range(low=1, high=65535),
-    TRUSTED_PROXIES_KEY: _networks,
-    "login.attempts_max": cfg.integer_range(low=1),
-    "login.block_min": cfg.number_range(0.1),
-    "login.user_attempts_max": cfg.integer_range(low=1),
     "accounts.password_min": cfg.integer_range(low=1, high=PASSWORD_LENGTH_MAX),
     "accounts.password_character_types": _character_types,
     "accounts.password_refuse_username": _flag,
@@ -229,25 +193,23 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "database.port": cfg.integer_range(low=1, high=65535),
     "database.name": _name,
     "database.role": _name,
-    "credentials.vault": _text,
-    "credentials.socket": _socket,
     **{f"credentials.secrets.{n}": cfg.secret_ref
        for n in ("broker_username", "broker_password", "database_password", "admin_password", "hf_token")},
 }
 
 
 
-def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG, extra_paths: Sequence[Path] = (),
-         extra_validators: Mapping[str, cfg.Validator] | None = None) -> cfg.ConfigFile:
-    """Load the default values and the local values of this machine.
-
-    ``extra_paths`` are the files of default values of a front end, with ``extra_validators``. One
-    local file holds the local values of all files.
-    """
-    conf = cfg.ConfigFile(path, {**VALIDATORS, **(extra_validators or {})}, local_path=local_path,
-                          extra_paths=extra_paths)
+def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG) -> cfg.ConfigFile:
+    """Load the default values and the local values of this machine. Check the models."""
+    conf = cfg.ConfigFile(path, VALIDATORS, local_path=local_path)
     check_models(conf)
     return conf
+
+
+def config(local_path: Path | None = LOCAL_CONFIG, path: Path = CONFIG_FILE) -> cfg.ComponentConfig:
+    """The configuration of voice_client, with its check and its rule for a restart."""
+    return cfg.ComponentConfig(name=NAME, conf=load(path=path, local_path=local_path), at_restart=applies_at_restart,
+                               check=check_models)
 
 
 def load_languages() -> languages.LanguageSettings:

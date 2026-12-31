@@ -1,6 +1,7 @@
 """The login endpoint of livekit_bot: ``POST /v1/login`` gives a session ID and a token for the room of a user.
 
-It is a route of the web server of the process. ``Users`` checks the login and counts the failed ones. The endpoint
+It is a route of the web server of the process. The login path of the web server applies the limit of the failed
+logins; ``Users`` checks the account and the password. The endpoint
 never writes a password, a session ID or a token to the log.
 """
 from __future__ import annotations
@@ -12,7 +13,8 @@ from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.accounts import is_username
 from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.users import (LoginBlockedError, LoginRefusedError, LoginUnavailableError, Users)
-from gustav_voice_code_voice_client.web import BodyRefusedError, WebServer, read_body
+from gustav_voice_code_web.logins import Logins
+from gustav_voice_code_web.server import BodyRefusedError, WebServer, read_body
 
 from . import messages
 from .connection import FRONT_END
@@ -39,9 +41,9 @@ class LoginEndpoint:
     """The route of the login. ``join(user_id)`` makes livekit_bot a participant of the room of the user; it raises
     RoomError when that is not possible."""
 
-    def __init__(self, server: WebServer, users: Users, tokens: TokenMaker, public_url: str,
+    def __init__(self, server: WebServer, logins: Logins, users: Users, tokens: TokenMaker, public_url: str,
                  join: Callable[[str], Awaitable[None]], *, session_wait_s: float = SESSION_START_WAIT_S):
-        self._server = server
+        self._logins = logins
         self._users = users
         self._tokens = tokens
         self._public_url = public_url
@@ -63,8 +65,8 @@ class LoginEndpoint:
         if not is_username(value=body.username):
             return _bad_request(text="The username is not valid.")
         try:
-            session = await self._users.login(front_end=FRONT_END, username=body.username, password=body.password,
-                                              address=self._server.address_of(request=request))
+            session = await self._logins.login(request, front_end=FRONT_END, username=body.username,
+                                               password=body.password)
         except LoginBlockedError as exc:
             return _answer(429, messages.login_error("blocked", str(exc), retry_after_s=exc.retry_after_s),
                            {"Retry-After": str(exc.retry_after_s)})

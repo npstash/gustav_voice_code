@@ -1,9 +1,9 @@
 # Default configuration of the component discord_bot: the section discord.
-# The process merges it with config/config.yaml of voice_client. Do not change this file for one
-# machine. Put the values of the machine into the one local file of the process (local.yaml).
+# Do not change this file for one machine. Put the values of the machine into discord.yaml of the configuration
+# folder (~/.config/gustav_voice_code): only the keys that differ. A key of another component in that file is not used.
 # The files hold no secrets. They hold the names of the systems in the vault.
 discord:
-  # local.yaml gives the Discord IDs. Without one of them, the process does not start with this front end.
+  # discord.yaml gives the Discord IDs. Without one of them, the process does not start with this front end.
   guild_id: 0
   voice_channel_id: 0
   text_channel_id: 0           # typed commands and replies
@@ -11,9 +11,12 @@ discord:
   command_channel_id: 0
   allowed_user_ids: []         # the Discord users that the bot obeys; "*": each user
   typed_mode: text             # the mode of typed commands: text or voice
-  user: ""                     # DISCORD_USER: the username of an account with the Discord flag; local.yaml gives it
-  bot_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN}   # local.yaml gives the system
+  user: ""                     # DISCORD_USER: the username of an account with the Discord flag; discord.yaml gives it
+  bot_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN}   # discord.yaml gives the system
   guard_enabled: false         # DISCORD_GUARD_ENABLED: the guard of the Discord conversation on or off; a change applies at once
   watchdog:
     heartbeat_s: 60            # HEARTBEAT: the interval of the health line
     voice_rejoin_s: 10         # VOICE_REJOIN: the interval of the tries to join the voice channel again
+  outputs:
+    text:                      # the text channel of discord_bot
+      gap_s: 0.0               # OUTPUT_GAP (text): the shortest pause between two outputs of the text channel; a change applies at once

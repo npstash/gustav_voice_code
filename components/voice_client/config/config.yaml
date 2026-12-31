@@ -1,8 +1,8 @@
 # Default configuration of the component voice_client.
-# Each other component adds its own file of default values, e.g. config/config.yaml of discord_bot.
-# Do not change this file for one machine. Put the values of the machine into
-# local.yaml of the configuration folder (~/.config/gustav_voice_code): only the keys that differ. The administration
-# console writes that file. Relative paths start at the configuration folder.
+# Each component has its own default file and its own local file. Do not change this file for one machine. Put the
+# values of the machine into voice_client.yaml of the configuration folder (~/.config/gustav_voice_code): only the
+# keys that differ. A key of another component in that file is not used. The administration console changes the
+# file through voice_client. Relative paths start at the configuration folder.
 # The process reads the files only at the start. A change in the console applies at once or after a restart.
 # The files hold no secrets. They hold the names of the systems in the vault.
 server:                        # the Agent Broker
@@ -83,21 +83,9 @@ speech:                        # the speech of the replies and the notices
   # markdown, urls, paths, hashes, parentheses, symbols.
   filters: [markdown, urls, paths, hashes, parentheses, symbols]
 
-outputs:                       # the output channels, by channel ID
+outputs:                       # the output channels of voice_client, by channel ID
   voice:                       # the speech of the voice client
     gap_s: 1.0                 # OUTPUT_GAP: the shortest pause between the end of an output and the start of the next
-  text:                        # the text channel of the front end (discord_bot)
-    gap_s: 0.0
-
-logging:
-  levels:
-    watchdog: INFO
-    voice_capture: INFO
-    segmenter: INFO
-    transcription: INFO
-    server_client: INFO
-    feedback: INFO
-    downloader: INFO
 
 debug:                         # options for debugging
   recording:                   # the recording of a voice connection: the audio of each input and a transcript
@@ -107,27 +95,12 @@ debug:                         # options for debugging
 
 history:                       # the history store of the conversations that turn it on
   retention_days: 30           # HISTORY_RETENTION: delete older entries
-  load: 50                     # HISTORY_LOAD: the entries that a front end loads at each connect
 
 database:                      # the PostgreSQL database of the accounts, the user settings, the agent sessions and the history
   host: postgres               # DATABASE_HOST
   port: 5432                   # DATABASE_PORT
   name: gustav_voice_code      # DATABASE_NAME
   role: gustav_voice_code      # DATABASE_ROLE; the password is the secret database_password
-
-web:                           # the web server: the login of the app (/v1/login) and the console (/admin); the reverse proxy gives the public HTTPS
-  listen: ["0.0.0.0"]          # WEB_LISTEN: the addresses of the web server
-  port: 38447                  # WEB_PORT
-  # WEB_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
-  # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
-  # Behind a proxy, local.yaml must give it: else no address is blocked, and each login gives a WARNING.
-  trusted_proxies: []
-
-login:                         # the limit of the failed logins of the app and of the console
-  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
-  block_min: 30.0              # LOGIN_BLOCK: the time of a block of an address and of a limit of a username
-  user_attempts_max: 20        # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one username from all addresses in 30 min
-                               # that limit the username to its known addresses
 
 accounts:                      # the password policy: it applies when a password is set
   password_min: 12             # PASSWORD_MIN: the fewest characters of a password
@@ -166,19 +139,17 @@ models:
       - url: https://github.com/snakers4/silero-vad/raw/v6.2/src/silero_vad/data/silero_vad.onnx
         sha256: 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3
 
-# The models of this machine, by name; local.yaml gives them. A model is as in "models", or a list of files of the
+# The models of this machine, by name; voice_client.yaml gives them. A model is as in "models", or a list of files of the
 # machine: {files: [{path: /absolute/path/voice.onnx}, {path: /absolute/path/voice.onnx.json}]}, each with an optional
 # sha256. The voice client copies the files at the start, and again when their content changed. In a container, mount
 # the folder of the files. languages.yaml of the machine selects the voice. A name of "models" is not permitted.
 host_models: {}
 
-# The secrets. Each secret comes from its system and key in the vault: through the credential daemon at
-# credentials.socket, else from the vault, else from the environment variable env (e.g. of gustav_voice_code.env) or
-# from the file of <env>_FILE. local.yaml of the host gives the vault and the system of each secret.
+# The secrets of voice_client. Each secret comes from its system and key in the vault of the process (process.yaml):
+# through the credential daemon, else from the vault, else from the environment variable env (e.g. of
+# gustav_voice_code.env) or from the file of <env>_FILE. voice_client.yaml of the host gives the system of each secret.
 # The system is required, also when the environment variable gives the value.
 credentials:
-  vault: ""                    # the name of the vault; local.yaml gives it
-  socket: ""                   # empty: no credential daemon; or its socket, e.g. /run/maya/maya-creds-vaultkeeper-daemon.sock
   secrets:
     broker_username: {system: "", key: username, env: GUSTAV_VOICE_CODE_BROKER_USERNAME}
     broker_password: {system: "", key: password, env: GUSTAV_VOICE_CODE_BROKER_PASSWORD}

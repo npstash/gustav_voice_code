@@ -4,7 +4,8 @@ An ``Output`` is one item for the user: a reply, a notice, a message of the voic
 sound or a command of the user as text. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
 output to each channel that accepts it. Each channel delivers one output at a time, in the order of the
 calls: an output takes its turn in each channel before the channel prepares it. Between the end of one delivery and the start of the next, a channel waits for its gap.
-The gap of a channel is the key ``outputs.<channel ID>.gap_s``, or the default gap of the channel.
+The gap of a channel is the key ``outputs.<channel ID>.gap_s`` of voice_client, or the gap that the channel gives, e.g.
+from the configuration of its front end.
 """
 from __future__ import annotations
 
@@ -85,7 +86,7 @@ class OutputChannel(Protocol):
 
     @property
     def default_gap_s(self) -> float:
-        """The gap when the configuration has no key ``outputs.<id>.gap_s``."""
+        """The gap when the configuration of voice_client has no key ``outputs.<id>.gap_s``."""
 
     def accepts(self, output: Output) -> bool:
         """True if the channel can carry this output."""

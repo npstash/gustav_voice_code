@@ -25,6 +25,7 @@ from gustav_voice_code_discord_bot import bot as bot_module  # noqa: E402
 from gustav_voice_code_discord_bot import settings as bot_settings  # noqa: E402
 from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart  # noqa: E402
 from gustav_voice_code_voice_client import logs, sounds  # noqa: E402
+from gustav_voice_code_voice_client.config import ComponentConfig  # noqa: E402
 from gustav_voice_code_voice_client.conversation import Conversation  # noqa: E402
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue  # noqa: E402
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind  # noqa: E402
@@ -52,22 +53,25 @@ def script(command_id: str, text: str, mode: str) -> list[tuple[str, JsonObject]
     return [("reply", {"command_id": command_id, "message": f"reply to {text}", "language": "en"})]
 
 
-async def make_config_rig(tmp_path: Path, store: CredentialStore, changes: dict[str, JsonValue]) -> Rig:
-    """A voice client with the configuration of both components."""
-    return await make_rig(
-        tmp_path=tmp_path, store=store, script=script, load=lambda path: bot_settings.load(path, None),
-        at_restart=bot_settings.applies_at_restart, changes={
+def discord_config(tmp_path: Path, changes: dict[str, JsonValue]) -> ComponentConfig:
+    """The configuration of discord_bot, with the values of discord.yaml of the test."""
+    local = tmp_path / "discord.yaml"
+    conf = bot_settings.config(local_path=local).conf
+    values: dict[str, JsonValue] = {
             "discord.guild_id": 1, "discord.voice_channel_id": VOICE_CHANNEL, "discord.text_channel_id": TEXT_CHANNEL,
             "discord.command_channel_id": COMMAND_CHANNEL, "discord.log_channel_id": LOG_CHANNEL,
             "discord.allowed_user_ids": ["7"], "discord.user": USER,
             "discord.bot_token": {
                 "system": "Example Discord 01", "key": "token", "env": "GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN"},
-            **changes})
+            **changes}
+    for key, value in values.items():
+        conf.set(key, value)
+    return bot_settings.config(local_path=local)
 
 
-async def make_bot(rig: Rig, store: CredentialStore) -> RigBot:
+async def make_bot(rig: Rig, store: CredentialStore, config: ComponentConfig) -> RigBot:
     """The bot with fake channels. Its user did not log in yet."""
-    bot = RigBot(client=rig.client, creds=CREDENTIALS, store=store)
+    bot = RigBot(client=rig.client, config=config, store=store, vault=CREDENTIALS.vault)
     bot.spoken, bot.posted, bot.answers = [], [], []
 
     async def play(parts: AsyncIterator[Pcm]) -> None:
@@ -89,8 +93,8 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[RigBot, Rig]
     """Run a scenario with the bot. ``account``: the user of the bot has an account with the Discord flag, is logged
     in and has a voice connection."""
     async def main() -> None:
-        rig = await make_config_rig(tmp_path=tmp_path, store=store, changes=changes or {})
-        bot = await make_bot(rig=rig, store=store)
+        rig = await make_rig(tmp_path=tmp_path, store=store, script=script)
+        bot = await make_bot(rig=rig, store=store, config=discord_config(tmp_path=tmp_path, changes=changes or {}))
         try:
             if account:
                 await rig.account(username=USER, discord=True)
@@ -142,7 +146,7 @@ def test_the_guard_of_the_discord_conversation_comes_from_the_configuration_and_
         bot._end("7", Utterance(b"\x00" * 32000, 1000, "pause"))           # DISCORD_GUARD_ENABLED is off
         await wait_listening(bot.conversation)
         assert not bot.conversation.guard_enabled
-        rig.client.conf.set(bot_settings.GUARD_ENABLED_KEY, True, save=False)
+        bot.conf.set(bot_settings.GUARD_ENABLED_KEY, True, save=False)
         bot._end("7", Utterance(b"\x00" * 32000, 1000, "pause"))           # no guard phrase: dropped
         await wait_listening(bot.conversation)
         assert bot.conversation.guard_enabled
@@ -416,8 +420,9 @@ def test_a_stop_sends_the_log_lines_and_the_run_ends_without_an_error(tmp_path: 
 def test_the_front_end_makes_the_bot_when_it_runs(tmp_path: Path, store: CredentialStore,
                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
-        rig = await make_config_rig(tmp_path=tmp_path, store=store, changes={})
-        front = DiscordStart().open(client=rig.client, creds=CREDENTIALS, store=store)
+        rig = await make_rig(tmp_path=tmp_path, store=store, script=script)
+        front = DiscordStart().open(client=rig.client, config=discord_config(tmp_path=tmp_path, changes={}), web=None,
+                                    store=store, vault=CREDENTIALS.vault)
         assert isinstance(front, DiscordFrontEnd)
         logs.remove_handler(handler=front.channel_log)
         handlers: list[logging.Handler] = []

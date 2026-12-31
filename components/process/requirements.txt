@@ -4,6 +4,7 @@
 maya-creds @ https://github.com/npstash/maya-creds/releases/download/maya-creds-v0.0.6/maya_creds-0.0.6-py3-none-any.whl
 gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/releases/download/gustav-agent-broker-client-v0.2.0/gustav_agent_broker_client-0.2.0-py3-none-any.whl
 -e ../voice_client
+-e ../web
 # The administration console. The pins of its packages are in ../admin_console/pyproject.toml.
 -e ../admin_console
 -e ../discord_bot

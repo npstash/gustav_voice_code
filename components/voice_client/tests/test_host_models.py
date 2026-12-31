@@ -61,7 +61,7 @@ def test_the_local_file_gives_a_voice_of_the_machine(tmp_path: Path, monkeypatch
     host_languages.write_text("voices:\n  pl: [piper_pl_example, piper_pl_mc_speech_medium, piper_pl_gosia_medium]\n"
                               "voice_pairs:\n  pl:\n    pairs:\n      pl-1: {voices: {pl: piper_pl_example}}\n", encoding="utf-8")
     monkeypatch.setattr(settings, "LANGUAGES_FILE", host_languages)
-    local = tmp_path / "local.yaml"
+    local = tmp_path / "voice_client.yaml"
 
     def load(text: str) -> cfg.ConfigFile:
         local.write_text(text, encoding="utf-8")

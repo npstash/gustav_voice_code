@@ -632,7 +632,7 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
         spoken = next(i for i in items if i.get("text") == "command 2")
         assert (spoken["kind"], spoken["original"]) == ("spoken", "Agent, command 2")    # the text before the guard
 
-    run(tmp_path, store, scenario, changes={"history.load": 4})
+    run(tmp_path, store, scenario, changes={"livekit.history.load": 4})
 
 
 def test_livekit_bot_joins_again_after_a_restart_of_the_server_and_the_conversations_stay(

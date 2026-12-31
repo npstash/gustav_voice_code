@@ -414,26 +414,26 @@
 
 #### REQ-101 — Default and local values
 
-- **Basic Flow:** The system shall have default values, which come with the code in one file for each component, and one file with the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
+- **Basic Flow:** Each component shall have its own configuration: default values, which come with the code in one file, and one file with the local values of the machine. A component shall read and write only its own files. A local value replaces the default value of the same key. The owner can edit each local file by hand.
 
 #### REQ-102 — Read at start
 
-- **Basic Flow:** The voice client shall read its configuration files only at start. A change of a file by hand applies after a restart.
+- **Basic Flow:** Each component shall read its configuration files only at start. A change of a file by hand applies after a restart.
 
 #### REQ-103 — Changes go to the local file
 
 - **Trigger:** The console changes a value (REQ-065).
-- **Basic Flow:** The system shall write the value only into the local file and keep the comments of that file. A value that goes back to its default leaves the local file.
+- **Basic Flow:** The console shall give the changed value to the component that owns the key. The component shall check the value and write it only into its own local file, and keep the comments of that file. A value that goes back to its default leaves the local file. The console shall write no file itself.
 
 #### REQ-105 — Local values after an update
 
 - **Trigger:** A container starts with new code.
 - **Basic Flow:** The system shall keep the local values. A key that is new in the default values gets its default value.
-- **Exception Flow:** A local value has a key that the default values do not have → the system does not use the value.
+- **Exception Flow:** A local value has a key that the default values of its component do not have, e.g. a key of another component → the system does not use the value.
 
 #### REQ-104 — Secrets
 
-- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. The passwords of the users are in the database, as hashes (REQ-201). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
+- **Basic Flow:** The system shall keep no secrets in the configuration files. The local files of the host give the vault and the system of each secret. The passwords of the users are in the database, as hashes (REQ-201). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
 - **Exception Flow:** A secret is missing → the start fails.
 
 #### REQ-199 — No secret in an output
@@ -742,16 +742,16 @@
 #### REQ-170 — Limit of failed logins
 
 - **Trigger:** A login with a password fails, at the app or at the console. A wrong current password at a password change counts too (REQ-201).
-- **Basic Flow:** The voice client shall count the failed logins of each network address and of each username, also of an unknown username.
-  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), the voice client shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each username, also to a login with the right password.
-  2. Limit of a username: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one username from all addresses in LOGIN_WINDOW (30 min), the voice client shall refuse the logins of that username for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the username.
-  3. A known address of a username is an address from which a login of that username succeeded since the start of the process. The voice client shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each username.
-  4. The voice client shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
+- **Basic Flow:** The system shall count the failed logins of each network address and of each username, also of an unknown username.
+  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), the system shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each username, also to a login with the right password.
+  2. Limit of a username: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one username from all addresses in LOGIN_WINDOW (30 min), the system shall refuse the logins of that username for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the username.
+  3. A known address of a username is an address from which a login of that username succeeded since the start of the process. The system shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each username.
+  4. The system shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
   5. A login that succeeds changes no count.
   6. The answers shall not show if a username exists.
 - The address of a login is the sender of the connection. If the sender is in WEB_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in WEB_TRUSTED_PROXIES. A sender that is not in WEB_TRUSTED_PROXIES and sends no such header is the client. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
-- The voice client shall log a WARNING with the address at the start of a block, and a WARNING with the username at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a username that no account has. In a flood of refused logins, one line can give the number of the lines that are not in the log.
-- **Exception Flow:** The address of the client is not known: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the username applies, and the login makes no known address. The voice client logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
+- The system shall log a WARNING with the address at the start of a block, and a WARNING with the username at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a username that no account has. In a flood of refused logins, one line can give the number of the lines that are not in the log.
+- **Exception Flow:** The address of the client is not known: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the username applies, and the login makes no known address. The system logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
 - Remaining risk:
   - One address gets at most LOGIN_ATTEMPTS_MAX (5) password checks in each LOGIN_BLOCK (30 min), for all usernames together: 240 in a day.
   - Many addresses together get at most LOGIN_USER_ATTEMPTS_MAX (20) password checks of one username in each LOGIN_BLOCK (30 min): 960 in a day. Only a known address of the username gets more.
@@ -972,7 +972,7 @@ None.
 | --- | --- | --- | --- | --- |
 | SUPPORTED_LANGUAGES | `en`, `pl` | — | languages `languages` | Languages of the system |
 | DEFAULT_LANGUAGE | `en` | — | languages `default` | Service default of the language at start |
-| ALLOWED_USERS | empty | Discord user IDs | client `discord.allowed_user_ids` | Discord users that discord_bot accepts; `*` for all. The local configuration of the host gives them |
+| ALLOWED_USERS | empty | Discord user IDs | discord_bot `discord.allowed_user_ids` | Discord users that discord_bot accepts; `*` for all. The local file of discord_bot on the host gives them |
 | OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
 | SILENCE_TIMEOUT | 1500 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
@@ -999,7 +999,7 @@ None.
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |
 | NARRATION_INTERVAL | 15 | s | client `feedback.narration_interval_s` | Time from each status cue to the next automatic status cue |
 | OUTPUT_GAP (voice) | 1 | s | client `outputs.voice.gap_s` | Shortest pause from the end of a spoken output to the start of the next |
-| OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
+| OUTPUT_GAP (text) | 0 | s | discord_bot `discord.outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
 | SPEECH_FILTERS | `markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols` | — | client `speech.filters` | The speech filters that make the spoken text of a reply or a notice, in order; a change applies at once |
@@ -1013,11 +1013,11 @@ None.
 | FOREIGN_MARGIN | 1.0 | Zipf | languages `foreign_margin` | Minimum difference of the word frequency that puts a word into another language |
 | OWN_COMMON_MIN | 4.5 | Zipf | languages `own_common_min` | A word with this frequency in the language of the sentence keeps that language |
 | IDENTIFIER_LANGUAGE | `en` | — | languages `identifier_language` | Language of a code identifier in a sentence |
-| TYPED_MODE | `text` | — | client `discord.typed_mode` | Mode of a typed command |
+| TYPED_MODE | `text` | — | discord_bot `discord.typed_mode` | Mode of a typed command |
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |
 | DOWNLOAD_ATTEMPTS | 3 | — | — | Tries of each model file |
-| LOG_LEVEL | INFO | — | client `logging.levels.[component]` | Default log level of each voice client component |
+| LOG_LEVEL | INFO | — | process `logging.levels.[component]` | Default log level of each component of the log lines |
 | LOG_SEND_INTERVAL | 2 | s | — | Minimum time between two messages in the log channel |
 | LOG_BUFFER_LINES | 500 | lines | — | Maximum lines that wait for the log channel |
 | COMMIT_SUBJECT_MAX | 80 | characters | — | Maximum length of the commit subject in the start line |
@@ -1039,29 +1039,29 @@ None.
 | CONSOLE_IDLE | 30 | min | console `console.idle_min` | Time without a request that ends a user session of the console |
 | CONSOLE_SESSION_MAX | 12 | h | console `console.session_max_h` | Maximum time of a user session of the console |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
-| LOGIN_ATTEMPTS_MAX | 5 | logins | client `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
-| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | client `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |
+| LOGIN_ATTEMPTS_MAX | 5 | logins | web `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
+| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | web `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |
 | LOGIN_WINDOW | 30 | min | — | Time in which the failed logins count |
-| LOGIN_BLOCK | 30 | min | client `login.block_min` | Time of a block of an address and of a limit of a username |
+| LOGIN_BLOCK | 30 | min | web `login.block_min` | Time of a block of an address and of a limit of a username |
 | LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one username |
-| WEB_TRUSTED_PROXIES | empty | — | client `web.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
+| WEB_TRUSTED_PROXIES | empty | — | web `web.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local file of web on a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
-| HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
+| HISTORY_LOAD | 50 | entries | livekit_bot `livekit.history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
-| VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |
+| VAULT | empty | — | process `credentials.vault` | The name of the vault of voice_code. The local file of process on the host gives it. Empty: the secrets come from the environment |
 | SEGMENTER_PROVIDER | `silero` | — | client; the implementation selects it | Segmenter provider |
 | AUDIO_SERVICE_URL | `http://gustav_audio_service:38445` | — | client `transcription.service_url` | Address of the audio service |
 | OWNER_IDENTITY | empty | — | client; the implementation selects it | Speaker identity of the owner in the results of the audio service; empty means no check |
 | OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
 | AGENT | `claude` | — | client `agents.default` | Service default of the agent of a new conversation |
 | CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
-| DISCORD_USER | empty | — | client `discord.user` | The username of the Discord front end. Its account needs the Discord flag. The local configuration of the host gives it. Empty stops the start |
+| DISCORD_USER | empty | — | discord_bot `discord.user` | The username of the Discord front end. Its account needs the Discord flag. The local file of discord_bot on the host gives it. Empty stops the start |
 | DEFAULT_WORKSPACE | `default` | — | — | Workspace of the first agent chat of a user at an agent |
 | AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Service default of the model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
 | SYSTEM_PROMPT | The rules for voice mode of REQ-159 | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
-| WEB_LISTEN | `0.0.0.0` | — | client `web.listen` | Addresses of the web server: the login endpoint and the console; a list |
+| WEB_LISTEN | `0.0.0.0` | — | web `web.listen` | Addresses of the web server: the login endpoint and the console; a list |
 | RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |

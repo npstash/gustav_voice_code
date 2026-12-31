@@ -1,10 +1,11 @@
-"""The secrets of the process: the credential store of maya-creds.
+"""The secrets: the credential store of maya-creds, and the secret references of voice_client.
 
-The configuration has this section::
+The process owns the vault and the socket of the credential daemon. It makes the one store of the process and preloads
+the secrets of each component one time, at the start. A missing secret raises SecretNotFoundError.
+
+The configuration of voice_client has this section::
 
     credentials:
-      vault: ""      # the vault
-      socket: ""     # the socket of the credential daemon; empty: no daemon
       secrets:
         broker_username: {system: "<system>", key: "<secret key>", env: "<VARIABLE>"}
         broker_password: ...
@@ -12,9 +13,7 @@ The configuration has this section::
         admin_password: ...     # the password of the account "admin"
         hf_token: ...
 
-The local file of the host gives the vault and the system of each secret. A process makes one
-store and preloads each configured secret one time, at the start. A missing secret raises
-SecretNotFoundError.
+The local file of the host gives the system of each secret.
 """
 from __future__ import annotations
 
@@ -37,9 +36,8 @@ class SecretRef:
 
 @dataclass(frozen=True)
 class Credentials:
-    """The ``credentials`` section. An empty ``socket``: no credential daemon, or CREDS_TRANSPORT_SOCKET."""
+    """The secret references of voice_client, in the vault of the process."""
     vault: str
-    socket: str
     broker_username: SecretRef
     broker_password: SecretRef
     database_password: SecretRef
@@ -57,9 +55,9 @@ def secret_ref(value: JsonValue) -> SecretRef:
     return SecretRef(system=fields["system"], key=fields["key"], env=fields.get("env", ""))
 
 
-def from_config(conf: cfg.ConfigFile) -> Credentials:
-    """The ``credentials`` section of the configuration."""
-    return Credentials(vault=conf.get_str("credentials.vault"), socket=conf.get_str("credentials.socket"),
+def from_config(conf: cfg.ConfigFile, vault: str) -> Credentials:
+    """The secret references of the configuration of voice_client, in ``vault``."""
+    return Credentials(vault=vault,
                        broker_username=secret_ref(conf.get("credentials.secrets.broker_username")),
                        broker_password=secret_ref(conf.get("credentials.secrets.broker_password")),
                        database_password=secret_ref(conf.get("credentials.secrets.database_password")),
@@ -74,10 +72,11 @@ def preload(store: CredentialStore, vault: str, refs: Sequence[SecretRef]) -> No
             block.read(vault=vault, system=ref.system, key=ref.key, env=ref.env or None)
 
 
-def open_store(creds: Credentials, extra_refs: Sequence[SecretRef] = ()) -> CredentialStore:
-    """Make the one credential store of the process. Preload each secret of ``creds`` and ``extra_refs``."""
-    store = CredentialStoreFactory.default(socket=creds.socket)
-    preload(store, creds.vault, [*creds.refs(), *extra_refs])
+def open_store(socket: str, vault: str, refs: Sequence[SecretRef]) -> CredentialStore:
+    """Make the one credential store of the process. Preload each secret of ``refs`` in ``vault``. An empty
+    ``socket``: no credential daemon, or CREDS_TRANSPORT_SOCKET."""
+    store = CredentialStoreFactory.default(socket=socket)
+    preload(store, vault, refs)
     return store
 
 

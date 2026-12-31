@@ -1,0 +1,17 @@
+# Default configuration of the component web: the web server of the process and the limit of the failed logins.
+# Do not change this file for one machine. Put the values of the machine into web.yaml of the configuration folder
+# (~/.config/gustav_voice_code): only the keys that differ. A key of another component in that file is not used.
+# A change of each key applies after a restart.
+web:                           # the web server: the login of the app (/v1/login) and the console (/admin); the reverse proxy gives the public HTTPS
+  listen: ["0.0.0.0"]          # WEB_LISTEN: the addresses of the web server
+  port: 38447                  # WEB_PORT
+  # WEB_TRUSTED_PROXIES: the addresses or networks of the proxies whose X-Forwarded-For header gives the address
+  # of a login, e.g. ["172.18.0.0/16"]. Empty: the header is ignored and the sender of the connection counts.
+  # Behind a proxy, web.yaml must give it: else no address is blocked, and each login gives a WARNING.
+  trusted_proxies: []
+
+login:                         # the limit of the failed logins of the app and of the console
+  attempts_max: 5              # LOGIN_ATTEMPTS_MAX: the failed logins from one address in 30 min that block the address
+  block_min: 30.0              # LOGIN_BLOCK: the time of a block of an address and of a limit of a username
+  user_attempts_max: 20        # LOGIN_USER_ATTEMPTS_MAX: the failed logins of one username from all addresses in 30 min
+                               # that limit the username to its known addresses

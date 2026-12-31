@@ -286,7 +286,7 @@ def test_the_key_speech_filters_takes_only_known_names_and_applies_at_once(tmp_p
     conf = settings.load(local_path=None)
     assert conf.get("speech.filters") == list(DEFAULT_NAMES)
     assert not settings.applies_at_restart("speech.filters")
-    local = tmp_path / "local.yaml"
+    local = tmp_path / "voice_client.yaml"
     local.write_text("speech:\n  filters: [markdown, emoji]\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="speech.filters"):
         settings.load(settings.CONFIG_FILE, local)

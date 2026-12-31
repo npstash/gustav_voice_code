@@ -16,11 +16,11 @@ from voice_rig import fake_engines, make_rig, point_settings_at
 
 from gustav_voice_code_discord_bot import logchannel
 from gustav_voice_code_discord_bot import settings as bot_settings
-from gustav_voice_code_discord_bot.frontend import DiscordFrontEnd, DiscordStart
+from gustav_voice_code_discord_bot.frontend import DiscordStart
 from gustav_voice_code_discord_bot.menus import CommandChannel
 from gustav_voice_code_voice_client import downloader, logs, settings
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_voice_client.config import ConfigError, ConfigFile
+from gustav_voice_code_voice_client.config import ComponentConfig, ConfigError
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.plan import ModelPlan
 
@@ -37,15 +37,13 @@ IDS: dict[str, JsonValue] = {"discord.guild_id": 1, "discord.voice_channel_id": 
 USER = "user-1"          # DISCORD_USER of the tests
 
 
-def copy_config(tmp_path: Path) -> ConfigFile:
-    """The committed configuration as a copy, with the values that a host gives."""
-    path, bot_path = tmp_path / "config.yaml", tmp_path / "bot.yaml"
-    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
-    bot_path.write_text(bot_settings.CONFIG_FILE.read_text(encoding="utf-8"), encoding="utf-8")
-    conf = bot_settings.load(path, None, bot_path)
+def bot_config(tmp_path: Path) -> ComponentConfig:
+    """The configuration of discord_bot with the values that a host gives in discord.yaml."""
+    local = tmp_path / "discord.yaml"
+    conf = bot_settings.config(local_path=local).conf
     for key, value in {"discord.user": USER, **IDS}.items():
         conf.set(key, value)
-    return conf
+    return bot_settings.config(local_path=local)
 
 
 # --- command channel ------------------------------------------------------------------
@@ -315,11 +313,10 @@ def test_the_front_end_keeps_the_log_lines_and_opens_no_conversation_before_it_r
                                                                                      store: CredentialStore) -> None:
     async def scenario() -> tuple[list[str], list[str]]:
         point_settings_at(tmp_path=tmp_path)
-        conf = copy_config(tmp_path=tmp_path)
-        client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
-                             check=bot_settings.check, engines=fake_engines())
-        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store)
-        assert isinstance(front, DiscordFrontEnd)
+        client = VoiceClient(conf=settings.load(local_path=None), creds=CREDENTIALS, store=store,
+                             engines=fake_engines())
+        front = DiscordStart().open(client=client, config=bot_config(tmp_path=tmp_path), web=None, store=store,
+                                    vault=CREDENTIALS.vault)
         sent: list[str] = []
 
         async def send(text: str) -> None:
@@ -344,15 +341,14 @@ def test_the_front_end_keeps_the_log_lines_and_opens_no_conversation_before_it_r
 def test_a_front_end_that_stops_before_its_run_makes_no_bot(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario() -> tuple[int, list[str]]:
         point_settings_at(tmp_path=tmp_path)
-        conf = copy_config(tmp_path=tmp_path)
-        client = VoiceClient(conf=conf, creds=CREDENTIALS, store=store, at_restart=bot_settings.applies_at_restart,
-                             check=bot_settings.check, engines=fake_engines())
-        front = DiscordStart().open(client=client, creds=CREDENTIALS, store=store)
+        client = VoiceClient(conf=settings.load(local_path=None), creds=CREDENTIALS, store=store,
+                             engines=fake_engines())
+        front = DiscordStart().open(client=client, config=bot_config(tmp_path=tmp_path), web=None, store=store,
+                                    vault=CREDENTIALS.vault)
         try:
             await front.stop()
             code = await asyncio.wait_for(front.run(), timeout=5)
         finally:
-            assert isinstance(front, DiscordFrontEnd)
             logs.remove_handler(handler=front.channel_log)
             await client.close()
         return code, [conversation.key for conversation in client.conversations()]
@@ -362,7 +358,7 @@ def test_a_front_end_that_stops_before_its_run_makes_no_bot(tmp_path: Path, stor
 
 
 def test_model_plan(tmp_path: Path) -> None:
-    conf = copy_config(tmp_path)
+    conf = settings.load(local_path=None)
     plan = ModelPlan(conf_get=conf.get, models_dir=tmp_path / "models", languages=settings.load_languages())
     assert plan.names() == ["piper_en_us_hfc_male_medium", "piper_en_us_amy_medium", "piper_pl_gosia_medium",
                             "piper_pl_mc_speech_medium", "silero_vad"]
@@ -376,55 +372,53 @@ def test_model_plan(tmp_path: Path) -> None:
 
 # --- configuration ------------------------------------------------------------------------
 
-def test_both_default_files_and_one_local_file(tmp_path: Path) -> None:
-    local = tmp_path / "local.yaml"
+def test_discord_bot_has_its_own_default_file_and_its_own_local_file(tmp_path: Path) -> None:
+    local = tmp_path / "discord.yaml"
     local.write_text("discord:\n  typed_mode: voice\n  guard_enabled: true\n", encoding="utf-8")
-    conf = bot_settings.load(local_path=local)
+    config = bot_settings.config(local_path=local)
+    conf = config.conf
+    assert config.name == "discord" and conf.local_path == local
     assert conf.get("discord.typed_mode") == "voice" and conf.get("discord.guard_enabled") is True
-    assert conf.get("server.client_id") == "voice_code" and conf.get("discord.watchdog.heartbeat_s") == 60
+    assert conf.get("discord.watchdog.heartbeat_s") == 60 and conf.get("discord.outputs.text.gap_s") == 0.0
+    assert conf.get("server.client_id", None) is None                     # a key of voice_client is not here
     assert conf.get("discord.bot_token") == {"system": "", "key": "token", "env": "GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN"}
     conf.set("discord.watchdog.voice_rejoin_s", 20)
     text = local.read_text(encoding="utf-8")
     assert "voice_rejoin_s: 20" in text and "typed_mode: voice" in text
     assert bot_settings.applies_at_restart("discord.guild_id")
     assert not bot_settings.applies_at_restart("discord.watchdog.x")
-    assert not bot_settings.applies_at_restart("discord.guard_enabled") and bot_settings.applies_at_restart("server.url")
+    assert not bot_settings.applies_at_restart("discord.outputs.text.gap_s")
+    assert not bot_settings.applies_at_restart("discord.guard_enabled")
     with pytest.raises(ConfigError, match="true or false"):
         conf.set("discord.guard_enabled", "yes")
+    with pytest.raises(ConfigError):
+        conf.set("discord.outputs.text.gap_s", 11.0)
 
 
-def test_the_discord_guard_is_off_by_default_and_a_key_in_a_wrong_section_is_not_used(tmp_path: Path) -> None:
-    local = tmp_path / "local.yaml"
-    local.write_text("discord:\n  heartbeat_s: 30\nserver:\n  guard_enabled: true\n", encoding="utf-8")
-    conf = bot_settings.load(local_path=local)
+def test_the_discord_guard_is_off_by_default_and_a_key_in_a_wrong_place_is_not_used(tmp_path: Path) -> None:
+    local = tmp_path / "discord.yaml"
+    local.write_text("discord:\n  heartbeat_s: 30\nwatchdog:\n  heartbeat_s: 30\nguard:\n  enabled: true\n"
+                     "outputs:\n  text:\n    gap_s: 1.0\n", encoding="utf-8")
+    conf = bot_settings.config(local_path=local).conf
     assert conf.get("discord.guard_enabled") is False and conf.get("discord.watchdog.heartbeat_s") == 60
-    assert conf.unknown_keys == ["discord.heartbeat_s", "server.guard_enabled"]
-
-
-def test_a_section_in_both_default_files_stops_the_load(tmp_path: Path) -> None:
-    bot_path = tmp_path / "bot.yaml"
-    bot_path.write_text(bot_settings.CONFIG_FILE.read_text(encoding="utf-8") + "server:\n  url: x\n",
-                        encoding="utf-8")
-    with pytest.raises(ConfigError, match="the section server is also in"):
-        bot_settings.load(local_path=None, bot_path=bot_path)
+    assert conf.unknown_keys == ["discord.heartbeat_s", "watchdog.heartbeat_s", "guard.enabled", "outputs.text.gap_s"]
 
 
 def test_the_start_needs_the_user_and_each_discord_id_of_the_host(tmp_path: Path) -> None:
-    local = tmp_path / "local.yaml"
-    conf = bot_settings.load(local_path=local)                # the committed defaults give no ID and no user
+    local = tmp_path / "discord.yaml"
+    conf = bot_settings.config(local_path=local).conf          # the committed defaults give no ID and no user
     assert conf.get("discord.user") == "" and conf.get("discord.allowed_user_ids") == []
-    with pytest.raises(ConfigError, match="discord.user is empty"):
+    with pytest.raises(ConfigError, match="discord.user is empty: give the username of the front end in .*discord.yaml"):
         DiscordStart().check(conf=conf)
     conf.set("discord.user", "owner_1-a")
     with pytest.raises(ConfigError, match=", ".join(IDS)):
         DiscordStart().check(conf=conf)
     for key, value in IDS.items():
         with pytest.raises(ConfigError, match=key):
-            bot_settings.check(conf=conf)
+            bot_settings.check_front_end(conf=conf)
         conf.set(key, value)
     DiscordStart().check(conf=conf)
-    bot_settings.check(conf=conf)
-    assert bot_settings.username(conf=bot_settings.load(local_path=local)) == "owner_1-a"
+    assert bot_settings.username(conf=bot_settings.config(local_path=local).conf) == "owner_1-a"
     for wrong in ("Owner", "a b", "x" * 33):
         with pytest.raises(ConfigError):
             conf.set("discord.user", wrong)

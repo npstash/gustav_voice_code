@@ -19,7 +19,7 @@ from gustav_agent_broker_client import LogEvent
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, tls
 from gustav_voice_code_voice_client.client import RECORDING_STATES, Conversation, VoiceClient
-from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
+from gustav_voice_code_voice_client.credentials import CredentialStore
 from gustav_voice_code_voice_client.database import DatabaseUnavailableError
 from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output, OutputChannel, OutputKind
 from gustav_voice_code_voice_client.pcm import Pcm
@@ -57,10 +57,15 @@ class TextOutput:
     """
 
     id = "text"
-    default_gap_s = 0.0
 
-    def __init__(self, post: Callable[[str], Awaitable[None]]):
+    def __init__(self, post: Callable[[str], Awaitable[None]], gap_s: Callable[[], float] = lambda: 0.0):
         self._post = post
+        self._gap_s = gap_s
+
+    @property
+    def default_gap_s(self) -> float:
+        """OUTPUT_GAP (text) of the configuration of discord_bot."""
+        return self._gap_s()
 
     def accepts(self, output: Output) -> bool:
         if output.kind is OutputKind.INPUT and output.mode != VOICE_MODE:
@@ -79,7 +84,7 @@ class VoiceBot:
     """The Discord front end. ``self.client`` is the shared part of the voice client. ``self.voice`` is the
     conversation of DISCORD_USER; None before its first login."""
 
-    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore,
+    def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, store: CredentialStore, vault: str,
                  channel_log: ChannelLogHandler | None = None):
         import aiohttp
         import discord
@@ -89,11 +94,11 @@ class VoiceBot:
         self.discord = discord
         self.audio = audio
         self.client = client
-        self.conf: cfg.ConfigFile = client.conf
-        self.creds = creds
+        self.conf: cfg.ConfigFile = config.conf
+        self.vault = vault
         self.store = store
-        self.text_output = TextOutput(self._post_text)
-        self.values = client.values
+        self.values = config.values
+        self.text_output = TextOutput(self._post_text, gap_s=lambda: self.values.get_float(bot_settings.TEXT_GAP_KEY))
         self.username = bot_settings.username(conf=self.conf)
         self.voice: Conversation | None = None
         self.menu: CommandChannel | None = None
@@ -515,7 +520,7 @@ class VoiceBot:
         """Run the bot until it ends. Return the exit code."""
         try:
             token = bot_settings.bot_token(self.conf)
-            await self.bot.start(self.store.get_secret(vault=self.creds.vault, system=token.system, key=token.key))
+            await self.bot.start(self.store.get_secret(vault=self.vault, system=token.system, key=token.key))
         except Exception:  # noqa: BLE001
             # After close(), Pycord can fail on its closed session. That is not an error.
             if not self._stopping:

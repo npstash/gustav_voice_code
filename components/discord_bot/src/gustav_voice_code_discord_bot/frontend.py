@@ -1,31 +1,38 @@
 """The front end start of discord_bot: the entry of the Discord front end for the start of the process."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials, SecretRef
-from gustav_voice_code_voice_client.frontend import RunningFrontEnd
+from gustav_voice_code_voice_client.credentials import CredentialStore, SecretRef
 
 from . import settings as bot_settings
 from .logchannel import ChannelLogHandler
 
-NAME = "discord"
+NAME = bot_settings.NAME
+
+
+class _Running(Protocol):
+    async def run(self) -> int: ...
+
+    async def stop(self) -> None: ...
 
 
 class DiscordFrontEnd:
     """The running Discord front end. The log lines of the process wait in ``channel_log`` from the start.
     ``run`` makes the bot: the bot logs in its user only then, after the models are in memory."""
 
-    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore):
+    def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, store: CredentialStore, vault: str):
         self._client = client
-        self._creds = creds
+        self._config = config
         self._store = store
+        self._vault = vault
         self.channel_log = ChannelLogHandler()
-        self._bot: RunningFrontEnd | None = None
+        self._bot: _Running | None = None
         self._stopped = False
 
     async def run(self) -> int:
@@ -34,7 +41,7 @@ class DiscordFrontEnd:
         # The Discord and audio libraries load only here: a process without this front end does not load them.
         from .bot import VoiceBot
 
-        self._bot = VoiceBot(client=self._client, creds=self._creds, store=self._store,
+        self._bot = VoiceBot(client=self._client, config=self._config, store=self._store, vault=self._vault,
                              channel_log=self.channel_log)
         return await self._bot.run()
 
@@ -48,12 +55,10 @@ class DiscordStart:
     """The front end start of the Discord front end."""
 
     name = NAME
-    config_file: Path = bot_settings.CONFIG_FILE
     needs_web_server = False
-    validators: Mapping[str, cfg.Validator] = bot_settings.VALIDATORS
 
-    def applies_at_restart(self, key: str) -> bool | None:
-        return bot_settings.applies_at_restart(key) if bot_settings.own_key(key=key) else None
+    def config(self, local_path: Path | None) -> cfg.ComponentConfig:
+        return bot_settings.config(local_path=local_path)
 
     def secret_refs(self, conf: cfg.ConfigFile) -> Sequence[SecretRef]:
         return [bot_settings.bot_token(conf)]
@@ -62,8 +67,10 @@ class DiscordStart:
         """A missing DISCORD_USER, Discord ID or allowed Discord user stops the start."""
         bot_settings.check_front_end(conf=conf)
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
-        front = DiscordFrontEnd(client=client, creds=creds, store=store)
+    def open(self, client: VoiceClient, config: cfg.ComponentConfig, web: object, store: CredentialStore,
+             vault: str) -> DiscordFrontEnd:
+        """discord_bot does not use the web server."""
+        front = DiscordFrontEnd(client=client, config=config, store=store, vault=vault)
         # The log lines of the process go also to the log channel, at the levels of their components.
         logs.add_handler(handler=front.channel_log, by_level=True)
         return front

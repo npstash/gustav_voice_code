@@ -20,7 +20,6 @@ from gustav_voice_code_voice_client.credentials import CredentialStore, Credenti
 from gustav_voice_code_voice_client.database import Database, DatabaseLogin
 from gustav_voice_code_voice_client.history import HistoryStore
 from gustav_voice_code_voice_client.languages import VoicePair
-from gustav_voice_code_voice_client.login_limit import LoginLimit, RefusedLoginLog
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.schema import SCHEMA_UPDATES
@@ -30,7 +29,6 @@ from gustav_voice_code_voice_client.multilingual import WordFrequency
 from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcriber
 from gustav_voice_code_voice_client.user_settings import UserSettings
 from gustav_voice_code_voice_client.users import Users
-from gustav_voice_code_voice_client.web import WebServer
 
 log_watchdog = logs.get("watchdog")
 
@@ -41,23 +39,19 @@ PASSWORDLESS_FRONT_ENDS = frozenset({"discord"})
 
 
 class SharedPart:
-    """The models, the speech worker, the transcriber, the broker link, the configuration, the database, the users
-    and the web server.
+    """The models, the speech worker, the transcriber, the broker link, the configuration, the database and the
+    users.
 
-    ``at_restart(key)`` tells if a key applies only after a restart. ``check(conf)`` raises ConfigError for a
-    configuration that stops the next start. ``release(user_id)`` removes the data of a deleted user outside the
+    ``at_restart(key)`` tells if a key applies only after a restart. ``release(user_id)`` removes the data of a deleted user outside the
     database. ``engines`` gives the engines and the sounds; without it, the
     shared part makes Piper, Silero and the sounds of the service.
     """
 
     def __init__(self, conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore,
                  at_restart: Callable[[str], bool] = settings.applies_at_restart, *,
-                 release: Callable[[str], Awaitable[None]],
-                 check: Callable[[cfg.ConfigFile], None] = settings.check_models,
-                 engines: Engines | None = None):
+                 release: Callable[[str], Awaitable[None]], engines: Engines | None = None):
         self.conf = conf
         self.at_restart = at_restart
-        self.check = check
         # The keys that apply only after a restart keep their start values.
         self.values = cfg.StartValues(conf, at_restart)
         self.languages = settings.load_languages()
@@ -98,18 +92,12 @@ class SharedPart:
         self.history = HistoryStore(database=self.database)
         self._admin_password = store.get_secret(vault=creds.vault, system=creds.admin_password.system,
                                                 key=creds.admin_password.key)
-        self.refused_logins = RefusedLoginLog()
         self.users = Users(
             AccountStore(database=self.database), policy=lambda: settings.password_policy(conf=conf),
-            limit=LoginLimit(attempts_max=self.values.get_int("login.attempts_max"),
-                             block_s=self.values.get_float("login.block_min") * 60,
-                             user_attempts_max=self.values.get_int("login.user_attempts_max"),
-                             known=lambda username: self.users.known(username=username)),
-            release=release, refused=self.refused_logins, passwordless=PASSWORDLESS_FRONT_ENDS)
+            release=release, passwordless=PASSWORDLESS_FRONT_ENDS)
         self.user_settings = UserSettings(
             users=self.users, languages=self.languages, link=self.link, agents=self.agent_settings,
             default_agent=lambda: self.values.get_str("agents.default"))
-        self.web = WebServer(trusted_proxies=settings.trusted_proxies(conf=conf), refused=self.refused_logins)
         self._agent_log_listeners: list[AgentLogListener] = []
 
     def agent_settings(self) -> AgentSettings:
@@ -202,9 +190,7 @@ class SharedPart:
         ]
 
     async def close_shared(self) -> None:
-        await self.web.stop()
         await self.users.close()
-        self.refused_logins.close()
         await self.link.close()
         await self.transcriber.close()
         await self.database.close()

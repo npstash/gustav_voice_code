@@ -16,7 +16,9 @@ from voice_rig import USER_PASSWORD, Rig, make_rig
 from gustav_voice_code_admin_console import settings as console_settings
 from gustav_voice_code_admin_console.console import COOKIE, AdminConsole
 from gustav_voice_code_voice_client import settings as voice_settings
-from gustav_voice_code_voice_client.config import ConfigFile
+from gustav_voice_code_voice_client.config import ComponentConfig, ConfigFile, log_level
+from gustav_voice_code_web.settings import open_web
+from web_rig import web_config
 from gustav_voice_code_voice_client.jsontypes import JsonValue
 
 type Client = TestClient[web.Request, web.Application]
@@ -76,6 +78,7 @@ class ConsoleRig:
     console: AdminConsole
     client: Client
     restarts: list[str]
+    configs: dict[str, ComponentConfig]
 
     def browser(self) -> Browser:
         return Browser(client=self.client)
@@ -86,26 +89,46 @@ class ConsoleRig:
         return browser
 
 
-def load(path: Path) -> ConfigFile:
-    """The configuration of voice_client (the copy ``path``) and of admin_console."""
-    return voice_settings.load(path, None, extra_paths=[console_settings.CONFIG_FILE],
-                               extra_validators=console_settings.VALIDATORS)
+def levels_config(tmp_path: Path) -> ComponentConfig:
+    """A configuration with the log levels, as the one of the process owns them."""
+    path = tmp_path / "process-config.yaml"
+    path.write_text("logging:\n  levels:\n" + "".join(f"    {name}: INFO\n" for name in voice_settings.COMPONENTS),
+                    encoding="utf-8")
+    return ComponentConfig(name="process", at_restart=lambda key: not key.startswith("logging.levels."),
+                           conf=ConfigFile(path, {f"logging.levels.{name}": log_level
+                                                  for name in voice_settings.COMPONENTS},
+                                           local_path=tmp_path / "process.yaml"))
 
 
 def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[ConsoleRig], Awaitable[None]],
         changes: Mapping[str, JsonValue] | None = None) -> None:
+    """``changes``: the values of voice_client, and of web for the keys of web and of the login limit."""
     async def main() -> None:
-        rig = await make_rig(tmp_path=tmp_path, store=store, changes=changes, load=load)
+        service = {key: value for key, value in (changes or {}).items() if not key.startswith(("web.", "login."))}
+        rig = await make_rig(tmp_path=tmp_path, store=store, changes=service)
         await rig.account(username=OWNER, administrator=True)
         await rig.account(username=GUEST)
         restarts: list[str] = []
-        console = AdminConsole(client=rig.client, restart=lambda: restarts.append("restart"))
-        client = TestClient(TestServer(rig.client.web.app))
+        web = web_config(tmp_path=tmp_path, changes={key: value for key, value in (changes or {}).items()
+                                                     if key.startswith(("web.", "login."))})
+        configs = {
+            "process": levels_config(tmp_path=tmp_path),
+            "voice_client": ComponentConfig(name="voice_client", conf=rig.client.conf,
+                                            at_restart=voice_settings.applies_at_restart,
+                                            check=voice_settings.check_models),
+            "web": web,
+            "console": console_settings.config(local_path=tmp_path / "console.yaml")}
+        server = open_web(values=web.values, users=rig.client.users)
+        console = AdminConsole(client=rig.client, web_server=server, configs=list(configs.values()),
+                               levels=configs["process"], own=configs["console"],
+                               restart=lambda: restarts.append("restart"))
+        client = TestClient(TestServer(server.server.app))
         await client.start_server()
         try:
-            await scenario(ConsoleRig(rig=rig, console=console, client=client, restarts=restarts))
+            await scenario(ConsoleRig(rig=rig, console=console, client=client, restarts=restarts, configs=configs))
         finally:
             await client.close()
+            await server.close()
             await rig.close()
 
     asyncio.run(main())
