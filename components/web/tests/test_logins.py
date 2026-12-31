@@ -125,6 +125,9 @@ def test_the_configuration_of_web_has_the_server_and_the_limit_and_takes_only_it
     assert [str(network) for network in web_settings.trusted_proxies(values=component.values)] == ["172.18.0.0/16"]
     assert component.values.get_int("login.attempts_max") == 3 and component.values.get_int("web.port") == 38447
     assert all(component.at_restart(key) for key, _ in component.conf.items())
+    local.write_text("web:\n  port: 70000\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match=f"^{local}: web.port: "):         # the error names the local file
+        web_settings.config(local_path=local)
     cases: list[tuple[str, JsonValue, JsonValue]] = [
         ("web.trusted_proxies", ["0.0.0.0/0"], ["172.18.0.0/16"]), ("web.listen", [], ["127.0.0.1"]),
         ("web.port", 70000, 38447), ("login.block_min", 0, 1.0)]

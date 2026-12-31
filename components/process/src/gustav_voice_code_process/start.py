@@ -103,17 +103,26 @@ async def run(client: VoiceClient, web: Web, configs: settings.Configurations,
 def open_fronts(configs: settings.Configurations, client: VoiceClient, web: Web,
                 store: CredentialStore) -> list[tuple[str, RunningFrontEnd]]:
     """Make each front end that the configuration turns on."""
-    return [(front.name, front.open(client, configs.fronts[front.name], web, store, configs.vault))
+    return [(front.name, front.open(client=client, config=configs.fronts[front.name], web=web, store=store, vault=configs.vault))
             for front in configs.enabled()]
 
 
 def _setup_logs(configs: settings.Configurations | None) -> None:
     levels = configs.process.conf.get_str_map(settings.LEVELS) if configs is not None else {}
-    logs.setup(levels, settings.LOG_FILE, voice_settings.COMPONENTS)
+    logs.setup(levels=levels, log_file=settings.LOG_FILE, components=voice_settings.COMPONENTS)
+
+
+def log_unknown_keys(configs: settings.Configurations) -> None:
+    """Write each key of a local file that is no key of its component to the log: e.g. a key in the file of another
+    component. The component does not use it."""
+    for config in configs.all():
+        for key in config.conf.unknown_keys:
+            log_watchdog.warning("%s: the key %s is no configuration key of %s; the value is not used",
+                                 config.conf.shown_path, key, config.name)
 
 
 def _service_refs(configs: settings.Configurations) -> list[SecretRef]:
-    return list(credentials.from_config(configs.service.conf, vault=configs.vault).refs())
+    return list(credentials.from_config(conf=configs.service.conf, vault=configs.vault).refs())
 
 
 def prepare(load: Callable[[], settings.Configurations] = settings.load_for_start,
@@ -129,15 +138,16 @@ def prepare(load: Callable[[], settings.Configurations] = settings.load_for_star
         return None
     _setup_logs(configs=configs)
     if handler is not None:
-        logs.add_handler(handler)
+        logs.add_handler(handler=handler)
+    log_unknown_keys(configs=configs)
     try:
         store = credentials.open_store(socket=configs.process.values.get_str(settings.SOCKET_KEY),
                                        vault=configs.vault, refs=refs(configs))
     except CredentialStoreError as exc:
         log_watchdog.error("Start failed: %s", exc)
         return None
-    if fetch_models(configs.service.conf, credentials.from_config(configs.service.conf, vault=configs.vault),
-                    store) != 0:
+    creds = credentials.from_config(conf=configs.service.conf, vault=configs.vault)
+    if fetch_models(conf=configs.service.conf, creds=creds, store=store) != 0:
         return None
     return configs, store
 
@@ -150,8 +160,8 @@ def main() -> int:
 
     async def start() -> int:
         service = configs.service
-        client = VoiceClient(service.conf, credentials.from_config(service.conf, vault=configs.vault), store,
-                             service.at_restart)
+        client = VoiceClient(conf=service.conf, creds=credentials.from_config(conf=service.conf, vault=configs.vault),
+                             store=store, at_restart=service.at_restart)
         web = open_web(values=configs.web.values, users=client.users)
         return await run(client=client, web=web, configs=configs,
                          fronts=open_fronts(configs=configs, client=client, web=web, store=store),

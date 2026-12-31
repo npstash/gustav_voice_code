@@ -60,7 +60,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
 def config(local_path: Path | None, path: Path = CONFIG_FILE) -> cfg.ComponentConfig:
     """The configuration of livekit_bot: its default file and its local file, with its rule for a restart. The
     process adds the check for the start."""
-    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path, VALIDATORS, local_path=local_path),
+    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path=path, validators=VALIDATORS, local_path=local_path),
                                at_restart=applies_at_restart)
 
 
@@ -79,6 +79,6 @@ def check(conf: cfg.ConfigFile) -> None:
     public_url = conf.get_str(PUBLIC_URL_KEY)
     if not public_url:
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY} is empty: give the address of the LiveKit server for the app in "
-                              f"{conf.local_path or conf.path}")
+                              f"{conf.shown_path}")
     if not public_url.startswith("wss://"):
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY}: '{public_url}' is not a wss URL: the app accepts only wss")

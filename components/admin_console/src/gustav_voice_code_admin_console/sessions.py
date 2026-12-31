@@ -55,7 +55,7 @@ class ConsoleSessions:
 
     async def login(self, request: web.Request, username: str, password: str) -> ConsoleSession:
         """Log in an administrator through the login path of the web server. Raises as ``Logins.login``."""
-        user = await self._logins.login(request, front_end=FRONT_END, username=username, password=password,
+        user = await self._logins.login(request=request, front_end=FRONT_END, username=username, password=password,
                                         administrator=True)
         made = self._sessions[user.id] = ConsoleSession(user=user, ends_at=self._clock() + self._max_s)
         user.on_end(lambda reason: self._drop(session_id=user.id))

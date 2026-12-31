@@ -25,5 +25,5 @@ def applies_at_restart(key: str) -> bool:
 
 def config(local_path: Path | None, path: Path = CONFIG_FILE) -> cfg.ComponentConfig:
     """The configuration of admin_console, with its rule for a restart."""
-    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path, VALIDATORS, local_path=local_path),
+    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path=path, validators=VALIDATORS, local_path=local_path),
                                at_restart=applies_at_restart)

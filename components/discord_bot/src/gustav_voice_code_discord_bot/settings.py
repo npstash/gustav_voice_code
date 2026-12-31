@@ -45,7 +45,7 @@ def bot_token(conf: cfg.ConfigFile) -> SecretRef:
 
 def username(conf: cfg.ConfigFile) -> str:
     """DISCORD_USER. Raise ConfigError for an empty value and for a value that is not a username."""
-    return voice_settings.username(key=USER_KEY, value=conf.get_str(USER_KEY), local_path=conf.local_path or conf.path)
+    return voice_settings.username(key=USER_KEY, value=conf.get_str(USER_KEY), local_path=conf.shown_path)
 
 
 def check_front_end(conf: cfg.ConfigFile) -> None:
@@ -56,7 +56,7 @@ def check_front_end(conf: cfg.ConfigFile) -> None:
     if not conf.get_list(ALLOWED_USERS_KEY):
         missing.append(ALLOWED_USERS_KEY)
     if missing:
-        raise cfg.ConfigError(f"{', '.join(missing)}: no value; give it in {conf.local_path or conf.path}")
+        raise cfg.ConfigError(f"{', '.join(missing)}: no value; give it in {conf.shown_path}")
 
 
 def applies_at_restart(key: str) -> bool:
@@ -102,7 +102,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
 def config(local_path: Path | None, path: Path = CONFIG_FILE) -> cfg.ComponentConfig:
     """The configuration of discord_bot: its default file and its local file, with its rule for a restart. The
     process adds the check for the start."""
-    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path, VALIDATORS, local_path=local_path),
+    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path=path, validators=VALIDATORS, local_path=local_path),
                                at_restart=applies_at_restart)
 
 

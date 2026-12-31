@@ -270,7 +270,7 @@ class AdminConsole:
             answer.force_close()
             return answer
         try:
-            session = await self.sessions.login(request, username=username, password=password)
+            session = await self.sessions.login(request=request, username=username, password=password)
         except LoginBlockedError as exc:
             answer = self._login_form(status=429, error=str(exc))
             answer.headers["Retry-After"] = str(exc.retry_after_s)

@@ -10,7 +10,6 @@ value that is not a mapping. A list is a leaf.
 from __future__ import annotations
 
 import copy
-import logging
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -147,7 +146,7 @@ class ConfigFile:
     Without ``local_path``, the default file is the only file, and ``set`` writes it.
     With ``local_path``, ``set`` writes only the local file; the default file is read only.
     ``unknown_keys`` lists the local keys that the default file does not have; they are
-    not used. ``validators`` maps a dotted key to a function that raises ConfigError
+    not used. The start of the process writes them to the log. ``validators`` maps a dotted key to a function that raises ConfigError
     for a value that is not permitted.
 
     ``get`` gives a value of any type. ``get_str``, ``get_int``, ``get_float``, ``get_bool``
@@ -185,10 +184,12 @@ class ConfigFile:
                     self.unknown_keys.append(key)
                     continue
                 node[last] = copy.deepcopy(self._local_node(key))
-            for key in self.unknown_keys:
-                logging.getLogger("voice_code.config").warning(
-                    "%s: the key %s is not a configuration key; the value is not used", self.local_path, key)
         self.validate_all()
+
+    @property
+    def shown_path(self) -> Path:
+        """The file that an error names: the local file of the component, else its default file."""
+        return self.local_path if self.local_path is not None else self.path
 
     def _empty_map_owner(self, key: str) -> str | None:
         """The first parent key of ``key`` whose default value is an empty mapping, or None."""
@@ -214,11 +215,11 @@ class ConfigFile:
             try:
                 value = self.get(key)
             except KeyError:
-                raise ConfigError(f"{self.path}: the key {key} is missing") from None
+                raise ConfigError(f"{self.shown_path}: the key {key} is missing") from None
             try:
                 check(value)
             except ConfigError as exc:
-                raise ConfigError(f"{self.path}: {key}: {exc}") from None
+                raise ConfigError(f"{self.shown_path}: {key}: {exc}") from None
 
     def _parent(self, key: str) -> tuple[CommentedMap, str]:
         parts = key.split(".")
@@ -466,7 +467,7 @@ class ComponentConfig:
         self.conf = conf
         self.at_restart = at_restart
         self._check = check
-        self.values = StartValues(conf, at_restart)
+        self.values = StartValues(conf=conf, at_restart=at_restart)
 
     def check(self) -> None:
         """Raise ConfigError when the configuration stops the next start."""

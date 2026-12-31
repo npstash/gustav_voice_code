@@ -1949,7 +1949,7 @@ Each component has its own configuration: a committed default file and its own l
 | discord_bot | `discord.yaml` |
 | livekit_bot | `livekit.yaml` |
 
-Each component reads and writes only its own files. Its local values replace its defaults of the same keys. A local key that its default file does not have is not used: also a key of another component (REQ-105). A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of process names the vault; the local file of each component names the system of each of its secrets. The committed default files `config/config.yaml` of each component are the reference.
+Each component reads and writes only its own files. Its local values replace its defaults of the same keys. A local key that its default file does not have is not used: also a key of another component (REQ-105). After the setup of the logs, the start writes each such key to the log at WARNING, with the local file and the component. Each error about a value names the local file of its component. A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of process names the vault; the local file of each component names the system of each of its secrets. The committed default files `config/config.yaml` of each component are the reference.
 
 The process owns what the components share: the front ends that are on, the log levels and the credential store. A front end keeps in its own file each key that only it reads.
 

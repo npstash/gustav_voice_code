@@ -100,19 +100,19 @@ def load(folder: Path | None = CONFIG_DIR) -> Configurations:
     """Load the configuration of each component: its default file and its local file in ``folder``. None: no local
     files. A configuration that a component refuses raises ConfigError."""
     fronts: dict[str, cfg.ComponentConfig] = {}
-    process_conf = cfg.ConfigFile(CONFIG_FILE, VALIDATORS, local_path=_local(folder=folder, name=LOCAL_FILE))
+    process_conf = cfg.ConfigFile(path=CONFIG_FILE, validators=VALIDATORS, local_path=_local(folder=folder, name=LOCAL_FILE))
 
     def check_process(conf: cfg.ConfigFile) -> None:
         """A front end is on, and each front end that is on can start."""
         turned_on = [front for front in FRONT_ENDS if conf.get_bool(f"{SECTION}.{front.name}")]
         if not turned_on:
             names = ", ".join(f"{SECTION}.{front.name}" for front in FRONT_ENDS)
-            raise cfg.ConfigError(f"no front end is on: set one of {names} to true in {conf.local_path or conf.path}")
+            raise cfg.ConfigError(f"no front end is on: set one of {names} to true in {conf.shown_path}")
         for front in turned_on:
-            front.check(fronts[front.name].conf)
+            front.check(conf=fronts[front.name].conf)
 
     for front in FRONT_ENDS:
-        own = front.config(_local(folder=folder, name=f"{front.name}.yaml"))
+        own = front.config(local_path=_local(folder=folder, name=f"{front.name}.yaml"))
         fronts[front.name] = cfg.ComponentConfig(name=own.name, conf=own.conf, at_restart=own.at_restart,
                                                  check=_front_check(front=front, process=process_conf))
     return Configurations(
@@ -127,7 +127,7 @@ def _front_check(front: FrontEndStart, process: cfg.ConfigFile) -> Callable[[cfg
     """The check of the configuration of a front end: only a front end that is on must be able to start."""
     def check(conf: cfg.ConfigFile) -> None:
         if process.get_bool(f"{SECTION}.{front.name}"):
-            front.check(conf)
+            front.check(conf=conf)
     return check
 
 
@@ -146,8 +146,8 @@ def needs_web_server(configs: Configurations) -> bool:
 
 def secret_refs(configs: Configurations) -> list[SecretRef]:
     """The secrets of voice_client and of each front end that is on."""
-    service = credentials.from_config(configs.service.conf, vault=configs.vault)
-    fronts = [ref for front in configs.enabled() for ref in front.secret_refs(configs.fronts[front.name].conf)]
+    service = credentials.from_config(conf=configs.service.conf, vault=configs.vault)
+    fronts = [ref for front in configs.enabled() for ref in front.secret_refs(conf=configs.fronts[front.name].conf)]
     return [*service.refs(), *fronts]
 
 
