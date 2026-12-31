@@ -633,7 +633,7 @@
 - 20261228-28 Opus-5.6/Nestor 4dd0f77fbf79 The command New chat uses the current workspace, and New chat in… gives the workspaces of the user and a new one
 - 20261228-29 Nestor 4dd0f77fbf79 The recording is on for a list of usernames
 - 20261228-30 Nestor 4dd0f77fbf79 The Discord IDs have no default value; the host gives them, and a missing one stops the start of discord_bot
-- 20261231-01 Nestor 2026d27675ba Each spoken word has the range of its place in the original text of the entry; a word of a replacement has the whole replaced text, and a removed text has no word
+- 20261231-01 Opus-5.5/Nestor 2026d27675ba Each spoken word has the range of its place in the original text of the entry; a word of a replacement has the whole replaced text, and a removed text has no word
 - 20261231-02 Nestor 2026d27675ba The guard on or off comes only from the front ends; a connection starts with the guard off, and an app that gives no value keeps the last value of the connection
 - 20261231-03 Nestor 2026d27675ba The default of the guard phrase belongs to the user settings; the service configuration has no guard keys
 - 20261231-04 Nestor 2026d27675ba discord_bot sets the guard of its conversation from its own configuration, with no restart
