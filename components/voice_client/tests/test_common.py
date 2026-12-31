@@ -76,17 +76,16 @@ def test_set_rejects_wrong_type_and_validator(tmp_path: Path) -> None:
         conf.set("server.nothing", 1)
 
 
-def test_local_values_replace_defaults_and_take_the_changes(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_local_values_replace_defaults_and_take_the_changes(tmp_path: Path) -> None:
     make_config(tmp_path)
     local = tmp_path / "state" / "voice_client.yaml"
     local.parent.mkdir()
     local.write_text("# my machine\nserver:\n  reconnect_s: 9   # slower\nold:\n  key: 1\n", encoding="utf-8")
     defaults_before = (tmp_path / "config.yaml").read_text(encoding="utf-8")
-    with caplog.at_level("WARNING"):
-        conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
+    conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
     assert conf.get("server.reconnect_s") == 9                  # the local value
     assert conf.get("feature.phrase") == "do it"                  # a default value
-    assert conf.unknown_keys == ["old.key"] and "old.key" in caplog.text
+    assert conf.unknown_keys == ["old.key"] and conf.shown_path == local
     conf.set("discord.allowed_user_ids", ["3"])
     conf.set("segmenter.vad_threshold", 0.6)
     assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == defaults_before   # defaults stay

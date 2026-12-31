@@ -65,7 +65,7 @@ class LoginEndpoint:
         if not is_username(value=body.username):
             return _bad_request(text="The username is not valid.")
         try:
-            session = await self._logins.login(request, front_end=FRONT_END, username=body.username,
+            session = await self._logins.login(request=request, front_end=FRONT_END, username=body.username,
                                                password=body.password)
         except LoginBlockedError as exc:
             return _answer(429, messages.login_error("blocked", str(exc), retry_after_s=exc.retry_after_s),

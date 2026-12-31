@@ -138,6 +138,9 @@ def test_a_key_of_another_component_in_the_file_of_voice_client_is_not_used(tmp_
     assert conf.unknown_keys == ["segmenter.typed_mode", "segmenter.guard_enabled", "web.port",
                                  "logging.levels.watchdog", "history.load"]
     assert conf.get("segmenter.typed_mode", None) is None and conf.get("web.port", None) is None
+    local.write_text("vad:\n  model: nothing\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError, match=f"^{local}: the model 'nothing'"):  # the error names the local file
+        settings.load(settings.CONFIG_FILE, local)
 
 
 def test_the_configuration_of_voice_client_checks_a_change_and_writes_only_its_own_file(tmp_path: Path) -> None:

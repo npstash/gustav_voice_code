@@ -180,16 +180,16 @@ class ServiceSettings:
         """Set a setting of a component to the value of the text of its form. Raise ConfigError."""
         config = self._changeable(component=component, key=key)
         changed = config.copy()
-        changed.set(key, value_of(text=text, current=changed.get(key), default=changed.default(key)), save=False)
-        config.take(changed)
+        changed.set(key=key, value=value_of(text=text, current=changed.get(key), default=changed.default(key)), save=False)
+        config.take(changed=changed)
         self._apply(config=config, keys=[key])
 
     def reset(self, component: str, key: str) -> None:
         """Set a setting of a component back to its default value. Raise ConfigError."""
         config = self._changeable(component=component, key=key)
         changed = config.copy()
-        changed.reset(key, save=False)
-        config.take(changed)
+        changed.reset(key=key, save=False)
+        config.take(changed=changed)
         self._apply(config=config, keys=[key])
 
     def set_levels(self, components: Iterable[str], level: str) -> None:
@@ -198,8 +198,8 @@ class ServiceSettings:
         keys = [f"{LEVEL_PREFIX}{component}" for component in components]
         changed = self._levels.copy()
         for key in keys:
-            changed.set(key, level, save=False)
-        self._levels.take(changed)
+            changed.set(key=key, value=level, save=False)
+        self._levels.take(changed=changed)
         self._apply(config=self._levels, keys=keys)
 
     def _apply(self, config: cfg.ComponentConfig, keys: Iterable[str]) -> None:

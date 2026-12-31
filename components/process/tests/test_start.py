@@ -14,17 +14,18 @@ from pathlib import Path
 
 import aiohttp
 import pytest
-from maya_creds import CredentialStore
+from maya_creds import CredentialStore, CredentialStoreError
 from ruamel.yaml import YAML
 from secrets_rig import CREDENTIALS
 from voice_rig import FakeTranscriber, FakeVad, FakeVoices, database_values, fake_engines, point_settings_at
 
 from gustav_voice_code_process import settings, start
 from gustav_voice_code_process.frontends import RunningFrontEnd
-from gustav_voice_code_voice_client import logs
+from gustav_voice_code_voice_client import credentials, logs
 from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_voice_client.config import ConfigError
+from gustav_voice_code_voice_client.credentials import SecretRef
 from gustav_voice_code_web.settings import Web, open_web
 
 
@@ -178,6 +179,27 @@ def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_
     assert start.main() == 1
     text = (tmp_path / "logs" / "gustav_voice_code.log").read_text(encoding="utf-8")
     assert "ERROR watchdog Configuration: no front end is on" in text
+
+
+def test_the_start_writes_each_key_in_a_wrong_file_to_the_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = folder_of(tmp_path, discord=DISCORD + "history:\n  load: 3\n", voice_client="watchdog:\n  heartbeat_s: 30\n")
+    log_file = tmp_path / "logs" / "gustav_voice_code.log"
+    monkeypatch.setattr(settings, "LOG_FILE", log_file)
+
+    def no_store(socket: str, vault: str, refs: Sequence[SecretRef]) -> CredentialStore:
+        raise CredentialStoreError("no store in this test")
+
+    # A process has one credential store: the start of the test stops at the store, after the log lines of the
+    # configuration.
+    monkeypatch.setattr(credentials, "open_store", no_store)
+    assert start_prepare(folder=folder) is None
+    for handler in logging.getLogger(logs.ROOT).handlers:
+        handler.flush()
+    text = log_file.read_text(encoding="utf-8")
+    logs.setup(levels={}, log_file=None)
+    assert (f"WARNING watchdog {folder / 'voice_client.yaml'}: the key watchdog.heartbeat_s is no configuration key "
+            "of voice_client; the value is not used") in text
+    assert f"{folder / 'discord.yaml'}: the key history.load is no configuration key of discord" in text
 
 
 PREPARE = start.prepare

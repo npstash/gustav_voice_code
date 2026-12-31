@@ -201,7 +201,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
 
 def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG) -> cfg.ConfigFile:
     """Load the default values and the local values of this machine. Check the models."""
-    conf = cfg.ConfigFile(path, VALIDATORS, local_path=local_path)
+    conf = cfg.ConfigFile(path=path, validators=VALIDATORS, local_path=local_path)
     check_models(conf)
     return conf
 
@@ -233,22 +233,22 @@ def check_models(conf: cfg.ConfigFile) -> None:
     for name in (conf.get_str("vad.model"), *(name for names in voices.values() for name in names)):
         entry = models.get(name)
         if not entry or not isinstance(entry, dict):
-            raise cfg.ConfigError(f"{conf.path}: the model '{name}' is not in the section models or host_models")
+            raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' is not in the section models or host_models")
         if "repo" in entry:
             if not str(entry.get("revision", "")).strip():
-                raise cfg.ConfigError(f"{conf.path}: the model '{name}' has a repo but no revision")
+                raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' has a repo but no revision")
             continue
         files = entry.get("files")
         if not files or not isinstance(files, list):
-            raise cfg.ConfigError(f"{conf.path}: the model '{name}' has no repo and no files")
+            raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' has no repo and no files")
         for item in files:
             if not isinstance(item, dict):
-                raise cfg.ConfigError(f"{conf.path}: the model '{name}' has a file without a URL and without a path")
+                raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' has a file without a URL and without a path")
             if "path" in item:
                 if not Path(str(item["path"])).is_absolute():
-                    raise cfg.ConfigError(f"{conf.path}: the model '{name}' has a path that is not absolute")
+                    raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' has a path that is not absolute")
             elif not str(item.get("url", "")).startswith(("https://", "http://")):
-                raise cfg.ConfigError(f"{conf.path}: the model '{name}' has a file without a URL and without a path")
+                raise cfg.ConfigError(f"{conf.shown_path}: the model '{name}' has a file without a URL and without a path")
 
 
 def resolve_path(base_dir: Path, value: str) -> Path:

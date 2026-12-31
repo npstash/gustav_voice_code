@@ -98,7 +98,8 @@ class VoiceBot:
         self.vault = vault
         self.store = store
         self.values = config.values
-        self.text_output = TextOutput(self._post_text, gap_s=lambda: self.values.get_float(bot_settings.TEXT_GAP_KEY))
+        self.text_output = TextOutput(post=self._post_text,
+                                      gap_s=lambda: self.values.get_float(bot_settings.TEXT_GAP_KEY))
         self.username = bot_settings.username(conf=self.conf)
         self.voice: Conversation | None = None
         self.menu: CommandChannel | None = None
