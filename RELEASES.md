@@ -1,5 +1,14 @@
 # Releases
 
+## 0.7.0 — 2026-12-31 — 2026d27675ba
+
+The restart of the LiveKit server needs maya-hostops and a grant for `containers.control` of its container. Without the grant, the log gets an error and the server keeps its old address.
+
+### Functional changes
+- REQ-208: a login after a change of the public address of the host restarts the LiveKit server. The app connects at one of its next tries.
+- REQ-169: a login that starts this restart, or that comes during it, tells that the service is not available.
+- livekit_bot: hostops: the new API to restart the container of the LiveKit server.
+
 ## 0.6.0 — 2026-12-28 — 4dd0f77fbf79
 
 This version needs a PostgreSQL database, the Agent Broker 0.2.0 and the app 0.7.0. An earlier app cannot log in. The version does not read the user store file, the history file or the state file of an earlier version: it starts with the account `admin` only.

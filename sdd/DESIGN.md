@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## 3. System context (C4 level 1)
 
-System boundary: the voice client and its front ends are inside the system. These are outside: the app, the LiveKit server and the reverse proxy; the Agent Broker, the audio service and PostgreSQL; the credential daemon, the vault of the project and Docker.
+System boundary: the voice client and its front ends are inside the system. These are outside: the app, the LiveKit server and the reverse proxy; the Agent Broker, the audio service and PostgreSQL; the credential daemon, the vault of the project, hostops and Docker.
 
 ```mermaid
 flowchart TD
@@ -147,6 +147,7 @@ flowchart TD
     PG[("PostgreSQL<br/><i>external system</i>")]
     AD["Administrator<br/><i>person, web browser</i>"]
     K["Credential daemon<br/><i>host daemon of maya-creds</i>"]
+    HO["hostops<br/><i>host daemon of maya_hostops</i>"]
     V[("Vault<br/><i>repository tool</i>")]
     DK["Docker engine<br/><i>host</i>"]
 
@@ -168,9 +169,11 @@ flowchart TD
     S -->|downloads models, HTTPS| H
     S -->|gets secrets, Unix socket| K
     K -->|reads| V
+    S -->|restart of the LiveKit server, Unix socket| HO
+    HO -->|restarts the container| LK
     DK -->|starts, restarts| S
     classDef external stroke-dasharray: 4 3
-    class O,AU,AD,APP,D,CA,LK,ST,K,V,PG external
+    class O,AU,AD,APP,D,CA,LK,ST,K,HO,V,PG external
 ```
 
 - **Owner:** Speaks and types in Discord. Reads the log there.
@@ -186,6 +189,7 @@ flowchart TD
 - **PostgreSQL:** The database server of the deployment. It holds one database of the voice client, with the accounts, the user settings, the agent sessions and the history (section 8.7).
 - **Hugging Face:** The source of the voices and of the voice activity detection model.
 - **Credential daemon:** The vaultkeeper daemon of maya-creds on the host. It gives the granted secrets of the vault through the socket CREDENTIALS_SOCKET (section 8.5).
+- **hostops:** The host operation daemon of maya_hostops on the host. livekit_bot restarts the container of the LiveKit server through it (section 6.1).
 - **Vault:** The secrets of the voice client, in the vault VAULT of maya-creds. The local configuration of the host names it.
 - **Docker engine:** Starts and restarts the container with the restart policy of the Compose file.
 
@@ -200,6 +204,7 @@ flowchart TD
     AS["Audio service<br/><i>external system</i>"]
     AB["Agent Broker<br/><i>external system</i>"]
     K["Credential daemon<br/><i>external system</i>"]
+    HO["hostops<br/><i>external system</i>"]
     H["Hugging Face<br/><i>external system</i>"]
     PG[("PostgreSQL<br/><i>external system</i>")]
     BRW["Web browser<br/><i>external system</i>"]
@@ -221,10 +226,12 @@ flowchart TD
     VC -->|commands, HTTP, basic auth| AB
     AB -->|events, SSE over HTTP| VC
     VC -->|secrets, Unix socket| K
+    VC -->|restart of the LiveKit server, Unix socket| HO
+    HO -->|restarts the container| LK
     VC -->|downloads models, HTTPS| H
     DK -->|starts, restarts| VC
     classDef external stroke-dasharray: 4 3
-    class APP,CA,LK,PG,BRW external
+    class APP,CA,LK,PG,BRW,HO external
 ```
 
 | Container | Technology | Responsibility | Folders |
@@ -550,6 +557,7 @@ flowchart TD
         TOK["token maker<br/><i>livekit-api</i>"]
         RL["room link<br/><i>one room for each user, reconnect loop</i>"]
         RS["room server<br/><i>sdk, livekit_sdk: LiveKit Python SDK</i>"]
+        SR["server restart<br/><i>check of the public address</i>"]
         subgraph CO["connection, one for each user"]
             CON["presence and Hello"]
             AIN["audio in"]
@@ -560,6 +568,7 @@ flowchart TD
         end
     end
     VC["voice_client<br/><i>shared API, web server, conversations of the app</i>"]
+    HO["hostops"]
 
     P --> FEN
     FEN --> LOG
@@ -568,6 +577,9 @@ flowchart TD
     VC -->|request of the web server| LOG
     LOG -->|login of a user| VC
     LOG -->|join the room of the user| RL
+    LOG -->|check after the join| SR
+    SR -->|announced addresses, leave each room| RL
+    SR -->|restart of the container| HO
     LOG --> TOK
     RL --> TOK
     RL -->|join, leave| RS
@@ -603,6 +615,7 @@ flowchart TD
 | history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
 | requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.replay`, `voice_code.settings`, `voice_code.set_setting` and `voice_code.change_password` (section 6.1). The participant attributes of the app, among them the hold of the speech `voice_code.hold` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
+| server restart (`server_restart`, `addresses`) | After the join of each login, compares the public IPv4 address that the LiveKit server announces with the address of the host name of LIVEKIT_PUBLIC_URL. Restarts the server through hostops when they differ (REQ-208, KF-17). |
 | front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It gives the web server the route of the login endpoint, and starts and stops the room link with the shared API of voice_client. It leaves the room of a user whose user session ended. When it stops, it leaves each room: the apps see the end at once. |
 | `settings` | The configuration keys of livekit_bot and their validators (section 8.4). A change of each key applies after a restart. |
 
@@ -787,8 +800,8 @@ Owner check:
 
 | Operation | Description |
 | --- | --- |
-| `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the username (REQ-170, KF-12), then the username and the password (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (KF-07). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity, a token with TOKEN_TTL (60 s) and the session ID. |
-| Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in WEB_BODY_TIMEOUT (5 s), or a field with a wrong type; it counts no failed login. `401` `invalid_login`: an unknown username or a wrong password, one answer for both; it counts one failed login of the address and one of the username. `429` `blocked`: the address is blocked, or the username is limited and the address is no known address of it; the header `Retry-After` gives the seconds until the end. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, a database that does not answer, or LOGIN_QUEUE_MAX (50) logins that wait. |
+| `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the username (REQ-170, KF-12), then the username and the password (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (KF-07). Checks the public address of the LiveKit server (KF-17). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity, a token with TOKEN_TTL (60 s) and the session ID. |
+| Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in WEB_BODY_TIMEOUT (5 s), or a field with a wrong type; it counts no failed login. `401` `invalid_login`: an unknown username or a wrong password, one answer for both; it counts one failed login of the address and one of the username. `429` `blocked`: the address is blocked, or the username is limited and the address is no known address of it; the header `Retry-After` gives the seconds until the end. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, a restart of the LiveKit server (REQ-208), a database that does not answer, or LOGIN_QUEUE_MAX (50) logins that wait. |
 
 The limit of the failed logins is in voice_client. It applies to the login endpoint, to the login of the console and to the current password of a password change:
 
@@ -954,6 +967,7 @@ What a person gets:
 
 - The SDK gives the audio of the app with `AudioStream` at 16 kHz mono, in frames of 10 ms. Silence (DTX), mute and a broken path all give no frames. livekit_bot finds a mute and a loss from the events and the connection state, not from the frames.
 - The SDK plays the audio of livekit_bot from `AudioSource`. The source takes only frames with the sample rate and the channels of its creation: SPEECH_RATE (48000 Hz), mono. The voices have other rates, and one output can have parts of different rates: livekit_bot converts each part. At the end of an output it also plays the rest of the resampler; a cut output leaves no rest. One producer task writes the frames. `clear_queue()` stops a playback at once. `wait_for_playout` is a local timer: the end of a playback is an estimate.
+- The candidates of the connection of livekit_bot give the addresses that the server announces. Only the public IPv4 addresses count for REQ-208.
 - A lone participant keeps a room open. livekit_bot leaves the room of a user ROOM_KEEP (60 s) after its last connection (REQ-171).
 - livekit_bot does not use the reconnect of the SDK. When the SDK reports a broken connection, livekit_bot leaves the room and joins again every LIVEKIT_REJOIN (5 s) (KF-10).
 
@@ -963,6 +977,17 @@ What a person gets:
 - ROOM_KEEP (60 s) can remove a room from the list during the outage. The next login joins it again.
 - One join of a room runs at a time: two joins with one identity end each other. A login waits for an open join of its room.
 - A login during the outage gives `503` `unavailable` (REQ-187).
+
+**livekit_bot: hostops.** JSON-RPC 2.0 on the Unix socket HOSTOPS_SOCKET (`/run/maya/hostops.sock`), with the client library of maya_hostops.
+
+| Operation | Description |
+| --- | --- |
+| `containers.control` | Restarts the container LIVEKIT_CONTAINER (`livekit`) (REQ-208). The grants of the deployment must allow it. |
+
+- livekit_bot waits at most LIVEKIT_ADDRESS_WAIT (2 s) for each of the two addresses. After this time the address is not known.
+- livekit_bot leaves each room before the restart: the server waits for its participants before it stops.
+- During the restart, each login gives `503` `unavailable` with no join of a room.
+- The name server can keep the old address of the host name for the lifetime of its record. In this time a login finds no difference.
 
 **voice_client: PostgreSQL.** The PostgreSQL protocol to DATABASE_HOST (`postgres`), port DATABASE_PORT (5432), with the role DATABASE_ROLE (`gustav_voice_code`) and its password (section 8.5). The connection stays in the Docker network `gustav`. The database DATABASE_NAME (`gustav_voice_code`) belongs to the role. The deployment makes both before the first start.
 
@@ -1115,7 +1140,8 @@ Conversation part, one for each conversation:
 | front end start (each front end) | Default file, secret references, checks, start and stop with the shared API | process `start` |
 | `login` | Handle `POST /v1/login` | web server |
 | `tokens` | Make a token for a room, an identity and grants | `login`, `rooms` |
-| `rooms` | Join and leave the room of a user; reconnect loop | `login`, `connection`, livekit_bot `frontend` |
+| `rooms` | Join and leave the room of a user; reconnect loop; the addresses that the server announces | `login`, `connection`, `server_restart`, livekit_bot `frontend` |
+| `server_restart` | Check the public address of the LiveKit server for a login; restart the server | livekit_bot `frontend` |
 | room server (`sdk`) | Join a room; the events of a room; send a text; play audio; leave | `rooms`, `connection` |
 | `connection` | Start and end a connection of a user; replace an earlier connection; room events | `rooms`, room server |
 | audio in | Attach to the audio track of the app; give frames to the segmenter | `connection` |
@@ -1718,6 +1744,36 @@ sequenceDiagram
     end
 ```
 
+### KF-17 — Restart of the LiveKit server after a change of its public address
+
+- **Story, requirements or operations:** S-03, REQ-208
+
+```mermaid
+sequenceDiagram
+    participant APP as Android app
+    participant LB as livekit_bot
+    participant LK as LiveKit server
+    participant NS as Name server
+    participant HO as hostops
+    APP->>LB: POST /v1/login
+    LB->>LK: join the room of the user
+    LK-->>LB: joined, with the addresses that the server announces
+    LB->>NS: address of the host name of LIVEKIT_PUBLIC_URL
+    NS-->>LB: address
+    alt the addresses differ, no other app is connected, LIVEKIT_RESTART_INTERVAL is over
+        LB-->>APP: 503 unavailable
+        LB->>LK: leave each room
+        LB->>HO: containers.control (restart, LIVEKIT_CONTAINER)
+        HO->>LK: restart the container
+        LK->>LK: find the public address with STUN
+        HO-->>LB: done
+        APP->>LB: POST /v1/login, the next try of the app
+        LB-->>APP: 200 LoginResult
+    else no restart
+        LB-->>APP: 200 LoginResult
+    end
+```
+
 ## 8. Data model
 
 ### 8.1 State of the voice client
@@ -1839,7 +1895,7 @@ At start, the process merges the default files of all components. The local valu
 | `server` | voice_client | BROKER_URL (`http://gustav_agent_broker:38443`), the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), AGENT_MODEL (`default`), and a mapping of agent names to the model of an agent that differs; SYSTEM_PROMPT, AGENT_KITS and KIT_COMMAND; CHAT_LIST_MAX (20) |
 | `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
-| `livekit` | livekit_bot | LIVEKIT_URL (`ws://livekit:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
+| `livekit` | livekit_bot | LIVEKIT_URL (`ws://livekit:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s), LIVEKIT_RESTART (true), LIVEKIT_CONTAINER (`livekit`), HOSTOPS_SOCKET (`/run/maya/hostops.sock`), LIVEKIT_RESTART_INTERVAL (300 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
 | `database` | voice_client | DATABASE_HOST (`postgres`), DATABASE_PORT (5432), DATABASE_NAME (`gustav_voice_code`), DATABASE_ROLE (`gustav_voice_code`) |
 | `web` | voice_client | WEB_LISTEN (`0.0.0.0`), a list, WEB_PORT (38447), WEB_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start |
 | `login` | voice_client | LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min) |
@@ -2164,12 +2220,15 @@ flowchart TD
             CA["Reverse proxy container<br/><i>deployment project</i>"]
         end
         K["Credential daemon<br/><i>host daemon of maya-creds</i>"]
+        HO["hostops<br/><i>host daemon of maya_hostops</i>"]
         DP -->|deploy-release.sh, sync-config.sh, up| UP
         UP -->|deploy folder, image from the registry| VC
         VC -->|HTTP| AB
         VC -->|HTTP| AS
         VC -->|PostgreSQL protocol| PG
         VC -->|secrets, Unix socket| K
+        VC -->|restart of the LiveKit server, Unix socket| HO
+        HO -->|restarts the container| LK
         VC <-->|signalling and UDP media in the network gustav| LK
         CA -->|login and console, HTTP to WEB_PORT| VC
         CA -->|signalling, WebSocket| LK
@@ -2186,7 +2245,7 @@ flowchart TD
 | NPU | Intel AI Boost (NPU 3720). |
 | Memory | 32 GB (30 GB usable) |
 | OS | Ubuntu Server 26.04.1 LTS, kernel 7.0 |
-| Host software | Docker Engine with Compose, the vaultkeeper daemon of maya-creds. The NAS of the machine is not part of the system. |
+| Host software | Docker Engine with Compose, the vaultkeeper daemon of maya-creds, hostops of maya_hostops. The NAS of the machine is not part of the system. |
 
 ### 9.2 Processes and network
 
@@ -2224,6 +2283,8 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | `gustav-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.2.0 or later. |
 | `maya-creds` | Voice client | The credential store. A release wheel, pinned by URL. |
 | Credential daemon (maya-creds) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-creds 0.0.6. |
+| `maya-hostops-client` 0.0.3 | livekit_bot | The client library of hostops. A release wheel, pinned by URL. |
+| hostops (maya_hostops) | livekit_bot | The restart of the LiveKit server (REQ-208), through HOSTOPS_SOCKET |
 | `aiohttp` | Voice client | HTTP client and server, SSE; the web server |
 | `livekit` 1.3.0 | livekit_bot | The LiveKit Python SDK: rooms, audio tracks, text streams, RPC. The wheel does not depend on the Python version. `requirements-sdk.txt` of livekit_bot: only the image installs it |
 | `livekit-api` 2.0.1 | livekit_bot | Tokens of the LiveKit server. It needs no server: `requirements.txt` of livekit_bot and of process |
@@ -2262,7 +2323,8 @@ The LiveKit server is an external image. The deployment project of the target ho
 | Signalling for the app | Port 7880/tcp of the container `livekit`, and a host name of the reverse proxy with a WebSocket proxy to it. LIVEKIT_PUBLIC_URL gives it as a `wss://` address |
 | Login for the app, and the console | A second host name of the reverse proxy with a proxy to WEB_PORT (38447) |
 | Media | Port 7882/udp of the LiveKit server on each interface. The router forwards it. The TCP media port 7881 and the TURN ports are not published |
-| Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container |
+| Public address | The LiveKit server finds it through public STUN at its start. A change of the address of the home line needs a restart of its container: livekit_bot does it at the next login (REQ-208). The host name of LIVEKIT_PUBLIC_URL must give the address of the home line, with no CDN proxy |
+| Restart of the server | A grant of hostops for `gustav_voice_code`: `containers.control` of the container `livekit` |
 | API key and API secret | The LiveKit server reads them from a secrets file in its configuration folder. voice code reads its copy from its vault (section 8.5) |
 
 - The reverse proxy reaches WEB_PORT and the signalling port through the Docker network `edge`. The containers `gustav_voice_code` and `livekit` are in it. No port of the host is published for them.
@@ -2299,6 +2361,9 @@ This document uses also the values of [SRS.md](SRS.md#default-values) and of [QA
 | SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after a restart |
 | LIVEKIT_URL | `ws://livekit:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
 | LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through the reverse proxy. The local configuration of the host gives it |
+| LIVEKIT_CONTAINER | `livekit` | — | livekit_bot `livekit.container` | Name of the container of the LiveKit server |
+| HOSTOPS_SOCKET | `/run/maya/hostops.sock` | — | livekit_bot `livekit.hostops` | The socket of hostops |
+| LIVEKIT_ADDRESS_WAIT | 2 | s | — | Longest wait for the address that the LiveKit server announces, and for the address of its host name |
 | LIVEKIT_IDENTITY | `voice_code.bot` | — | — | Identity of livekit_bot in each room |
 | WEB_PORT | 38447 | — | client `web.port` | Port of the web server |
 | WEB_BODY_MAX | 256 | KiB | — | Maximum size of the body of a request |

@@ -633,3 +633,9 @@
 - 20261228-28 Opus-5.6/Nestor 4dd0f77fbf79 The command New chat uses the current workspace, and New chat in… gives the workspaces of the user and a new one
 - 20261228-29 Nestor 4dd0f77fbf79 The recording is on for a list of usernames
 - 20261228-30 Nestor 4dd0f77fbf79 The Discord IDs have no default value; the host gives them, and a missing one stops the start of discord_bot
+- 20261231-01 Nestor 2026d27675ba The LiveKit server restarts only when an app needs it, not at each change of the public address
+- 20261231-02 Opus-5.6/Nestor 2026d27675ba livekit_bot compares at each login the public address that the LiveKit server announces with the address of the host name of LIVEKIT_PUBLIC_URL, and restarts the server when they differ
+- 20261231-03 Opus-5.6/Nestor 2026d27675ba livekit_bot restarts the LiveKit server through hostops with containers.control of the one container livekit
+- 20261231-04 Opus-5.6/Nestor 2026d27675ba A login that starts the restart gives 503 at once; the restart runs in the background, and the app tries again
+- 20261231-05 Opus-5.6/Nestor 2026d27675ba No restart while the app of another user is connected, and at most one restart in LIVEKIT_RESTART_INTERVAL
+- 20261231-06 Nestor 2026d27675ba The restart has its own configuration key for on and off; the name of the container has a default value

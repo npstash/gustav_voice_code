@@ -215,6 +215,12 @@ class LivekitSession:
         if self._source is not None:
             self._source.clear_queue()
 
+    async def server_addresses(self) -> frozenset[str]:
+        stats = await self._room.get_rtc_stats()
+        return frozenset(entry.remote_candidate.candidate.address
+                         for entry in (*stats.publisher_stats, *stats.subscriber_stats)
+                         if entry.WhichOneof("stats") == "remote_candidate")
+
     async def leave(self) -> None:
         self._leaving = True
         for reader in self._readers.values():

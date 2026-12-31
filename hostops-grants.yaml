@@ -1,0 +1,3 @@
+# The grants of the service at hostops. The repository signs the image of the service.
+# The deployment that holds the LiveKit server grants its restart.
+image.repository: npstash/gustav_voice_code

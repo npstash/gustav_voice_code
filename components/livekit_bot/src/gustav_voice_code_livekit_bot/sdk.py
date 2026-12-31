@@ -76,6 +76,10 @@ class RoomSession(Protocol):
         """Cut the output: drop its audio that waits in the audio track."""
         ...
 
+    async def server_addresses(self) -> frozenset[str]:
+        """The IP addresses that the room server announces for the media, also the ones of its local network."""
+        ...
+
     async def leave(self) -> None:
         ...
 

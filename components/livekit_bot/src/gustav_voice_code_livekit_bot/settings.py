@@ -16,6 +16,11 @@ COMPONENT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = COMPONENT / "config" / "config.yaml"
 SECTION = "livekit."
 PUBLIC_URL_KEY = "livekit.public_url"
+# The configuration keys of the restart of the LiveKit server after a change of its public address.
+RESTART_KEY = "livekit.restart_on_address_change"
+CONTAINER_KEY = "livekit.container"
+HOSTOPS_KEY = "livekit.hostops"
+RESTART_INTERVAL_KEY = "livekit.restart_interval_s"
 # The configuration keys of the secret references of the LiveKit server.
 API_KEY_KEY = "livekit.api_key"
 API_SECRET_KEY = "livekit.api_secret"
@@ -36,12 +41,20 @@ def _empty_or_ws_url(value: JsonValue) -> None:
         _ws_url(value)
 
 
+def _not_empty(value: JsonValue) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise cfg.ConfigError("give a text that is not empty")
+
+
 VALIDATORS: dict[str, cfg.Validator] = {
     "livekit.url": _ws_url,
     PUBLIC_URL_KEY: _empty_or_ws_url,
     "livekit.token_ttl_s": cfg.number_range(10, 3600),
     "livekit.room_keep_s": cfg.number_range(1),
     "livekit.rejoin_s": cfg.number_range(0.1),
+    CONTAINER_KEY: _not_empty,
+    HOSTOPS_KEY: _not_empty,
+    RESTART_INTERVAL_KEY: cfg.number_range(10),
     API_KEY_KEY: cfg.secret_ref,
     API_SECRET_KEY: cfg.secret_ref,
 }

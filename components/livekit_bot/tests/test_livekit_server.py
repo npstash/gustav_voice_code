@@ -205,6 +205,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             assert (await first.login(password="a wrong password"))[0] == 401
             await first.join()
             assert bot.rooms.joined(user_id=user_id)
+            assert await bot.rooms.server_addresses(user_id=user_id) == {NODE_IP}
             await asyncio.sleep(1.0)
             assert first.content == [] and first.loud_frames == 0               # nothing before Hello
             welcome = await first.hello()

@@ -728,7 +728,7 @@
 - **Exception Flow:**
   - The username is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
   - The limit of failed logins refuses the login (REQ-170) → the answer tells the block and the time until its end.
-  - livekit_bot has no connection to the LiveKit server, it cannot join the room, or the database is not reachable → the answer tells that the service is not available.
+  - livekit_bot has no connection to the LiveKit server, it cannot join the room, it restarts the LiveKit server (REQ-208), or the database is not reachable → the answer tells that the service is not available.
 
 #### REQ-170 — Limit of failed logins
 
@@ -858,11 +858,22 @@
   - A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
   - ROOM_KEEP (60 s) ends during the outage → livekit_bot removes the room from its list. It joins the room again at the next login.
 
+#### REQ-208 — Public address of the LiveKit server
+
+- **Trigger:** A login succeeds, and the public address that the LiveKit server announces differs from the address of LIVEKIT_PUBLIC_URL.
+- **Basic Flow:** livekit_bot shall restart the LiveKit server. The login answer shall tell that the service is not available.
+- **Alternative Flow:**
+  - One of the two addresses is not known → the login continues.
+  - The app of another user is connected → no restart; the login continues.
+  - The last restart is less than LIVEKIT_RESTART_INTERVAL (300 s) ago → no new restart; the login continues.
+  - The restart fails → the log gets an error. A login after LIVEKIT_RESTART_INTERVAL (300 s) tries again.
+  - LIVEKIT_RESTART (true) is off → no check and no restart; the login continues.
+
 ---
 
 ## User interface
 
-The views UI-01 and UI-02 apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187).
+The views UI-01 and UI-02 apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187, REQ-208).
 
 Principles:
 
@@ -935,7 +946,7 @@ Principles:
 | --- | --- |
 | S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
 | S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
-| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, UI-01, UI-02 |
+| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-208, UI-01, UI-02 |
 | S-04 | REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, UI-05 |
 | D-01 | REQ-025, REQ-029, REQ-030, REQ-033, REQ-037, REQ-042 |
 | D-02 | REQ-006, REQ-034 |
@@ -1040,6 +1051,8 @@ None.
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
+| LIVEKIT_RESTART | true | — | livekit_bot `livekit.restart_on_address_change` | Restart of the LiveKit server after a change of its public address: on or off |
+| LIVEKIT_RESTART_INTERVAL | 300 | s | livekit_bot `livekit.restart_interval_s` | Shortest time between two restarts of the LiveKit server |
 | VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |
 | SEGMENTER_PROVIDER | `silero` | — | client; the implementation selects it | Segmenter provider |
 | AUDIO_SERVICE_URL | `http://gustav_audio_service:38445` | — | client `transcription.service_url` | Address of the audio service |

@@ -7,6 +7,8 @@ gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/rele
 # The administration console. The pins of its packages are in ../admin_console/pyproject.toml.
 -e ../admin_console
 -e ../discord_bot
+# The client library of the host operation service hostops. A release wheel, pinned by URL.
+maya-hostops-client @ https://github.com/npstash/maya_hostops/releases/download/maya-hostops-client-v0.0.3/maya_hostops_client-0.0.3-py3-none-any.whl
 # The tokens of the LiveKit server. It needs no LiveKit server.
 livekit-api==2.0.1
 -e ../livekit_bot

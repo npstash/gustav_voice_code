@@ -10,10 +10,12 @@ from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials, SecretRef
 from gustav_voice_code_voice_client.frontend import RunningFrontEnd
+from maya_hostops_client import AsyncHostOps, async_hostops_client
 
 from . import settings as bot_settings
+from .addresses import Resolver, resolve
 from .connection import Connection
-from .sdk import RoomServer
+from .sdk import RoomError, RoomServer
 
 log = logs.get("watchdog")
 
@@ -21,13 +23,16 @@ NAME = "livekit"
 
 
 class LivekitBot:
-    """The front end of the app. ``server`` is the room server."""
+    """The front end of the app. ``server`` is the room server. ``hostops`` restarts its
+    container, and ``resolver`` gives the addresses of a host name."""
 
     def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
-                 server: RoomServer | None = None):
+                 server: RoomServer | None = None, hostops: AsyncHostOps | None = None,
+                 resolver: Resolver = resolve):
         # The token library and the SDK load only here: a process without this front end does not load them.
         from .login import LoginEndpoint
         from .rooms import RoomLink
+        from .server_restart import ServerRestart
         from .tokens import TokenMaker
 
         self.client = client
@@ -43,8 +48,16 @@ class LivekitBot:
         self.rooms = RoomLink(server=server, tokens=self.tokens, url=values.get_str("livekit.url"),
                               connection_of=self.connection_of, rejoin_s=values.get_float("livekit.rejoin_s"),
                               room_keep_s=values.get_float("livekit.room_keep_s"))
+        self.restart: ServerRestart | None = None
+        if values.get_bool(bot_settings.RESTART_KEY):
+            self.restart = ServerRestart(
+                rooms=self.rooms,
+                hostops=hostops or async_hostops_client(socket_path=values.get_str(bot_settings.HOSTOPS_KEY)),
+                container=values.get_str(bot_settings.CONTAINER_KEY),
+                public_url=values.get_str(bot_settings.PUBLIC_URL_KEY),
+                interval_s=values.get_float(bot_settings.RESTART_INTERVAL_KEY), resolver=resolver)
         self.endpoint = LoginEndpoint(server=client.web, users=client.users, tokens=self.tokens,
-                                      public_url=values.get_str(bot_settings.PUBLIC_URL_KEY), join=self.rooms.join)
+                                      public_url=values.get_str(bot_settings.PUBLIC_URL_KEY), join=self._join)
         self._ended: asyncio.Future[int] | None = None
         self._removals: set[asyncio.Task[None]] = set()
 
@@ -55,6 +68,17 @@ class LivekitBot:
                 user_id=user_id, client=self.client, history_load=self.client.values.get_int("history.load"),
                 touch=lambda: self.rooms.touch(user_id=user_id), on_session_lost=lambda: self._remove(user_id=user_id))
         return self._connections[user_id]
+
+    async def _join(self, user_id: str) -> None:
+        """Be in the room of a user, for a login. Raise RoomError when that fails or when the server restarts."""
+        if self.restart is None:
+            await self.rooms.join(user_id=user_id)
+            return
+        if not self.restart.running:
+            await self.rooms.join(user_id=user_id)
+            if not await self.restart.start_if_needed(user_id=user_id):
+                return
+        raise RoomError("the LiveKit server restarts")
 
     def _remove(self, user_id: str) -> None:
         """The session of the user ended: leave its room. The task is not one of the connection, which ends."""
@@ -69,6 +93,8 @@ class LivekitBot:
             self.rooms.start()
             return await self._ended
         finally:
+            if self.restart is not None:
+                await self.restart.close()
             await self.rooms.close()
 
     async def stop(self) -> None:

@@ -6,15 +6,15 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 4dd0f77fbf79 + changes |
-| Version of the image gustav_voice_code | 0.6.0 |
-| Date of the test run | 2026-12-28 |
+| Commit | 2026d27675ba + changes |
+| Version of the image gustav_voice_code | 0.7.0 |
+| Date of the test run | 2026-12-31 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 507 |
+| pytest | 524 |
 
 ### 2.3 Skipped tests
 
@@ -36,8 +36,8 @@ The values are the union of the test runs of the five components.
 | `components/admin_console/src/gustav_voice_code_admin_console/` | 99 % |
 | `components/discord_bot/` | 32 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/` | 32 % |
-| `components/livekit_bot/` | 89 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/` | 89 % |
+| `components/livekit_bot/` | 90 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/` | 90 % |
 | `components/process/` | 89 % |
 | `components/process/src/gustav_voice_code_process/` | 89 % |
 | `components/voice_client/` | 90 % |
@@ -58,13 +58,15 @@ The values are the union of the test runs of the five components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/menus.py` | 100 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 94 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 84 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/addresses.py` | 100 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 93 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 85 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 95 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/messages.py` | 100 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/rooms.py` | 98 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/sdk.py` | 100 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/server_restart.py` | 96 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/settings.py` | 97 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/tokens.py` | 100 % |
 | `components/process/src/gustav_voice_code_process/__init__.py` | 100 % |
@@ -75,7 +77,7 @@ The values are the union of the test runs of the five components.
 | `components/voice_client/src/gustav_voice_code_voice_client/accounts.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/addresses.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` | 91 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 69 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 70 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 98 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 91 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` | 100 % |
@@ -84,7 +86,7 @@ The values are the union of the test runs of the five components.
 | `components/voice_client/src/gustav_voice_code_voice_client/database.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/downloader.py` | 92 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` | 0 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 97 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/filters.py` | 97 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/frontend.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/gitinfo.py` | 82 % |
