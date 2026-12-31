@@ -1,5 +1,14 @@
 # Releases
 
+## 0.8.0 — 2026-12-31 — d05563b23c6a
+
+The restart of the LiveKit server needs maya-hostops and a grant for `containers.control` of its container. Without the grant, the log gets an error and the server keeps its old address.
+
+### Functional changes
+- REQ-209: a login after a change of the public address of the host restarts the LiveKit server. The app connects at one of its next tries.
+- REQ-169: a login that starts this restart, or that comes during it, tells that the service is not available.
+- livekit_bot: hostops: the new API to restart the container of the LiveKit server.
+
 ## 0.7.0 — 2026-12-31 — 2026d27675ba
 
 This version needs the app 0.9.0. An earlier app does not work with it: each `SpokenWord` has the new fields `text_start` and `text_end`. The version does not read `local.yaml`: each component reads its own local file `process.yaml`, `voice_client.yaml`, `web.yaml`, `console.yaml`, `discord.yaml` or `livekit.yaml`. Move each value into the file of its component. A key in another file is not used: also the keys of the sections `guard` and `watchdog`. The values of `watchdog` go into `discord.watchdog`, `history.load` into `livekit.history.load`, and `outputs.text.gap_s` into `discord.outputs.text.gap_s`.

@@ -91,11 +91,11 @@ class Server:
     def __init__(self, folder: Path):
         self.folder = folder
         self.process: subprocess.Popen[bytes] | None = None
-        (folder / "livekit.yaml").write_text(CONFIG, encoding="utf-8")
+        (folder / "livekit-server.yaml").write_text(CONFIG, encoding="utf-8")
 
     async def start(self) -> None:
         log = (self.folder / "livekit.log").open("ab")
-        self.process = subprocess.Popen([SERVER, "--config", str(self.folder / "livekit.yaml")], stdout=log,
+        self.process = subprocess.Popen([SERVER, "--config", str(self.folder / "livekit-server.yaml")], stdout=log,
                                         stderr=subprocess.STDOUT, cwd=self.folder)
         for _ in range(100):
             with socket.socket() as probe:
@@ -207,6 +207,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
             assert (await first.login(password="a wrong password"))[0] == 401
             await first.join()
             assert bot.rooms.joined(user_id=user_id)
+            assert await bot.rooms.server_addresses(user_id=user_id) == {NODE_IP}
             await asyncio.sleep(1.0)
             assert first.content == [] and first.loud_frames == 0               # nothing before Hello
             welcome = await first.hello()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustav-voice-code-web"
-version = "0.7.0"
+version = "0.8.0"
 description = "The web server of gustav_voice_code: one HTTP server for the pages of the process, and the limit of the failed logins."
 requires-python = ">=3.12"
 # The pins of aiohttp are in ../voice_client/pyproject.toml.

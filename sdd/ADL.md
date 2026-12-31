@@ -648,3 +648,9 @@
 - 20261231-13 Opus-5.5/Nestor b3417d601f6e voice_client owns SILENCE_TIMEOUT; discord_bot uses it through voice_client
 - 20261231-14 Nestor b3417d601f6e Each component gives the console its configuration with its checks and its rule for a restart; the console changes a copy and gives it back; the component checks it and writes its own local file
 - 20261231-15 Nestor b3417d601f6e A key that only a front end reads belongs to the file of that front end
+- 20261231-16 Nestor 2026d27675ba The LiveKit server restarts only when an app needs it, not at each change of the public address
+- 20261231-17 Opus-5.6/Nestor 2026d27675ba livekit_bot compares at each login the public address that the LiveKit server announces with the address of the host name of LIVEKIT_PUBLIC_URL, and restarts the server when they differ
+- 20261231-18 Opus-5.6/Nestor 2026d27675ba livekit_bot restarts the LiveKit server through hostops with containers.control of the one container livekit
+- 20261231-19 Opus-5.6/Nestor 2026d27675ba A login that starts the restart gives 503 at once; the restart runs in the background, and the app tries again
+- 20261231-20 Opus-5.6/Nestor 2026d27675ba No restart while the app of another user is connected, and at most one restart in LIVEKIT_RESTART_INTERVAL
+- 20261231-21 Nestor 2026d27675ba The restart has its own configuration key for on and off; the name of the container has a default value

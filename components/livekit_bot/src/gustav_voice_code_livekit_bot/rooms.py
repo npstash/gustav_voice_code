@@ -55,6 +55,16 @@ class RoomLink:
         room = self._rooms.get(user_id)
         return room is not None and room.connection.session is not None
 
+    def other_present(self, user_id: str) -> bool:
+        """The app of a user other than this one is in its room."""
+        return any(room.connection.present for other, room in self._rooms.items() if other != user_id)
+
+    async def server_addresses(self, user_id: str) -> frozenset[str]:
+        """The addresses that the server announces in the room of a user. Empty: livekit_bot is not in the room."""
+        room = self._rooms.get(user_id)
+        session = room.connection.session if room is not None else None
+        return await session.server_addresses() if session is not None else frozenset()
+
     def touch(self, user_id: str) -> None:
         """The room of the user is needed now: ROOM_KEEP starts again."""
         room = self._rooms.get(user_id)
@@ -123,6 +133,11 @@ class RoomLink:
                 room.connection.disconnected()
                 room.connection.session = session
                 await self._leave(user_id=user_id, room=room)
+
+    async def leave_all(self) -> None:
+        """Leave each room, and take it out of the list. The next login of a user joins its room again."""
+        for user_id in list(self._rooms):
+            await self.remove(user_id=user_id)
 
     async def _leave(self, user_id: str, room: _Room) -> None:
         session, room.connection.session = room.connection.session, None

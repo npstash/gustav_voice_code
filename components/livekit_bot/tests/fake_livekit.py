@@ -8,6 +8,7 @@ from pathlib import Path
 
 import jwt
 from maya_creds import CredentialStore
+from maya_hostops_client.fake import FakeHost, async_fake_hostops
 from broker_fake import Script
 from secrets_rig import CREDENTIALS, LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
 from voice_rig import USER_PASSWORD, Rig, make_rig, reply_script
@@ -23,6 +24,7 @@ from web_rig import make_web
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.pcm import Pcm
 
+OLD_ADDRESS, NEW_ADDRESS = "8.8.4.4", "8.8.8.8"      # public addresses; no test connects to them
 API_KEY, API_SECRET = LIVEKIT_KEY_VALUE, LIVEKIT_SECRET_VALUE
 
 
@@ -71,6 +73,11 @@ class FakeSession:
     def clear_playback(self) -> None:
         self.cleared += 1
 
+    async def server_addresses(self) -> frozenset[str]:
+        if self.server.addresses is None:
+            raise RuntimeError("the room isn't connected")
+        return self.server.addresses
+
     async def leave(self) -> None:
         self.left = True
         if self.server.sessions.get(self.room) is self:         # not the session of a later join
@@ -89,6 +96,9 @@ class FakeServer:
 
     def __init__(self) -> None:
         self.down = False
+        # The addresses that the server announces, and the ones of the host name of its public URL. None: an error.
+        self.addresses: frozenset[str] | None = frozenset({"172.21.0.4", OLD_ADDRESS})
+        self.host_addresses: frozenset[str] | None = frozenset({OLD_ADDRESS})
         self.joins: list[str] = []                 # the room of each join of livekit_bot
         self.failed_joins = 0
         self.sessions: dict[str, FakeSession] = {}
@@ -108,6 +118,13 @@ class FakeServer:
             await self.hold_joins.wait()
         session = self.sessions[room] = FakeSession(server=self, room=room, events=events)
         return session
+
+    async def resolve(self, host: str) -> frozenset[str]:
+        """The resolver of the host names, for the public URL of the server."""
+        assert host == "livekit.example.org"
+        if self.host_addresses is None:
+            raise OSError("Name or service not known")
+        return self.host_addresses
 
     def stop(self) -> None:
         """The server stops: each room connection ends without a request."""
@@ -153,8 +170,8 @@ class BotRig:
     """livekit_bot with a fake room server and a voice client with fakes. It has the users ``user-1``, an
     administrator, and ``user-2``."""
 
-    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer, web: Web):
-        self.rig, self.bot, self.server, self.web = rig, bot, server, web
+    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer, web: Web, host: FakeHost):
+        self.rig, self.bot, self.server, self.web, self.host = rig, bot, server, web, host
 
     def user_id(self, user: str) -> str:
         return self.server.ids[user]
@@ -184,6 +201,8 @@ class BotRig:
         return session, sid, await self.server.call(user=user, method=messages.HELLO, body={"protocol": 1})
 
     async def close(self) -> None:
+        if self.bot.restart is not None:
+            await self.bot.restart.close()
         await self.bot.rooms.close()
         await self.web.close()
         await self.rig.close()
@@ -222,11 +241,12 @@ async def make_bot_rig(tmp_path: Path, store: CredentialStore, script: Script = 
     for user, administrator in (("user-1", True), ("user-2", False)):
         server.ids[user] = (await rig.account(username=user, administrator=administrator)).user_id
     web = make_web(tmp_path=tmp_path, users=rig.client.users, changes=web_values)
+    host = FakeHost(containers=[{"Names": ["/livekit"]}])
     bot = LivekitBot(client=rig.client, config=livekit_config(tmp_path=tmp_path, changes=livekit), web=web, store=store,
-                     vault=CREDENTIALS.vault, server=server)
+                     vault=CREDENTIALS.vault, server=server, hostops=async_fake_hostops(host), resolver=server.resolve)
     bot.rooms.start()
-    return BotRig(rig=rig, bot=bot, server=server, web=web)
+    return BotRig(rig=rig, bot=bot, server=server, web=web, host=host)
 
 
-__all__ = ["API_KEY", "API_SECRET", "BotRig", "FakeServer", "FakeSession", "USER_PASSWORD", "livekit_config",
-           "make_bot_rig", "split_changes"]
+__all__ = ["API_KEY", "API_SECRET", "BotRig", "FakeServer", "FakeSession", "NEW_ADDRESS", "OLD_ADDRESS",
+           "USER_PASSWORD", "livekit_config", "make_bot_rig", "split_changes"]
