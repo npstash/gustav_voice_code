@@ -19,6 +19,7 @@ from gustav_voice_code_voice_client.users import Users
 
 VOICE_PAIR, MODEL = "voice_pair.", "model."      # the names of these settings end with a language or an agent
 GUARD_PHRASE, AGENT, START_LANGUAGE = "guard_phrase", "agent", "start_language"
+DEFAULT_GUARD_PHRASE = "^agent(?P<command>.*)"     # GUARD_PHRASE: the default of the user setting guard_phrase
 AGENT_WAIT_S = 5.0             # the longest wait for the agents and the models of the list
 TEXT_MAX = 500                 # the most characters of a setting with a free text
 
@@ -54,18 +55,16 @@ class SettingRefusedError(Exception):
 
 
 class UserSettings:
-    """The user settings of all users. ``agents()`` gives the service settings of the agents, ``default_agent()`` and
-    ``guard_phrase()`` the service values that are the defaults."""
+    """The user settings of all users. ``agents()`` gives the service settings of the agents, ``default_agent()`` the
+    service value that is the default agent. The default guard phrase is DEFAULT_GUARD_PHRASE."""
 
     def __init__(self, users: Users, languages: LanguageSettings, link: BrokerLink, *,
-                 agents: Callable[[], AgentSettings], default_agent: Callable[[], str],
-                 guard_phrase: Callable[[], str]):
+                 agents: Callable[[], AgentSettings], default_agent: Callable[[], str]):
         self._users = users
         self._languages = languages
         self._link = link
         self._agents = agents
         self._default_agent = default_agent
-        self._default_phrase = guard_phrase
 
     # --- the values that apply ---------------------------------------------------------------
 
@@ -75,7 +74,7 @@ class UserSettings:
             name=self._users.setting(user_id=user_id, name=f"{VOICE_PAIR}{language}"))
 
     def guard_phrase(self, user_id: str) -> str:
-        return self._users.setting(user_id=user_id, name=GUARD_PHRASE) or self._default_phrase()
+        return self._users.setting(user_id=user_id, name=GUARD_PHRASE) or DEFAULT_GUARD_PHRASE
 
     def start_language(self, user_id: str) -> str:
         """The current language of a conversation before its first reply."""
@@ -124,7 +123,7 @@ class UserSettings:
                                          for pair in pairs.pairs.values()))
 
     def _phrase_setting(self, user_id: str) -> UserSetting:
-        default = self._default_phrase()
+        default = DEFAULT_GUARD_PHRASE
         stored = self._users.setting(user_id=user_id, name=GUARD_PHRASE)
         return UserSetting(name=GUARD_PHRASE, title="Guard phrase", kind=SettingKind.TEXT, value=stored or default,
                            default=default, values=(), is_default=stored is None)

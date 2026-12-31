@@ -25,7 +25,7 @@ from gustav_voice_code_voice_client.outputs import VOICE_MODE, Delivery, Output,
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.segmenter import Utterance
 from gustav_voice_code_voice_client.speech import Engines, Speech
-from gustav_voice_code_voice_client.timing import SpokenWord, word_spans
+from gustav_voice_code_voice_client.timing import SpokenWord, WordTime, word_spans
 from gustav_voice_code_voice_client.transcriber import ModelText, Transcript, TranscriptionError
 from gustav_voice_code_voice_client.users import UserSession
 
@@ -57,7 +57,7 @@ class FakeVoices:
         if self.delay_s:
             time.sleep(self.delay_s)
         self.made.append(text)
-        words = [SpokenWord(start=start, end=end, start_ms=self.WORD_MS * n, end_ms=self.WORD_MS * (n + 1))
+        words = [WordTime(start=start, end=end, start_ms=self.WORD_MS * n, end_ms=self.WORD_MS * (n + 1))
                  for n, (start, end) in enumerate(word_spans(spoken))]
         return Speech(pcm=Pcm(text.encode(), 22050), words=tuple(words))
 

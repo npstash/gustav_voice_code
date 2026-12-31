@@ -149,7 +149,7 @@ class CommandRun:
 @dataclass(frozen=True)
 class AppAttributes:
     """The participant attributes of the app. ``hold``: a hold of the speech. ``guard_enabled``: the guard of the
-    connection is on or off; None: the configuration of the service.
+    connection is on or off; None: no value, the guard stays as it is.
 
     A missing or empty attribute has no value. A flag that is not "true" or "false" has no value.
     """

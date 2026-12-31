@@ -8,13 +8,13 @@ import pytest
 from postgres_server import PostgresServer
 from store_rig import open_database
 
-from gustav_voice_code_voice_client import passwords, users as users_module
+from gustav_voice_code_voice_client import passwords
 from gustav_voice_code_voice_client.accounts import AccountStore, UsernameTakenError
 from gustav_voice_code_voice_client.database import DatabaseUnavailableError
-from gustav_voice_code_voice_client.login_limit import LoginLimit, RefusedLoginLog
 from gustav_voice_code_voice_client.passwords import PasswordPolicy, PasswordRefusedError
 from gustav_voice_code_voice_client.users import (AccountChangeRefusedError, DeletionWaitsError, LoginBlockedError,
-                                                  LoginRefusedError, LoginUnavailableError, SessionEndedError, Users)
+                                                  LoginRefusedError, LoginUnavailableError, SessionEndedError, Users,
+                                                  WrongPasswordError)
 
 ADMIN_SECRET, SECRET = "the-secret-of-the-deployment", "the-secret-of-a-person"
 
@@ -34,16 +34,13 @@ class Release:
 @asynccontextmanager
 async def started(server: PostgresServer, release: Release, admin_password: str = ADMIN_SECRET) -> AsyncIterator[Users]:
     async with open_database(server=server) as opened:
-        refused = RefusedLoginLog(lines=50)
-        users = Users(AccountStore(database=opened), policy=lambda: PasswordPolicy(12, [], True),
-                      limit=LoginLimit(attempts_max=3, block_s=60, user_attempts_max=6), release=release,
-                      refused=refused, passwordless=frozenset({"discord"}), deletion_retry_s=0.1)
+        users = Users(AccountStore(database=opened), policy=lambda: PasswordPolicy(12, [], True), release=release,
+                      passwordless=frozenset({"discord"}), deletion_retry_s=0.1)
         await users.start(admin_password=admin_password)
         try:
             yield users
         finally:
             await users.close()
-            refused.close()
 
 
 def run(server: PostgresServer, scenario: Callable[[Users, Release], Awaitable[None]],
@@ -174,54 +171,54 @@ def test_only_discord_and_only_with_the_flag_logs_in_without_a_password(database
     run(database, scenario)
 
 
-def test_a_wrong_password_and_an_unknown_username_give_the_same_answer_and_count(
+def test_a_wrong_password_and_an_unknown_username_give_the_same_answer(
         database: PostgresServer, caplog: pytest.LogCaptureFixture) -> None:
     async def scenario(users: Users, release: Release) -> None:
         await users.add(username="owner", password=SECRET, administrator=False)
         reasons = []
         for username, password in (("owner", "wrong-hunter2"), ("hunter2", SECRET), ("owner", "x" * 300)):
-            with pytest.raises(LoginRefusedError) as refused:
-                await users.login(front_end="livekit", username=username, password=password, address="a")
+            with pytest.raises(WrongPasswordError) as refused:
+                await users.login(front_end="livekit", username=username, password=password)
             reasons.append(str(refused.value))
         assert len(set(reasons)) == 1
-        with pytest.raises(LoginBlockedError) as blocked:
-            await users.login(front_end="livekit", username="owner", password=SECRET, address="a")
-        assert 0 < blocked.value.retry_after_s <= 60
-        await users.login(front_end="livekit", username="owner", password=SECRET, address="b")
+        await users.login(front_end="livekit", username="owner", password=SECRET)       # the users have no limit
 
     run(database, scenario)
     assert "hunter2" not in caplog.text and SECRET not in caplog.text
 
 
-def test_a_flood_of_logins_at_the_same_time_gets_no_more_checks_than_the_limit(
-        database: PostgresServer, monkeypatch: pytest.MonkeyPatch) -> None:
-    async def scenario(users: Users, release: Release) -> None:
-        await users.add(username="owner", password=SECRET, administrator=False)
-        results = await asyncio.gather(*(users.login(front_end="livekit", username="owner", password="wrong",
-                                                     address="a") for _ in range(30)), return_exceptions=True)
-        kinds = [type(result) for result in results]
-        assert kinds.count(LoginRefusedError) == 3                           # the limit of the address
-        assert set(kinds) == {LoginRefusedError, LoginBlockedError, LoginUnavailableError}
-        assert kinds.count(LoginUnavailableError) == 20
+@dataclass
+class CountedLogins:
+    """The limit of the failed logins for the check of the current password: blocked after ``blocked_after``."""
+    blocked_after: int = 3
+    failed: list[str] = field(default_factory=list)
 
-    monkeypatch.setattr(users_module, "LOGIN_QUEUE_MAX", 10)
-    run(database, scenario)
+    def refuse_blocked(self, username: str) -> None:
+        if len(self.failed) >= self.blocked_after:
+            raise LoginBlockedError(retry_after_s=60)
+
+    def count_failed(self, username: str) -> None:
+        self.failed.append(username)
 
 
 def test_the_own_password_needs_the_current_one_and_ends_the_other_sessions(database: PostgresServer) -> None:
     async def scenario(users: Users, release: Release) -> None:
         owner = await users.add(username="owner", password=SECRET, administrator=False)
+        counted = CountedLogins()
+        users.limit_logins(failed_logins=counted)
         session = await users.login(front_end="livekit", username="owner", password=SECRET)
         other = await users.login(front_end="livekit", username="owner", password=SECRET)
         with pytest.raises(PasswordRefusedError):
             await users.change_password(session=session, current=SECRET, new="short")
         for _ in range(3):
             with pytest.raises(LoginRefusedError):
-                await users.change_password(session=session, current="wrong", new="a-new-long-secret", address="a")
-        with pytest.raises(LoginBlockedError):                                 # a wrong one counts as a login
-            await users.change_password(session=session, current=SECRET, new="a-new-long-secret", address="a")
+                await users.change_password(session=session, current="wrong", new="a-new-long-secret")
+        assert counted.failed == ["owner"] * 3                                 # a wrong one counts as a login
+        with pytest.raises(LoginBlockedError):
+            await users.change_password(session=session, current=SECRET, new="a-new-long-secret")
         assert not other.ended
-        await users.change_password(session=session, current=SECRET, new="a-new-long-secret", address="b")
+        counted.failed.clear()
+        await users.change_password(session=session, current=SECRET, new="a-new-long-secret")
         assert other.ended and not session.ended and users.sessions(user_id=owner.user_id) == [session]
         assert await can_log_in(users, "owner", "a-new-long-secret")
         assert not await can_log_in(users, "owner", SECRET)

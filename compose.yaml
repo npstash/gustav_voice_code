@@ -33,7 +33,8 @@ services:
       - /home/gustav_voice_code:uid=${HOST_UID},gid=${HOST_GID},mode=0700
       - /tmp:uid=${HOST_UID},gid=${HOST_GID},mode=0700
     volumes:
-      # The configuration: local.yaml (the console writes it) and languages.yaml.
+      # The configuration: the local file of each component (the console changes them through the components) and
+      # languages.yaml.
       - type: bind
         source: ${HOST_CONFIG_HOME:?run prepare.sh}/gustav_voice_code
         target: /home/gustav_voice_code/.config/gustav_voice_code

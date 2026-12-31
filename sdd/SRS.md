@@ -153,10 +153,15 @@
 
 #### REQ-021 — Guard phrase
 
-- **Pre-condition:** GUARD_ENABLED (false) is true.
+- **Pre-condition:** The guard of the connection is on (REQ-195, REQ-208).
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start; the words after it are the command.
-- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^agent(?P<command>.*)`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "agent" at the start; the words after it are the command.
+- **Exception Flow:** GUARD_PHRASE (`^agent(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+
+#### REQ-208 — Guard of discord_bot
+
+- **Trigger:** A voice connection of discord_bot starts, or DISCORD_GUARD_ENABLED (false) changes.
+- **Basic Flow:** discord_bot shall turn the guard of its conversation on or off with DISCORD_GUARD_ENABLED (false). A change shall apply from the next utterance, with no restart.
 
 #### REQ-025 — Send a spoken command
 
@@ -238,6 +243,10 @@
   - `hashes`: removes each hash and fingerprint: a run of 7 to 40 hexadecimal characters with at least one digit and one letter, `SHA256:…`, `MD5:…`, and hexadecimal pairs with colons between them. A number and a word like `decade` stay.
   - `parentheses`: removes the text inside `( )` and the brackets.
   - `symbols`: removes the characters that the speech engine reads aloud, e.g. `` ` ~ | < > { } [ ] # * _ \ ^ ``, and cleans the white space and the dangling punctuation that the filters left.
+- The voice client shall keep the place of each word of the spoken text in the text of the entry:
+  - A word that a filter does not change has its own characters.
+  - A word of a replacement has the whole text that the replacement replaced: both words of CODE_OMITTED have the whole code block, the file name has the whole path, and the host name has the whole URL.
+  - A text that a filter removes has no word.
 - **Alternative Flow:**
   - SPEECH_FILTERS changes → the change applies to the next reply, with no restart.
   - A filter would leave no text → the voice client applies no more filters and speaks the text before that filter.
@@ -247,7 +256,7 @@
 #### REQ-198 — Times of the spoken words
 
 - **Trigger:** The voice client makes the speech of a reply or a notice (REQ-034), also for a replay (REQ-192).
-- **Basic Flow:** The voice client shall give the time of each spoken word: the positions of its first and its last character in the spoken text (REQ-197), without the punctuation at the start and at the end of the word, and its start and its end in milliseconds from the start of the speech of the entry, with the pauses between the sentences. It shall give the words of each sentence to the front end when the sentence is made, before the sentence plays, with the ID of the entry. When the speech ends, it shall store the words of the entry in the history (REQ-183). The times agree with the audio that plays.
+- **Basic Flow:** The voice client shall give the time of each spoken word: the positions of its first and its last character in the spoken text (REQ-197), without the punctuation at the start and at the end of the word, the positions of the first and the last character of its place in the text of the entry (REQ-197), and its start and its end in milliseconds from the start of the speech of the entry, with the pauses between the sentences. It shall give the words of each sentence to the front end when the sentence is made, before the sentence plays, with the ID of the entry. When the speech ends, it shall store the words of the entry in the history (REQ-183). The times agree with the audio that plays.
 - **Alternative Flow:**
   - The voice gives the time of each sound of the speech → the times of the words are measured from them.
   - The voice gives no time → the voice client estimates the times: it splits the length of the speech of the sentence over its words by their character counts.
@@ -405,26 +414,26 @@
 
 #### REQ-101 — Default and local values
 
-- **Basic Flow:** The system shall have default values, which come with the code in one file for each component, and one file with the local values of the machine. A local value replaces the default value of the same key. The owner can edit the local file by hand.
+- **Basic Flow:** Each component shall have its own configuration: default values, which come with the code in one file, and one file with the local values of the machine. A component shall read and write only its own files. A local value replaces the default value of the same key. The owner can edit each local file by hand.
 
 #### REQ-102 — Read at start
 
-- **Basic Flow:** The voice client shall read its configuration files only at start. A change of a file by hand applies after a restart.
+- **Basic Flow:** Each component shall read its configuration files only at start. A change of a file by hand applies after a restart.
 
 #### REQ-103 — Changes go to the local file
 
 - **Trigger:** The console changes a value (REQ-065).
-- **Basic Flow:** The system shall write the value only into the local file and keep the comments of that file. A value that goes back to its default leaves the local file.
+- **Basic Flow:** The console shall give the changed value to the component that owns the key. The component shall check the value and write it only into its own local file, and keep the comments of that file. A value that goes back to its default leaves the local file. The console shall write no file itself.
 
 #### REQ-105 — Local values after an update
 
 - **Trigger:** A container starts with new code.
 - **Basic Flow:** The system shall keep the local values. A key that is new in the default values gets its default value.
-- **Exception Flow:** A local value has a key that the default values do not have → the system does not use the value.
+- **Exception Flow:** A local value has a key that the default values of its component do not have, e.g. a key of another component → the system does not use the value.
 
 #### REQ-104 — Secrets
 
-- **Basic Flow:** The system shall keep no secrets in the configuration files. The local file of the host gives the vault and the system of each secret. The passwords of the users are in the database, as hashes (REQ-201). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
+- **Basic Flow:** The system shall keep no secrets in the configuration files. The local files of the host give the vault and the system of each secret. The passwords of the users are in the database, as hashes (REQ-201). The system shall read each secret one time at the start, from the credential store of maya-creds: the credential daemon of the host, the vault, or the environment variable of the secret.
 - **Exception Flow:** A secret is missing → the start fails.
 
 #### REQ-199 — No secret in an output
@@ -728,21 +737,21 @@
 - **Exception Flow:**
   - The username is not known, or the password is wrong → livekit_bot gives one answer for both: the login failed.
   - The limit of failed logins refuses the login (REQ-170) → the answer tells the block and the time until its end.
-  - livekit_bot has no connection to the LiveKit server, it cannot join the room, it restarts the LiveKit server (REQ-208), or the database is not reachable → the answer tells that the service is not available.
+  - livekit_bot has no connection to the LiveKit server, it cannot join the room, it restarts the LiveKit server (REQ-209), or the database is not reachable → the answer tells that the service is not available.
 
 #### REQ-170 — Limit of failed logins
 
 - **Trigger:** A login with a password fails, at the app or at the console. A wrong current password at a password change counts too (REQ-201).
-- **Basic Flow:** The voice client shall count the failed logins of each network address and of each username, also of an unknown username.
-  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), the voice client shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each username, also to a login with the right password.
-  2. Limit of a username: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one username from all addresses in LOGIN_WINDOW (30 min), the voice client shall refuse the logins of that username for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the username.
-  3. A known address of a username is an address from which a login of that username succeeded since the start of the process. The voice client shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each username.
-  4. The voice client shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
+- **Basic Flow:** The system shall count the failed logins of each network address and of each username, also of an unknown username.
+  1. Block of an address: after LOGIN_ATTEMPTS_MAX (5) failed logins from one address in LOGIN_WINDOW (30 min), the system shall refuse each login from that address for LOGIN_BLOCK (30 min). This applies to each username, also to a login with the right password.
+  2. Limit of a username: after LOGIN_USER_ATTEMPTS_MAX (20) failed logins of one username from all addresses in LOGIN_WINDOW (30 min), the system shall refuse the logins of that username for LOGIN_BLOCK (30 min). It shall still check a login from a known address of the username.
+  3. A known address of a username is an address from which a login of that username succeeded since the start of the process. The system shall keep the last LOGIN_KNOWN_ADDRESSES_MAX (20) known addresses of each username.
+  4. The system shall not check a refused login and shall not count it. A refused login does not extend a block or a limit.
   5. A login that succeeds changes no count.
   6. The answers shall not show if a username exists.
 - The address of a login is the sender of the connection. If the sender is in WEB_TRUSTED_PROXIES (empty), the address is the last address of the header `X-Forwarded-For` that is not in WEB_TRUSTED_PROXIES. A sender that is not in WEB_TRUSTED_PROXIES and sends no such header is the client. The addresses of one IPv6 network with a prefix of 64 bits count as one address.
-- The voice client shall log a WARNING with the address at the start of a block, and a WARNING with the username at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a username that no account has. In a flood of refused logins, one line can give the number of the lines that are not in the log.
-- **Exception Flow:** The address of the client is not known: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the username applies, and the login makes no known address. The voice client logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
+- The system shall log a WARNING with the address at the start of a block, and a WARNING with the username at the start of a limit. No other log line shall hold the address of a client. No log line shall hold a username that no account has. In a flood of refused logins, one line can give the number of the lines that are not in the log.
+- **Exception Flow:** The address of the client is not known: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing or gives no address of a client → the block and the count of an address do not apply to this login. The limit of the username applies, and the login makes no known address. The system logs a WARNING with the cause, the configuration key and the address of the sender. The limit of the log lines of refused logins applies to it.
 - Remaining risk:
   - One address gets at most LOGIN_ATTEMPTS_MAX (5) password checks in each LOGIN_BLOCK (30 min), for all usernames together: 240 in a day.
   - Many addresses together get at most LOGIN_USER_ATTEMPTS_MAX (20) password checks of one username in each LOGIN_BLOCK (30 min): 960 in a day. Only a known address of the username gets more.
@@ -818,10 +827,11 @@
 #### REQ-195 — Guard from the app
 
 - **Trigger:** The app sets or clears its value for the guard: on or off.
-- **Basic Flow:** livekit_bot shall give the value of the app to the conversation of the user. The value shall replace GUARD_ENABLED (false) for this connection, from the next utterance. livekit_bot shall apply the value at each Hello and at each change after it. The guard phrase is a user setting (REQ-202).
+- **Basic Flow:** livekit_bot shall give the value of the app to the conversation of the user, from the next utterance. livekit_bot shall apply the value at each Hello and at each change after it. The guard phrase is a user setting (REQ-202).
 - **Alternative Flow:**
-  - The app gives no value → GUARD_ENABLED (false) applies.
-  - The end of the connection → GUARD_ENABLED (false) applies until the next Hello.
+  - A connection starts → the guard is off until the app gives a value.
+  - The app gives no value, or an empty value → the guard keeps the last value that the app gave in this connection.
+  - The end of the connection → the guard is off.
 - The value of the app does not change the configuration and the other conversations.
 
 #### REQ-193 — Replay from the app
@@ -858,7 +868,7 @@
   - A login comes while livekit_bot has no connection to the LiveKit server → the login answer tells that the service is not available (REQ-169).
   - ROOM_KEEP (60 s) ends during the outage → livekit_bot removes the room from its list. It joins the room again at the next login.
 
-#### REQ-208 — Public address of the LiveKit server
+#### REQ-209 — Public address of the LiveKit server
 
 - **Trigger:** A login succeeds, and the public address that the LiveKit server announces differs from the address of LIVEKIT_PUBLIC_URL.
 - **Basic Flow:** livekit_bot shall restart the LiveKit server. The login answer shall tell that the service is not available.
@@ -873,7 +883,7 @@
 
 ## User interface
 
-The views UI-01 and UI-02 apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187, REQ-208).
+The views UI-01 and UI-02 apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187, REQ-209).
 
 Principles:
 
@@ -944,9 +954,9 @@ Principles:
 
 | PRD entry | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
+| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-208, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
 | S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
-| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-208, UI-01, UI-02 |
+| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-209, UI-01, UI-02 |
 | S-04 | REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, UI-05 |
 | D-01 | REQ-025, REQ-029, REQ-030, REQ-033, REQ-037, REQ-042 |
 | D-02 | REQ-006, REQ-034 |
@@ -954,7 +964,7 @@ Principles:
 | D-04 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
 | D-07 | REQ-168, REQ-169, REQ-170, REQ-201, REQ-203, REQ-205 |
 | D-08 | REQ-142, REQ-162, REQ-163, REQ-167, REQ-168, REQ-171, REQ-178, REQ-188, REQ-202, REQ-203, REQ-204 |
-| D-09 | REQ-021, REQ-143, REQ-195 |
+| D-09 | REQ-021, REQ-143, REQ-195, REQ-208 |
 | D-10 | REQ-104, REQ-199, REQ-201 |
 | D-11 | none |
 | no PRD entry | REQ-076 |
@@ -973,7 +983,7 @@ None.
 | --- | --- | --- | --- | --- |
 | SUPPORTED_LANGUAGES | `en`, `pl` | — | languages `languages` | Languages of the system |
 | DEFAULT_LANGUAGE | `en` | — | languages `default` | Service default of the language at start |
-| ALLOWED_USERS | empty | Discord user IDs | client `discord.allowed_user_ids` | Discord users that discord_bot accepts; `*` for all. The local configuration of the host gives them |
+| ALLOWED_USERS | empty | Discord user IDs | discord_bot `discord.allowed_user_ids` | Discord users that discord_bot accepts; `*` for all. The local file of discord_bot on the host gives them |
 | OLD_SESSION_WAIT | 600 | s | — | Maximum time that the old session client stays after a change of agent |
 | SILENCE_TIMEOUT | 1500 | ms | client `segmenter.silence_timeout_ms` | Time without speech, or without audio packets, that ends an utterance |
 | MAX_UTTERANCE | 90000 | ms | client `segmenter.max_utterance_ms` | Maximum length of an utterance; a safety limit |
@@ -993,14 +1003,14 @@ None.
 | CONTEXT_TERMS_MAX | 10 | terms | client `transcription.context_terms_max` | Maximum count of the context terms of the last reply in the prompt; 0: none |
 | CONTEXT_SCORE_MIN | 1 | — | client `transcription.context_score_min` | Minimum score of a context term |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
-| GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off, for a connection without a value of the app |
-| GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)` | — | client `guard.phrase` | Service default of the regular expression that a spoken command must contain |
+| GUARD_PHRASE | `^agent(?P<command>.*)` | — | — | Service default of the user setting of the regular expression that a spoken command must contain |
+| DISCORD_GUARD_ENABLED | false | — | discord_bot `discord.guard_enabled` | Guard of the conversation of discord_bot on or off; a change applies at once |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |
 | NARRATION_INTERVAL | 15 | s | client `feedback.narration_interval_s` | Time from each status cue to the next automatic status cue |
 | OUTPUT_GAP (voice) | 1 | s | client `outputs.voice.gap_s` | Shortest pause from the end of a spoken output to the start of the next |
-| OUTPUT_GAP (text) | 0 | s | client `outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
+| OUTPUT_GAP (text) | 0 | s | discord_bot `discord.outputs.text.gap_s` | Shortest pause from the end of a text in the text channel to the start of the next |
 | STATUS_COOLDOWN | 10 | s | client `feedback.status_cooldown_s` | Minimum time between two status cues on demand |
 | PREBUFFER | 1000 | ms | — | Speech that is made before the voice client starts to speak a text |
 | SPEECH_FILTERS | `markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols` | — | client `speech.filters` | The speech filters that make the spoken text of a reply or a notice, in order; a change applies at once |
@@ -1014,18 +1024,18 @@ None.
 | FOREIGN_MARGIN | 1.0 | Zipf | languages `foreign_margin` | Minimum difference of the word frequency that puts a word into another language |
 | OWN_COMMON_MIN | 4.5 | Zipf | languages `own_common_min` | A word with this frequency in the language of the sentence keeps that language |
 | IDENTIFIER_LANGUAGE | `en` | — | languages `identifier_language` | Language of a code identifier in a sentence |
-| TYPED_MODE | `text` | — | client `discord.typed_mode` | Mode of a typed command |
+| TYPED_MODE | `text` | — | discord_bot `discord.typed_mode` | Mode of a typed command |
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |
 | DOWNLOAD_ATTEMPTS | 3 | — | — | Tries of each model file |
-| LOG_LEVEL | INFO | — | client `logging.levels.[component]` | Default log level of each voice client component |
+| LOG_LEVEL | INFO | — | process `logging.levels.[component]` | Default log level of each component of the log lines |
 | LOG_SEND_INTERVAL | 2 | s | — | Minimum time between two messages in the log channel |
 | LOG_BUFFER_LINES | 500 | lines | — | Maximum lines that wait for the log channel |
 | COMMIT_SUBJECT_MAX | 80 | characters | — | Maximum length of the commit subject in the start line |
 | LOG_FILE_SIZE | 5 | MB | — | Size of a log file before a new file starts |
 | LOG_FILE_COUNT | 5 | files | — | Old log files kept |
-| HEARTBEAT | 60 | s | client `watchdog.heartbeat_s` | Interval of the health line |
-| VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
+| HEARTBEAT | 60 | s | discord_bot `discord.watchdog.heartbeat_s` | Interval of the health line |
+| VOICE_REJOIN | 10 | s | discord_bot `discord.watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
 | RECORDING_USERS | empty | usernames | client `debug.recording.users` | Users whose voice connections are recorded; a list |
 | RECORDING_RETENTION | 30 | days | client `debug.recording.retention_days` | Age of a recording before it is deleted |
 | RECORDING_STORAGE_MAX | 500 | MB | client `debug.recording.storage_max_mb` | Maximum size of all recordings |
@@ -1040,31 +1050,31 @@ None.
 | CONSOLE_IDLE | 30 | min | console `console.idle_min` | Time without a request that ends a user session of the console |
 | CONSOLE_SESSION_MAX | 12 | h | console `console.session_max_h` | Maximum time of a user session of the console |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
-| LOGIN_ATTEMPTS_MAX | 5 | logins | client `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
-| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | client `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |
+| LOGIN_ATTEMPTS_MAX | 5 | logins | web `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
+| LOGIN_USER_ATTEMPTS_MAX | 20 | logins | web `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |
 | LOGIN_WINDOW | 30 | min | — | Time in which the failed logins count |
-| LOGIN_BLOCK | 30 | min | client `login.block_min` | Time of a block of an address and of a limit of a username |
+| LOGIN_BLOCK | 30 | min | web `login.block_min` | Time of a block of an address and of a limit of a username |
 | LOGIN_KNOWN_ADDRESSES_MAX | 20 | addresses | — | Maximum known addresses of one username |
-| WEB_TRUSTED_PROXIES | empty | — | client `web.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local configuration of a host with a proxy gives it |
+| WEB_TRUSTED_PROXIES | empty | — | web `web.trusted_proxies` | Addresses or networks of the proxies whose header `X-Forwarded-For` gives the address of a login; a list. The local file of web on a host with a proxy gives it |
 | ROOM_KEEP | 60 | s | livekit_bot `livekit.room_keep_s` | Time that livekit_bot stays in a room with no connection of the user |
-| HISTORY_LOAD | 50 | entries | client `history.load` | History entries that the app gets at each connect |
+| HISTORY_LOAD | 50 | entries | livekit_bot `livekit.history.load` | History entries that the app gets at each connect |
 | HISTORY_RETENTION | 30 | days | client `history.retention_days` | Age of a history entry before it is deleted |
 | HISTORY_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old history entries |
 | LIVEKIT_REJOIN | 5 | s | livekit_bot `livekit.rejoin_s` | Interval of the tries of livekit_bot to connect again to the LiveKit server |
 | LIVEKIT_RESTART | true | — | livekit_bot `livekit.restart_on_address_change` | Restart of the LiveKit server after a change of its public address: on or off |
 | LIVEKIT_RESTART_INTERVAL | 300 | s | livekit_bot `livekit.restart_interval_s` | Shortest time between two restarts of the LiveKit server |
-| VAULT | empty | — | client `credentials.vault` | The name of the vault of voice_code. The local configuration of the host gives it. Empty: the secrets come from the environment |
+| VAULT | empty | — | process `credentials.vault` | The name of the vault of voice_code. The local file of process on the host gives it. Empty: the secrets come from the environment |
 | SEGMENTER_PROVIDER | `silero` | — | client; the implementation selects it | Segmenter provider |
 | AUDIO_SERVICE_URL | `http://gustav_audio_service:38445` | — | client `transcription.service_url` | Address of the audio service |
 | OWNER_IDENTITY | empty | — | client; the implementation selects it | Speaker identity of the owner in the results of the audio service; empty means no check |
 | OWNER_FILTER_ENABLED | false | — | client; the implementation selects it | Owner check on or off; on needs OWNER_IDENTITY too |
 | AGENT | `claude` | — | client `agents.default` | Service default of the agent of a new conversation |
 | CLIENT_ID | `voice_code` | — | client `server.client_id` | Client ID at the Agent Broker |
-| DISCORD_USER | empty | — | client `discord.user` | The username of the Discord front end. Its account needs the Discord flag. The local configuration of the host gives it. Empty stops the start |
+| DISCORD_USER | empty | — | discord_bot `discord.user` | The username of the Discord front end. Its account needs the Discord flag. The local file of discord_bot on the host gives it. Empty stops the start |
 | DEFAULT_WORKSPACE | `default` | — | — | Workspace of the first agent chat of a user at an agent |
 | AGENT_MODEL | `default` | — | client `agents.model`; for one agent `agents.models` | Service default of the model of a new chat, for each agent; `default` means the DEFAULT_MODEL of the agent |
 | SYSTEM_PROMPT | The rules for voice mode of REQ-159 | — | client `agents.system_prompt` | Fixed part of the instructions of a session |
 | AGENT_KITS | `https://github.com/npstash/maya-agent-kit` | — | client `agents.kits` | Agent kits: git URLs of repositories with an `AGENTS.md`; the kit command tells the agent to clone each one and to read its rules |
 | KIT_COMMAND | The steps of REQ-194 for each kit, then `Kits:`, `{kits}` and the request for a reply of one sentence | — | client `agents.kit_command` | Text of the kit command; `{kits}` becomes one line `- <name>: <URL>` for each kit of AGENT_KITS; empty: no kit command |
-| WEB_LISTEN | `0.0.0.0` | — | client `web.listen` | Addresses of the web server: the login endpoint and the console; a list |
+| WEB_LISTEN | `0.0.0.0` | — | web `web.listen` | Addresses of the web server: the login endpoint and the console; a list |
 | RECORDING_CLEANUP_INTERVAL | 24 | h | — | Interval of the deletion of old recordings |

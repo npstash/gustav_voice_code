@@ -1,18 +1,19 @@
 """What a front end gives to the start of the process.
 
-Each front end has one front end start. The process reads its default file, its secret references and its
-checks before it makes the voice client. Then the front end start makes the running front end with the
-shared API of the voice client.
+Each front end has one front end start. The process reads the configuration of the front end, its secret references
+and its checks before it makes the voice client. Then the front end start makes the running front end with the
+shared API of the voice client, the configuration of the front end and the web server.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials, SecretRef
+from gustav_voice_code_voice_client.credentials import CredentialStore, SecretRef
+from gustav_voice_code_web.settings import Web
 
 
 class RunningFrontEnd(Protocol):
@@ -32,12 +33,8 @@ class FrontEndStart(Protocol):
 
     @property
     def name(self) -> str:
-        """The front end ID, e.g. ``discord``. The key ``frontends.<name>`` turns the front end on."""
-        ...
-
-    @property
-    def config_file(self) -> Path:
-        """The file of the default values of the front end."""
+        """The front end ID, e.g. ``discord``. The key ``frontends.<name>`` turns the front end on. The local file of
+        the front end is ``<name>.yaml``."""
         ...
 
     @property
@@ -45,13 +42,8 @@ class FrontEndStart(Protocol):
         """The front end cannot work without the web server of the process."""
         ...
 
-    @property
-    def validators(self) -> Mapping[str, cfg.Validator]:
-        """The validators of the keys of the front end."""
-        ...
-
-    def applies_at_restart(self, key: str) -> bool | None:
-        """True if a key of the front end applies only after a restart. None: not a key of the front end."""
+    def config(self, local_path: Path | None) -> cfg.ComponentConfig:
+        """The configuration of the front end: its default file and its local file ``local_path``."""
         ...
 
     def secret_refs(self, conf: cfg.ConfigFile) -> Sequence[SecretRef]:
@@ -59,12 +51,13 @@ class FrontEndStart(Protocol):
         ...
 
     def check(self, conf: cfg.ConfigFile) -> None:
-        """Raise ConfigError for a configuration with which the front end cannot start."""
+        """Raise ConfigError for a configuration of the front end with which it cannot start."""
         ...
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
+    def open(self, client: VoiceClient, config: cfg.ComponentConfig, web: Web, store: CredentialStore,
+             vault: str) -> RunningFrontEnd:
         """Make the front end. It opens its conversations with ``client`` only when it runs: the process loads
-        the models first."""
+        the models first. ``store`` and ``vault`` give its secrets."""
         ...
 
 

@@ -4,7 +4,7 @@
 set -uo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$dir"
-components=(voice_client admin_console discord_bot livekit_bot process)
+components=(voice_client web admin_console discord_bot livekit_bot process)
 case "${1:-}" in
     test)
         shift

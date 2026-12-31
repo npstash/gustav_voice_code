@@ -8,28 +8,28 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import logging
-import math
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Protocol
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.accounts import ADMIN, USERNAME_HINT, Account, AccountStore, is_username
 from gustav_voice_code_voice_client.database import DatabaseUnavailableError
-from gustav_voice_code_voice_client.login_limit import LoginLimit, RefusedLoginLog
 from gustav_voice_code_voice_client.passwords import PASSWORD_LENGTH_MAX, Hasher, PasswordPolicy
 
 log = logs.get("watchdog")
 
-NOBODY = "an unknown username"     # the log never gets a username that no account has
 SESSION_BYTES = 32
-LOGIN_QUEUE_MAX = 50               # LOGIN_QUEUE_MAX: the most logins that wait for the check of their password
 DELETION_RETRY_S = 60.0            # USER_DELETION_RETRY: the interval of the tries to end a deletion
 
 
 class LoginRefusedError(Exception):
     """The username or the password is wrong, or the account does not permit this login."""
+
+
+class WrongPasswordError(LoginRefusedError):
+    """The username or the password is wrong. The limit of the failed logins counts it."""
 
 
 class LoginBlockedError(Exception):
@@ -46,6 +46,24 @@ class LoginUnavailableError(Exception):
 
 class SessionEndedError(Exception):
     """The session ID is not valid, or its session ended."""
+
+
+class FailedLogins(Protocol):
+    """The limit of the failed logins, for a password check outside a login: the web component gives it."""
+
+    def refuse_blocked(self, username: str) -> None:
+        """Raise LoginBlockedError while the logins of the username are refused."""
+
+    def count_failed(self, username: str) -> None:
+        """Count a failed check of the password of the username."""
+
+
+class _NoLimit:
+    def refuse_blocked(self, username: str) -> None:
+        pass
+
+    def count_failed(self, username: str) -> None:
+        pass
 
 
 class AccountChangeRefusedError(Exception):
@@ -102,23 +120,24 @@ class Users:
     ``policy()`` gives the present password policy. ``release(user_id)`` removes the data of a user outside the
     database, e.g. its recordings and its data at the agents; it raises DeletionWaitsError when this is not possible
     now. ``passwordless``: the front ends that can log in a user with the Discord flag without a password.
+
+    The limit of the failed logins is not a part of the users: the login path of the web component applies it to a
+    login. ``limit_logins`` gives it for the check of the current password at a change of the own password.
     """
 
-    def __init__(self, store: AccountStore, *, policy: Callable[[], PasswordPolicy], limit: LoginLimit,
-                 release: Callable[[str], Awaitable[None]], refused: RefusedLoginLog,
-                 passwordless: frozenset[str] = frozenset(), deletion_retry_s: float = DELETION_RETRY_S):
+    def __init__(self, store: AccountStore, *, policy: Callable[[], PasswordPolicy],
+                 release: Callable[[str], Awaitable[None]], passwordless: frozenset[str] = frozenset(),
+                 deletion_retry_s: float = DELETION_RETRY_S):
         self._store = store
         self._policy = policy
-        self._limit = limit
         self._release = release
-        self._refused = refused
+        self._failed_logins: FailedLogins = _NoLimit()
         self._passwordless = passwordless
         self._deletion_retry_s = deletion_retry_s
         self._hasher = Hasher()
         # A login and a change of an account run one at a time: a login never opens a session with the state of the
-        # account before a change, and the failed logins of a flood count before the next check.
+        # account before a change.
         self._lock = asyncio.Lock()
-        self._waiting = 0
         self._accounts: dict[str, Account] = {}              # by user ID
         self._settings: dict[str, dict[str, str]] = {}       # by user ID
         self._sessions: dict[str, UserSession] = {}          # by session ID
@@ -189,62 +208,33 @@ class Users:
 
     # --- login -------------------------------------------------------------------------------
 
-    def _shown(self, username: str) -> str:
-        """The username for the log. A person can type a password into the field of the username."""
-        return username if self.known(username=username) else NOBODY
+    def limit_logins(self, failed_logins: FailedLogins) -> None:
+        """Use the limit of the failed logins for the check of the current password."""
+        self._failed_logins = failed_logins
 
-    def _refuse_blocked(self, username: str, address: str | None) -> None:
-        refused_s = self._limit.refused_s(username=username, address=address)
-        if refused_s > 0:
-            seconds = math.ceil(refused_s)
-            self._refused.write(logging.INFO, "Login of %s refused: blocked for %d s more",
-                                self._shown(username=username), seconds)
-            raise LoginBlockedError(retry_after_s=seconds)
-
-    def _count_failed(self, username: str, address: str | None) -> None:
-        shown = self._shown(username=username)
-        self._refused.write(logging.INFO, "Login of %s failed", shown)
-        started = self._limit.failed(username=username, address=address)
-        if started.address:
-            self._refused.write(logging.WARNING, "Logins from %s are blocked: too many failed logins", address)
-        if started.user:
-            text = "Login of %s is limited to its known addresses: too many failed logins"
-            if shown == username:
-                log.warning(text, username)        # the line of a user that exists always comes
-            else:
-                self._refused.write(logging.WARNING, text, shown)
-
-    async def _check_password(self, username: str, password: str, address: str | None) -> Account:
-        """The account of a username with its password. Count a failed check. Call it with the lock."""
-        self._refuse_blocked(username=username, address=address)       # the logins before it can have started a block
+    async def _check_password(self, username: str, password: str) -> Account:
+        """The account of a username with its password. Raise WrongPasswordError. Call it with the lock."""
         account = self._usable(username=username)
         # Also an unknown username asks the database and makes a hash: the answer takes the same time.
         stored = await self._store.password_hash(user_id=account.user_id if account is not None else "")
         if len(password) > PASSWORD_LENGTH_MAX or not await self._hasher.agrees(password=password, stored=stored) \
                 or account is None:
-            self._count_failed(username=username, address=address)
-            raise LoginRefusedError("The username or the password is wrong.")
+            raise WrongPasswordError("The username or the password is wrong.")
         return account
 
-    async def login(self, *, front_end: str, username: str, password: str | None = None, address: str | None = None,
+    async def login(self, *, front_end: str, username: str, password: str | None = None,
                     administrator: bool = False) -> UserSession:
         """Log in a user at a front end. Give the new session.
 
         ``password`` None: a login without a password. Only a front end of ``passwordless`` can use it, for an account
-        with the Discord flag. ``administrator``: only an administrator can log in. ``address``: the network address
-        of the client, for the limit of the failed logins. Raise LoginRefusedError, LoginBlockedError or
-        LoginUnavailableError.
+        with the Discord flag. ``administrator``: only an administrator can log in. A login with a password comes
+        through the login path of the web component, which applies the limit of the failed logins. Raise
+        WrongPasswordError, LoginRefusedError or LoginUnavailableError.
         """
-        if password is not None:
-            self._refuse_blocked(username=username, address=address)
-        if self._waiting >= LOGIN_QUEUE_MAX:
-            self._refused.write(logging.WARNING, "Login refused: %d logins wait", self._waiting)
-            raise LoginUnavailableError("Too many logins wait. Try again later.")
-        self._waiting += 1
         try:
             async with self._lock:
                 account = self._passwordless_account(front_end=front_end, username=username) if password is None \
-                    else await self._check_password(username=username, password=password, address=address)
+                    else await self._check_password(username=username, password=password)
                 if administrator and not account.administrator:
                     raise LoginRefusedError("This login needs an administrator.")
                 moment = datetime.now(UTC)
@@ -255,10 +245,6 @@ class Users:
         except DatabaseUnavailableError as exc:
             log.warning("Login refused: %s", exc)
             raise LoginUnavailableError("The service is not available.") from None
-        finally:
-            self._waiting -= 1
-        if password is not None:
-            self._limit.succeeded(username=username, address=address)
         log.info("Login of %s at %s", username, front_end)
         return session
 
@@ -308,7 +294,7 @@ class Users:
 
     # --- the own password ------------------------------------------------------------------------
 
-    async def change_password(self, session: UserSession, current: str, new: str, address: str | None = None) -> None:
+    async def change_password(self, session: UserSession, current: str, new: str) -> None:
         """Change the password of the user of a session, and end each other session of the user.
 
         A wrong current password counts as a failed login. Raise SessionEndedError, LoginRefusedError,
@@ -319,7 +305,12 @@ class Users:
             if session.ended or account is None:
                 raise SessionEndedError("The session is not valid. Log in again.")
             self._policy().check(password=new, username=account.username)
-            await self._check_password(username=account.username, password=current, address=address)
+            self._failed_logins.refuse_blocked(username=account.username)
+            try:
+                await self._check_password(username=account.username, password=current)
+            except WrongPasswordError:
+                self._failed_logins.count_failed(username=account.username)
+                raise
             password_hash = await self._hasher.make(password=new)
             await self._store.set_password(user_id=account.user_id, password_hash=password_hash)
             self.end_sessions(user_id=account.user_id, reason="the password changed", keep=session)
@@ -429,5 +420,5 @@ class Users:
                 log.info("The user %s is deleted", account.username)
 
 
-__all__ = ["AccountChangeRefusedError", "DeletionWaitsError", "LoginBlockedError", "LoginRefusedError",
-           "LoginUnavailableError", "SessionEndedError", "UserSession", "Users"]
+__all__ = ["AccountChangeRefusedError", "DeletionWaitsError", "FailedLogins", "LoginBlockedError", "LoginRefusedError",
+           "LoginUnavailableError", "SessionEndedError", "UserSession", "Users", "WrongPasswordError"]

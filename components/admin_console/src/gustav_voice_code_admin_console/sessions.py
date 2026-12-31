@@ -7,7 +7,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from aiohttp import web
 from gustav_voice_code_voice_client.users import SessionEndedError, Users, UserSession
+from gustav_voice_code_web.logins import Logins
 
 FRONT_END = "console"            # the front end ID of a console session
 TOKEN_BYTES = 32
@@ -42,17 +44,19 @@ class ConsoleSession:
 class ConsoleSessions:
     """The open console sessions. ``idle_s``: CONSOLE_IDLE. ``max_s``: CONSOLE_SESSION_MAX."""
 
-    def __init__(self, users: Users, *, idle_s: float, max_s: float, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, users: Users, logins: Logins, *, idle_s: float, max_s: float,
+                 clock: Callable[[], float] = time.monotonic):
         self._users = users
+        self._logins = logins
         self._idle_s = idle_s
         self._max_s = max_s
         self._clock = clock
         self._sessions: dict[str, ConsoleSession] = {}
 
-    async def login(self, username: str, password: str, address: str | None) -> ConsoleSession:
-        """Log in an administrator. Raises as ``Users.login``."""
-        user = await self._users.login(front_end=FRONT_END, username=username, password=password, address=address,
-                                       administrator=True)
+    async def login(self, request: web.Request, username: str, password: str) -> ConsoleSession:
+        """Log in an administrator through the login path of the web server. Raises as ``Logins.login``."""
+        user = await self._logins.login(request, front_end=FRONT_END, username=username, password=password,
+                                        administrator=True)
         made = self._sessions[user.id] = ConsoleSession(user=user, ends_at=self._clock() + self._max_s)
         user.on_end(lambda reason: self._drop(session_id=user.id))
         self._touch(session=made)

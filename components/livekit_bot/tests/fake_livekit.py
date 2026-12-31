@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import jwt
@@ -17,8 +18,9 @@ from gustav_voice_code_livekit_bot.connection import Connection
 from gustav_voice_code_livekit_bot.frontend import LivekitBot
 from gustav_voice_code_livekit_bot.sdk import RoomError, RoomEvents
 from gustav_voice_code_livekit_bot import settings as bot_settings
-from gustav_voice_code_voice_client import settings as voice_settings
-from gustav_voice_code_voice_client.config import ConfigFile
+from gustav_voice_code_voice_client.config import ComponentConfig
+from gustav_voice_code_web.settings import Web
+from web_rig import make_web
 from gustav_voice_code_voice_client.jsontypes import JsonObject, JsonValue
 from gustav_voice_code_voice_client.pcm import Pcm
 
@@ -168,8 +170,8 @@ class BotRig:
     """livekit_bot with a fake room server and a voice client with fakes. It has the users ``user-1``, an
     administrator, and ``user-2``."""
 
-    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer, host: FakeHost):
-        self.rig, self.bot, self.server, self.host = rig, bot, server, host
+    def __init__(self, rig: Rig, bot: LivekitBot, server: FakeServer, web: Web, host: FakeHost):
+        self.rig, self.bot, self.server, self.web, self.host = rig, bot, server, web, host
 
     def user_id(self, user: str) -> str:
         return self.server.ids[user]
@@ -202,32 +204,49 @@ class BotRig:
         if self.bot.restart is not None:
             await self.bot.restart.close()
         await self.bot.rooms.close()
+        await self.web.close()
         await self.rig.close()
 
 
-def load_with_bot(path: Path) -> ConfigFile:
-    """The configuration of voice_client (the copy ``path``) and of livekit_bot."""
-    return voice_settings.load(path, None, extra_paths=[bot_settings.CONFIG_FILE],
-                               extra_validators=bot_settings.VALIDATORS)
+def split_changes(changes: Mapping[str, JsonValue]) -> tuple[dict[str, JsonValue], dict[str, JsonValue],
+                                                              dict[str, JsonValue]]:
+    """The values of a test for the configuration of voice_client, of livekit_bot and of web, by their keys."""
+    service: dict[str, JsonValue] = {}
+    livekit: dict[str, JsonValue] = {}
+    web: dict[str, JsonValue] = {}
+    for key, value in changes.items():
+        owner = livekit if key.startswith("livekit.") else web if key.startswith(("web.", "login.")) else service
+        owner[key] = value
+    return service, livekit, web
+
+
+def livekit_config(tmp_path: Path, changes: Mapping[str, JsonValue] | None = None) -> ComponentConfig:
+    """The configuration of livekit_bot with the values of livekit.yaml of the test."""
+    local = tmp_path / "livekit.yaml"
+    conf = bot_settings.config(local_path=local).conf
+    values: dict[str, JsonValue] = {"livekit.public_url": "wss://livekit.example.org",
+                                    "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
+                                    "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"},
+                                    **(changes or {})}
+    for key, value in values.items():
+        conf.set(key, value)
+    return bot_settings.config(local_path=local)
 
 
 async def make_bot_rig(tmp_path: Path, store: CredentialStore, script: Script = reply_script,
                        changes: dict[str, JsonValue] | None = None) -> BotRig:
-    # The tests listen only on the loopback address of the test machine.
-    all_changes: dict[str, JsonValue] = {"web.listen": ["127.0.0.1"], "livekit.public_url": "wss://livekit.example.org",
-                                         "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
-                                         "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"},
-                                         **(changes or {})}
-    rig = await make_rig(tmp_path=tmp_path, store=store, script=script, changes=all_changes, load=load_with_bot)
+    service, livekit, web_values = split_changes(changes=changes or {})
+    rig = await make_rig(tmp_path=tmp_path, store=store, script=script, changes=service)
     server = FakeServer()
     for user, administrator in (("user-1", True), ("user-2", False)):
         server.ids[user] = (await rig.account(username=user, administrator=administrator)).user_id
+    web = make_web(tmp_path=tmp_path, users=rig.client.users, changes=web_values)
     host = FakeHost(containers=[{"Names": ["/livekit"]}])
-    bot = LivekitBot(rig.client, CREDENTIALS, store, server=server, hostops=async_fake_hostops(host),
-                     resolver=server.resolve)
+    bot = LivekitBot(client=rig.client, config=livekit_config(tmp_path=tmp_path, changes=livekit), web=web, store=store,
+                     vault=CREDENTIALS.vault, server=server, hostops=async_fake_hostops(host), resolver=server.resolve)
     bot.rooms.start()
-    return BotRig(rig=rig, bot=bot, server=server, host=host)
+    return BotRig(rig=rig, bot=bot, server=server, web=web, host=host)
 
 
-__all__ = ["API_KEY", "API_SECRET", "BotRig", "FakeServer", "FakeSession", "NEW_ADDRESS", "OLD_ADDRESS", "USER_PASSWORD", "load_with_bot",
-           "make_bot_rig"]
+__all__ = ["API_KEY", "API_SECRET", "BotRig", "FakeServer", "FakeSession", "NEW_ADDRESS", "OLD_ADDRESS",
+           "USER_PASSWORD", "livekit_config", "make_bot_rig", "split_changes"]

@@ -364,10 +364,11 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         rig.voice.utterance("7", UTTERANCE)                  # without a connection: not recorded
         await wait_listening(rig.voice)
         rig.voice.start_connection()
+        rig.voice.set_guard(enabled=True)
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # the guard discards it
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "Gustav, git push the branch."
+        rig.transcriber.raw_text = "Agent, git push the branch."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         noise = rig.voice.segmenter("7").on_noise           # an utterance with too little speech
@@ -392,31 +393,51 @@ def test_a_recording_holds_the_inputs_and_the_outputs(tmp_path: Path) -> None:
         assert rig.voice.agents.chat_id is not None
         assert all(e["agent_chat"] == rig.voice.agents.chat_id for e in entries)
 
-    run(tmp_path, scenario, guard__enabled=True)
+    run(tmp_path, scenario)
 
 
 def test_guard_drops_input_without_the_phrase_or_without_a_command_silently(tmp_path: Path) -> None:
     async def scenario(rig: Rig) -> None:
         rig.voice.start_connection()
+        rig.voice.set_guard(enabled=True)
         rig.transcriber.raw_text = "delete the branch"
         rig.voice.utterance("7", UTTERANCE)                  # no guard phrase
         await wait_listening(rig.voice)
-        rig.transcriber.raw_text = "Gustav, um."
+        rig.transcriber.raw_text = "Agent, um."
         rig.voice.utterance("7", UTTERANCE)                  # the guard phrase with no command
         await wait_listening(rig.voice)
         assert rig.broker.commands == [] and rig.front.shown == []
         assert rig.front.spoken == []                                     # no sound, no message
         assert rig.front.states == [client_module.TRANSCRIBING, client_module.LISTENING] * 2     # no Working
-        rig.transcriber.raw_text = "Gustav, delete the branch."
+        rig.transcriber.raw_text = "Agent, delete the branch."
         rig.voice.utterance("7", UTTERANCE)
         await wait_listening(rig.voice)
         assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
         folder = next((tmp_path / "recordings").glob("*/*"))
         entries = [json.loads(line) for line in (folder / "transcript.jsonl").read_text(encoding="utf-8").splitlines()]
         assert [(e["kind"], e["raw_text"]) for e in entries[:2]] == [("discarded", "delete the branch"),
-                                                                     ("discarded", "Gustav, um.")]
+                                                                     ("discarded", "Agent, um.")]
 
-    run(tmp_path, scenario, guard__enabled=True)
+    run(tmp_path, scenario)
+
+
+def test_the_guard_is_off_at_the_start_of_a_connection_and_after_its_end(tmp_path: Path) -> None:
+    async def scenario(rig: Rig) -> None:
+        rig.voice.end_connection()
+        rig.voice.start_connection()
+        assert not rig.voice.guard_enabled
+        rig.transcriber.raw_text = "delete the branch"
+        rig.voice.utterance("7", UTTERANCE)                  # no guard: the command goes to the agent
+        await wait_listening(rig.voice)
+        rig.voice.set_guard(enabled=True)
+        rig.voice.utterance("7", UTTERANCE)                  # the guard discards it
+        await wait_listening(rig.voice)
+        assert [c["text"] for c in rig.broker.commands] == ["delete the branch"]
+        rig.voice.end_connection()
+        rig.voice.start_connection()
+        assert not rig.voice.guard_enabled                   # a new connection starts with the guard off
+
+    run(tmp_path, scenario)
 
 
 def test_empty_transcription_sends_nothing_and_says_nothing(tmp_path: Path) -> None:
@@ -444,9 +465,9 @@ def test_restart_keys_keep_the_start_value(tmp_path: Path) -> None:
     """a menu change of a restart key does not change the running voice client."""
     def scenario(rig: Rig) -> None:
         rig.client.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
-        rig.client.conf.set("guard.enabled", True, save=False)
-        assert (rig.voice.values.get("segmenter.silence_timeout_ms"), rig.voice.values.get("guard.enabled"),
-                rig.client.conf.get("segmenter.silence_timeout_ms")) == (1500, True, 3000)
+        rig.client.conf.set("history.retention_days", 10, save=False)
+        assert (rig.voice.values.get("segmenter.silence_timeout_ms"), rig.voice.values.get("history.retention_days"),
+                rig.client.conf.get("segmenter.silence_timeout_ms")) == (1500, 10, 3000)
 
     run(tmp_path, scenario)
 

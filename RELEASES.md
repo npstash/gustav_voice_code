@@ -1,13 +1,35 @@
 # Releases
 
-## 0.7.0 — 2026-12-31 — 2026d27675ba
+## 0.8.0 — 2026-12-31 — d05563b23c6a
 
 The restart of the LiveKit server needs maya-hostops and a grant for `containers.control` of its container. Without the grant, the log gets an error and the server keeps its old address.
 
 ### Functional changes
-- REQ-208: a login after a change of the public address of the host restarts the LiveKit server. The app connects at one of its next tries.
+- REQ-209: a login after a change of the public address of the host restarts the LiveKit server. The app connects at one of its next tries.
 - REQ-169: a login that starts this restart, or that comes during it, tells that the service is not available.
 - livekit_bot: hostops: the new API to restart the container of the LiveKit server.
+
+## 0.7.0 — 2026-12-31 — 2026d27675ba
+
+This version needs the app 0.9.0. An earlier app does not work with it: each `SpokenWord` has the new fields `text_start` and `text_end`. The version does not read `local.yaml`: each component reads its own local file `process.yaml`, `voice_client.yaml`, `web.yaml`, `console.yaml`, `discord.yaml` or `livekit.yaml`. Move each value into the file of its component. A key in another file is not used: also the keys of the sections `guard` and `watchdog`. The values of `watchdog` go into `discord.watchdog`, `history.load` into `livekit.history.load`, and `outputs.text.gap_s` into `discord.outputs.text.gap_s`.
+
+### Functional changes
+- REQ-101, REQ-102, REQ-103, REQ-105: each component has its own configuration and its own local file. The console gives a change to the component, which checks it and writes its own file.
+- REQ-104: the local file of process gives the vault; the file of each component gives the systems of its secrets.
+- REQ-170: the web server applies the limit of the failed logins.
+- REQ-021: the guard phrase has the default `^agent(?P<command>.*)`. The configuration has no guard phrase; each user sets the own guard phrase.
+- REQ-195: a connection starts with the guard off. When the app gives no value, the guard keeps the last value of the app in this connection.
+- REQ-197: each word of the spoken text has its place in the text of the entry. A word of a replacement has the whole replaced text, e.g. a code block, a path or a URL.
+- REQ-198: the words of the speech have the place of each word in the text of the entry.
+- REQ-208 is added: DISCORD_GUARD_ENABLED turns the guard of discord_bot on or off, with no restart.
+- gustav_voice_code, livekit_bot, room protocol: `SpokenWord` has the fields `text_start` and `text_end`. An attribute `voice_code.guard_enabled` with no value keeps the guard as it is.
+- gustav_voice_code, voice_client, API of voice_client: the guard of a connection is on or off; it starts off and reads no configuration.
+- gustav_voice_code, discord_bot, configuration: the keys `discord.guard_enabled`, `discord.watchdog` and `discord.outputs.text.gap_s` are in `discord.yaml`.
+- gustav_voice_code, web: the component is added. It has the web server and the login path with the limit of the failed logins, with `web.yaml`.
+- gustav_voice_code, web, web server: it replaces the web server of voice_client, on the same port.
+- gustav_voice_code, voice_client, API of voice_client: the web server and the limit of the failed logins are removed. The configuration holds only the keys of voice_client.
+- gustav_voice_code, process, configuration: `process.yaml` holds the front ends, the log levels, the vault and the socket of the credential daemon.
+- gustav_voice_code, admin_console, console: the settings show the component and the file of each key; a change goes to its component.
 
 ## 0.6.0 — 2026-12-28 — 4dd0f77fbf79
 

@@ -4,8 +4,8 @@ import logging
 
 import pytest
 
-from gustav_voice_code_voice_client.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
-from gustav_voice_code_voice_client.login_limit import LimitStart, LoginLimit, RefusedLoginLog
+from gustav_voice_code_web.addresses import NO_ADDRESS, TRUSTED_PROXIES_KEY, client_address, networks
+from gustav_voice_code_web.login_limit import LimitStart, LoginLimit, RefusedLoginLog
 
 
 class Clock:

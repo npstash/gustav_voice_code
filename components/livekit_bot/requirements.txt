@@ -8,4 +8,5 @@ maya-hostops-client @ https://github.com/npstash/maya_hostops/releases/download/
 # The tokens of the LiveKit server. It needs no LiveKit server.
 livekit-api==2.0.1
 -e ../voice_client
+-e ../web
 -e .

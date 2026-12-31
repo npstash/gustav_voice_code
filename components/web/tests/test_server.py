@@ -1,4 +1,4 @@
-"""CI tests of the web server of the process."""
+"""CI tests of the web server of the process: the component web."""
 import asyncio
 import logging
 import socket
@@ -7,9 +7,9 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from gustav_voice_code_voice_client.addresses import networks
-from gustav_voice_code_voice_client.login_limit import RefusedLoginLog
-from gustav_voice_code_voice_client.web import BodyRefusedError, WebServer, read_body
+from gustav_voice_code_web.addresses import networks
+from gustav_voice_code_web.login_limit import RefusedLoginLog
+from gustav_voice_code_web.server import BodyRefusedError, WebServer, read_body
 
 SMALL = 100
 

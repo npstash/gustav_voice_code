@@ -8,17 +8,21 @@ process with the exit code 3: Docker starts it again.
 from __future__ import annotations
 
 import asyncio
+import logging
 import signal
-from collections.abc import Sequence
+import sys
+from collections.abc import Callable, Sequence
 
 from gustav_voice_code_admin_console.console import AdminConsole
-from gustav_voice_code_voice_client import gitinfo, logs
-from gustav_voice_code_voice_client.client import VoiceClient, download_main as voice_download_main, prepare
-from gustav_voice_code_voice_client.config import ConfigFile, as_str_list
-from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
-from gustav_voice_code_voice_client.frontend import RunningFrontEnd
+from gustav_voice_code_voice_client import credentials, gitinfo, logs
+from gustav_voice_code_voice_client import settings as voice_settings
+from gustav_voice_code_voice_client.client import VoiceClient, fetch_models
+from gustav_voice_code_voice_client.config import ConfigError
+from gustav_voice_code_voice_client.credentials import CredentialStore, CredentialStoreError, SecretRef
+from gustav_voice_code_web.settings import Web, open_web
 
 from . import settings
+from .frontends import RunningFrontEnd
 
 log_watchdog = logs.get("watchdog")
 
@@ -56,8 +60,8 @@ async def supervise(fronts: Sequence[tuple[str, RunningFrontEnd]]) -> int:
     return code
 
 
-async def run(client: VoiceClient, fronts: Sequence[tuple[str, RunningFrontEnd]], *,
-              needs_web_server: bool = False) -> int:
+async def run(client: VoiceClient, web: Web, configs: settings.Configurations,
+              fronts: Sequence[tuple[str, RunningFrontEnd]], *, needs_web_server: bool = False) -> int:
     """Load the models one time, start the voice client and the web server with the console, and run the front ends
     until one ends. Return the exit code. ``needs_web_server``: no front end can work without the web server."""
     # After the front ends are made: the start line goes also to their log handlers, e.g. the log channel.
@@ -85,32 +89,73 @@ async def run(client: VoiceClient, fronts: Sequence[tuple[str, RunningFrontEnd]]
 
     loop.add_signal_handler(signal.SIGTERM, terminate)
     try:
-        AdminConsole(client=client, restart=restart)
-        await client.web.start(addresses=as_str_list("web.listen", client.values.get("web.listen")),
-                               port=client.values.get_int("web.port"), needed=needs_web_server)
+        AdminConsole(client=client, web_server=web, configs=configs.all(), levels=configs.process, own=configs.console,
+                     restart=restart)
+        await web.start(values=configs.web.values, needed=needs_web_server)
         code = await supervise(fronts=fronts)
         return RESTART if restarts else code
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
+        await web.close()
         await client.close()
 
 
-def open_fronts(conf: ConfigFile, client: VoiceClient, creds: Credentials,
+def open_fronts(configs: settings.Configurations, client: VoiceClient, web: Web,
                 store: CredentialStore) -> list[tuple[str, RunningFrontEnd]]:
     """Make each front end that the configuration turns on."""
-    return [(front.name, front.open(client, creds, store)) for front in settings.enabled(conf=conf)]
+    return [(front.name, front.open(client, configs.fronts[front.name], web, store, configs.vault))
+            for front in configs.enabled()]
+
+
+def _setup_logs(configs: settings.Configurations | None) -> None:
+    levels = configs.process.conf.get_str_map(settings.LEVELS) if configs is not None else {}
+    logs.setup(levels, settings.LOG_FILE, voice_settings.COMPONENTS)
+
+
+def _service_refs(configs: settings.Configurations) -> list[SecretRef]:
+    return list(credentials.from_config(configs.service.conf, vault=configs.vault).refs())
+
+
+def prepare(load: Callable[[], settings.Configurations] = settings.load_for_start,
+            refs: Callable[[settings.Configurations], list[SecretRef]] = settings.secret_refs, *,
+            handler: logging.Handler | None = None) -> tuple[settings.Configurations, CredentialStore] | None:
+    """Load the configuration of each component, set up the logs, open the credential store with the secrets of
+    ``refs`` and fetch the models. None: the start failed. ``handler``: one more log handler."""
+    try:
+        configs = load()
+    except ConfigError as exc:
+        _setup_logs(configs=None)
+        log_watchdog.error("Configuration: %s", exc)
+        return None
+    _setup_logs(configs=configs)
+    if handler is not None:
+        logs.add_handler(handler)
+    try:
+        store = credentials.open_store(socket=configs.process.values.get_str(settings.SOCKET_KEY),
+                                       vault=configs.vault, refs=refs(configs))
+    except CredentialStoreError as exc:
+        log_watchdog.error("Start failed: %s", exc)
+        return None
+    if fetch_models(configs.service.conf, credentials.from_config(configs.service.conf, vault=configs.vault),
+                    store) != 0:
+        return None
+    return configs, store
 
 
 def main() -> int:
-    prepared = prepare(settings.load_for_start, settings.secret_refs)
+    prepared = prepare()
     if prepared is None:
         return 1
-    conf, creds, store = prepared
+    configs, store = prepared
 
     async def start() -> int:
-        client = VoiceClient(conf, creds, store, settings.applies_at_restart, check=settings.check)
-        return await run(client=client, fronts=open_fronts(conf=conf, client=client, creds=creds, store=store),
-                         needs_web_server=settings.needs_web_server(conf=conf))
+        service = configs.service
+        client = VoiceClient(service.conf, credentials.from_config(service.conf, vault=configs.vault), store,
+                             service.at_restart)
+        web = open_web(values=configs.web.values, users=client.users)
+        return await run(client=client, web=web, configs=configs,
+                         fronts=open_fronts(configs=configs, client=client, web=web, store=store),
+                         needs_web_server=settings.needs_web_server(configs=configs))
 
     try:
         return asyncio.run(start())
@@ -122,5 +167,5 @@ def main() -> int:
 
 
 def download_main() -> int:
-    """Only the model download, with the configuration of the process."""
-    return voice_download_main(load=settings.load)
+    """Only the model download, with the configuration of the process and the secrets of voice_client."""
+    return 0 if prepare(load=settings.load, refs=_service_refs, handler=logging.StreamHandler(sys.stdout)) else 1

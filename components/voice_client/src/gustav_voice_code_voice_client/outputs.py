@@ -4,7 +4,8 @@ An ``Output`` is one item for the user: a reply, a notice, a message of the voic
 sound or a command of the user as text. Each ``OutputChannel`` delivers the kinds that it can carry, e.g. speech or text. ``Outputs`` sends each
 output to each channel that accepts it. Each channel delivers one output at a time, in the order of the
 calls: an output takes its turn in each channel before the channel prepares it. Between the end of one delivery and the start of the next, a channel waits for its gap.
-The gap of a channel is the key ``outputs.<channel ID>.gap_s``, or the default gap of the channel.
+The gap of a channel is the key ``outputs.<channel ID>.gap_s`` of voice_client, or the gap that the channel gives, e.g.
+from the configuration of its front end.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from typing import Protocol
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.spoken_text import Source, SpokenText
 
 log = logs.get("feedback")
 
@@ -45,8 +47,8 @@ class Output:
     ``notice_kind``: the kind of a NOTICE of an agent.
     ``entry`` gives the ID of the history entry of the output, or None when the history store failed; it is
     None for an output without a history entry.
-    ``spoken_text``: the text that the speech filters made for the speech of a reply or a notice; None:
-    the channel ``voice`` speaks ``text``.
+    ``spoken``: the text that the speech filters made for the speech of a reply or a notice, with its map to
+    ``text``; None: the channel ``voice`` speaks ``text``.
     """
     kind: OutputKind
     text: str = ""
@@ -58,12 +60,21 @@ class Output:
     command_id: str | None = None
     agent: str = ""
     entry: asyncio.Future[int | None] | None = None
-    spoken_text: str | None = None
+    spoken: SpokenText | None = None
+
+    @property
+    def spoken_text(self) -> str | None:
+        """The text of the speech filters, or None."""
+        return None if self.spoken is None else self.spoken.text
 
     @property
     def speech_text(self) -> str:
         """The text that the channel ``voice`` speaks."""
-        return self.text if self.spoken_text is None else self.spoken_text
+        return self.text if self.spoken is None else self.spoken.text
+
+    def text_source(self, start: int, end: int) -> Source:
+        """The range of ``text`` that the characters ``start`` to ``end`` of ``speech_text`` come from."""
+        return (start, end) if self.spoken is None else self.spoken.source(start=start, end=end)
 
 
 class OutputChannel(Protocol):
@@ -75,7 +86,7 @@ class OutputChannel(Protocol):
 
     @property
     def default_gap_s(self) -> float:
-        """The gap when the configuration has no key ``outputs.<id>.gap_s``."""
+        """The gap when the configuration of voice_client has no key ``outputs.<id>.gap_s``."""
 
     def accepts(self, output: Output) -> bool:
         """True if the channel can carry this output."""

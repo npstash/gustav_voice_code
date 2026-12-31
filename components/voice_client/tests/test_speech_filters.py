@@ -1,4 +1,5 @@
-"""CI tests of the speech filters: the spoken text of a reply."""
+"""CI tests of the speech filters: the spoken text of a reply, and its map to the text of the entry."""
+import re
 from pathlib import Path
 
 import pytest
@@ -6,16 +7,33 @@ import pytest
 from gustav_voice_code_voice_client import settings
 from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.jsontypes import JsonValue
-from gustav_voice_code_voice_client.speech_filters import (DEFAULT_NAMES, FILTERS, FilterContext, SpeechFilters,
-                                                           check_names, hashes, markdown, parentheses, paths, symbols,
-                                                           urls)
+from gustav_voice_code_voice_client.speech_filters import (DEFAULT_NAMES, FILTERS, FilterContext, SpeechFilter,
+                                                           SpeechFilters, SpokenText, check_names, hashes, markdown,
+                                                           parentheses, paths, symbols, urls)
 
 EN = FilterContext(language="en", code_omitted="code omitted")
 PL = FilterContext(language="pl", code_omitted="kod pominięty")
 
 
 def spoken(text: str, context: FilterContext = EN) -> str:
-    return SpeechFilters.of(DEFAULT_NAMES).apply(text=text, context=context)
+    return SpeechFilters.of(DEFAULT_NAMES).apply(text=text, context=context).text
+
+
+def one(item: SpeechFilter, text: str, context: FilterContext = EN) -> str:
+    """The text after one filter."""
+    return item.apply(text=SpokenText.of(text=text), context=context).text
+
+
+def word_sources(item: SpeechFilter | SpeechFilters, text: str) -> list[tuple[str, str]]:
+    """Each word of the result of a filter or of the pipeline, and the original text that it comes from."""
+    result = (item.apply(text=text, context=EN) if isinstance(item, SpeechFilters)
+              else item.apply(text=SpokenText.of(text=text), context=EN))
+    assert len(result.sources) == len(result.text)
+    found: list[tuple[str, str]] = []
+    for match in re.finditer(r"\w+", result.text):
+        start, end = result.source(start=match.start(), end=match.end())
+        found.append((match.group(), text[start:end]))
+    return found
 
 
 # --- markdown ----------------------------------------------------------------------------------------------------
@@ -41,15 +59,15 @@ def spoken(text: str, context: FilterContext = EN) -> str:
     ("~~gone~~ stays", "gone stays"),
 ])
 def test_markdown_removes_the_markup_and_keeps_the_text(text: str, expected: str) -> None:
-    assert markdown.apply(text=text, context=EN).strip() == expected
+    assert one(markdown.FILTER, text, EN).strip() == expected
 
 
 def test_a_code_block_becomes_the_phrase_of_the_language() -> None:
     text = "Here is the code:\n\n```python\ndef f():\n    return 1\n```\n\nAnd a tilde block:\n~~~\nraw\n~~~\nDone."
-    assert markdown.apply(text=text, context=EN) == (
+    assert one(markdown.FILTER, text, EN) == (
         "Here is the code:\n\n\ncode omitted\n\n\nAnd a tilde block:\n\ncode omitted\n\nDone.")
-    assert markdown.apply(text=text, context=PL).count("kod pominięty") == 2
-    assert markdown.apply(text="Start:\n```\nnever closed\nmore", context=EN) == "Start:\n\ncode omitted\n"
+    assert one(markdown.FILTER, text, PL).count("kod pominięty") == 2
+    assert one(markdown.FILTER, "Start:\n```\nnever closed\nmore", EN) == "Start:\n\ncode omitted\n"
     assert spoken(text) == "Here is the code:\n\ncode omitted\n\nAnd a tilde block:\n\ncode omitted\n\nDone."
 
 
@@ -84,7 +102,7 @@ def test_a_claude_reply_with_markdown_is_spoken_as_plain_text() -> None:
     ("A text with no URL: a.b and c://", "A text with no URL: a.b and c://"),
 ])
 def test_a_url_becomes_its_host_name(text: str, expected: str) -> None:
-    assert urls.apply(text=text, context=EN) == expected
+    assert one(urls.FILTER, text, EN) == expected
 
 
 # --- paths -----------------------------------------------------------------------------------------------------------
@@ -114,7 +132,7 @@ def test_a_word_is_a_path_by_the_rules(word: str, expected: bool) -> None:
     ("Run pytest tests/ now, not tests or 3 km/h.", "Run pytest tests now, not tests or 3 km/h."),
 ])
 def test_a_path_becomes_its_file_name_or_its_last_folder(text: str, expected: str) -> None:
-    assert paths.apply(text=text, context=EN) == expected
+    assert one(paths.FILTER, text, EN) == expected
 
 
 # --- hashes ----------------------------------------------------------------------------------------------------------
@@ -132,7 +150,7 @@ def test_a_path_becomes_its_file_name_or_its_last_folder(text: str, expected: st
     ("A word in a name like release_1a2b3c4d stays.", "A word in a name like release_1a2b3c4d stays."),
 ])
 def test_hashes_and_fingerprints_are_removed(text: str, expected: str) -> None:
-    assert hashes.apply(text=text, context=EN) == expected
+    assert one(hashes.FILTER, text, EN) == expected
 
 
 def test_git_output_with_commit_ids_is_spoken_without_them() -> None:
@@ -150,7 +168,7 @@ def test_git_output_with_commit_ids_is_spoken_without_them() -> None:
     ("No brackets.", "No brackets."),
 ])
 def test_the_text_in_parentheses_is_removed(text: str, expected: str) -> None:
-    assert parentheses.apply(text=text, context=EN) == expected
+    assert one(parentheses.FILTER, text, EN) == expected
 
 
 # --- symbols ---------------------------------------------------------------------------------------------------------
@@ -165,7 +183,72 @@ def test_the_text_in_parentheses_is_removed(text: str, expected: str) -> None:
     ("Thanks! ... (that is all)", "Thanks. (that is all)"),
 ])
 def test_symbols_are_removed_and_the_white_space_is_cleaned(text: str, expected: str) -> None:
-    assert symbols.apply(text=text, context=EN) == expected
+    assert one(symbols.FILTER, text, EN) == expected
+
+
+# --- the map from the spoken text to the text of the entry -------------------------------------------------------
+
+def test_a_kept_word_comes_from_its_own_characters() -> None:
+    text = "## The **parser** and _soft_ words\n- a [link](https://x.y/z) and `code`\n| a | b |"
+    assert word_sources(markdown.FILTER, text) == [
+        ("The", "The"), ("parser", "parser"), ("and", "and"), ("soft", "soft"), ("words", "words"), ("a", "a"),
+        ("link", "link"), ("and", "and"), ("code", "code"), ("a", "a"), ("b", "b")]
+    for item, plain in ((urls.FILTER, "No URL here."), (paths.FILTER, "No path here."),
+                        (hashes.FILTER, "No hash here."), (parentheses.FILTER, "No brackets here."),
+                        (symbols.FILTER, "No   symbols , here.")):
+        assert word_sources(item, plain) == [(word, word) for word in re.findall(r"\w+", plain)]
+
+
+def test_each_word_of_a_replacement_comes_from_the_whole_replaced_text() -> None:
+    block = "```python\ndef f():\n    return 1\n```"
+    assert word_sources(markdown.FILTER, f"See:\n{block}\nDone.") == [
+        ("See", "See"), ("code", block), ("omitted", block), ("Done", "Done")]
+    assert word_sources(markdown.FILTER, "Open:\n```\nnever closed") == [
+        ("Open", "Open"), ("code", "```\nnever closed"), ("omitted", "```\nnever closed")]
+    assert word_sources(urls.FILTER, "Pushed to https://www.github.com/npstash/x.") == [
+        ("Pushed", "Pushed"), ("to", "to"), ("github", "https://www.github.com/npstash/x"),
+        ("com", "https://www.github.com/npstash/x")]
+    assert word_sources(paths.FILTER, "I changed (src/app/main.py:105) today.") == [
+        ("I", "I"), ("changed", "changed"), ("main", "src/app/main.py:105"), ("today", "today")]
+    assert word_sources(markdown.FILTER, "A \\*star\\* stays") == [("A", "A"), ("star", "star"), ("stays", "stays")]
+
+
+def test_a_removed_text_has_no_word() -> None:
+    assert word_sources(hashes.FILTER, "Commit a406b82 is on main.") == [
+        ("Commit", "Commit"), ("is", "is"), ("on", "on"), ("main", "main")]
+    assert word_sources(parentheses.FILTER, "The bug (line 42) is fixed.") == [
+        ("The", "The"), ("bug", "bug"), ("is", "is"), ("fixed", "fixed")]
+    assert word_sources(markdown.FILTER, "Text <b>bold</b>\n\n---\n[1]: https://x.y") == [
+        ("Text", "Text"), ("bold", "bold")]
+    assert word_sources(symbols.FILTER, "a_b | c") == [("a", "a"), ("b", "b"), ("c", "c")]
+
+
+def test_the_pipeline_maps_each_spoken_word_to_the_text_of_the_entry() -> None:
+    text = ("## Done\n\nI fixed `src/app/parser.py` (commit a1b2c3d), see https://github.com/npstash/x.\n\n"
+            "```\ngit push\n```\n*Thanks.*")
+    result = SpeechFilters.of(DEFAULT_NAMES).apply(text=text, context=EN)
+    assert result.text == "Done\n\nI fixed parser, see github.com.\n\ncode omitted\n\nThanks."
+    assert word_sources(SpeechFilters.of(DEFAULT_NAMES), text) == [
+        ("Done", "Done"), ("I", "I"), ("fixed", "fixed"), ("parser", "src/app/parser.py"), ("see", "see"),
+        ("github", "https://github.com/npstash/x"), ("com", "https://github.com/npstash/x"),
+        ("code", "```\ngit push\n```"), ("omitted", "```\ngit push\n```"), ("Thanks", "Thanks")]
+    # A filter that would leave no text does not run: its map does not apply either.
+    stopped = SpeechFilters.of(["markdown", "parentheses"]).apply(text="**(see `log`)**", context=EN)
+    assert stopped.text == "(see log)" and text_of(stopped, "**(see `log`)**", "log") == "log"
+
+
+def text_of(result: SpokenText, original: str, word: str) -> str:
+    start = result.text.index(word)
+    first, last = result.source(start=start, end=start + len(word))
+    return original[first:last]
+
+
+def test_the_map_of_no_characters_is_an_empty_range_at_its_position() -> None:
+    text = SpokenText.of(text="ab")
+    assert text.source(start=1, end=1) == (1, 1) and text.source(start=2, end=2) == (2, 2)
+    assert SpokenText.of(text="").source(start=0, end=0) == (0, 0)
+    assert SpokenText.of(text="  x  ").strip() == SpokenText(text="x", sources=((2, 3),))
+    assert SpokenText.of(text="   ").strip() == SpokenText(text="", sources=())
 
 
 # --- the pipeline and its configuration ----------------------------------------------------------------------------
@@ -174,11 +257,11 @@ def test_the_filters_run_in_the_order_of_the_list_and_each_name_is_known() -> No
     assert DEFAULT_NAMES == ("markdown", "urls", "paths", "hashes", "parentheses", "symbols")
     assert set(FILTERS) == set(DEFAULT_NAMES)
     text = "See [main](https://example.com/src/main.py) and `src/x.py` (commit a1b2c3d)."
-    assert SpeechFilters.of(["markdown", "paths"]).apply(text=text, context=EN) == "See main and x (commit a1b2c3d)."
-    assert SpeechFilters.of(["paths", "markdown"]).apply(text=text, context=EN) == "See main and x (commit a1b2c3d)."
-    assert SpeechFilters.of(["symbols"]).apply(text=text, context=EN) == (
+    for names in (["markdown", "paths"], ["paths", "markdown"]):
+        assert SpeechFilters.of(names).apply(text=text, context=EN).text == "See main and x (commit a1b2c3d)."
+    assert SpeechFilters.of(["symbols"]).apply(text=text, context=EN).text == (
         "See main (https://example.com/src/main.py) and src/x.py (commit a1b2c3d).")
-    assert SpeechFilters.of([]).apply(text=" plain ", context=EN) == "plain"
+    assert SpeechFilters.of([]).apply(text=" plain ", context=EN).text == "plain"
     assert SpeechFilters.of(["hashes", "parentheses"]).names == ("hashes", "parentheses")
     with pytest.raises(ConfigError, match="emoji"):
         SpeechFilters.of(["markdown", "emoji"])
@@ -186,10 +269,11 @@ def test_the_filters_run_in_the_order_of_the_list_and_each_name_is_known() -> No
 
 def test_the_pipeline_stops_before_a_filter_that_would_leave_no_text() -> None:
     # parentheses would remove all; symbols after it does not run.
-    assert SpeechFilters.of(["markdown", "parentheses", "symbols"]).apply(text="**(see `log`)**", context=EN) == "(see log)"
-    assert SpeechFilters.of(["hashes"]).apply(text="a1b2c3d4e5", context=EN) == "a1b2c3d4e5"
-    assert SpeechFilters.of(["hashes", "symbols"]).apply(text="a1b2c3d4e5 ~", context=EN) == "~"
-    assert SpeechFilters.of(list(DEFAULT_NAMES)).apply(text="  ", context=EN) == ""
+    assert SpeechFilters.of(["markdown", "parentheses", "symbols"]).apply(
+        text="**(see `log`)**", context=EN).text == "(see log)"
+    assert SpeechFilters.of(["hashes"]).apply(text="a1b2c3d4e5", context=EN).text == "a1b2c3d4e5"
+    assert SpeechFilters.of(["hashes", "symbols"]).apply(text="a1b2c3d4e5 ~", context=EN).text == "~"
+    assert SpeechFilters.of(list(DEFAULT_NAMES)).apply(text="  ", context=EN).text == ""
 
 
 def test_the_key_speech_filters_takes_only_known_names_and_applies_at_once(tmp_path: Path) -> None:
@@ -202,7 +286,7 @@ def test_the_key_speech_filters_takes_only_known_names_and_applies_at_once(tmp_p
     conf = settings.load(local_path=None)
     assert conf.get("speech.filters") == list(DEFAULT_NAMES)
     assert not settings.applies_at_restart("speech.filters")
-    local = tmp_path / "local.yaml"
+    local = tmp_path / "voice_client.yaml"
     local.write_text("speech:\n  filters: [markdown, emoji]\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="speech.filters"):
         settings.load(settings.CONFIG_FILE, local)

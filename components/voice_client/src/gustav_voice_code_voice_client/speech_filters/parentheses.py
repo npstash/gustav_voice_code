@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from gustav_voice_code_voice_client.spoken_text import SpokenText
+
 from . import FilterContext
 
 NAME = "parentheses"
@@ -12,19 +14,19 @@ _GROUP = re.compile(r"\([^()\n]*\)")
 _STRAY = re.compile(r"[()]")
 
 
-def apply(text: str, context: FilterContext) -> str:
+def apply(text: SpokenText, context: FilterContext) -> SpokenText:
     while True:
-        changed = _GROUP.sub("", text)
-        if changed == text:
+        changed = text.remove(pattern=_GROUP)
+        if changed.text == text.text:
             break
         text = changed
-    return _STRAY.sub("", text)
+    return text.remove(pattern=_STRAY)
 
 
 class _Filter:
     name = NAME
 
-    def apply(self, text: str, context: FilterContext) -> str:
+    def apply(self, text: SpokenText, context: FilterContext) -> SpokenText:
         return apply(text=text, context=context)
 
 

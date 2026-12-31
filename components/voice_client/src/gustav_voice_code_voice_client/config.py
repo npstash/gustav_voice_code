@@ -1,8 +1,8 @@
 """Read and write the YAML configuration of a part. Keep the comments of the user.
 
-A part has default values (committed, in the image) and local values (the state
-folder of the part, on the host). A local value replaces the default value of the
-same key. A change from a menu or from the API goes only into the local file.
+A component has default values (committed, in the image) and its own local file (the
+configuration folder, on the host). A local value replaces the default value of the
+same key. A change from the console goes only into the local file of the component.
 
 A key is a dotted path, for example ``segmenter.silence_timeout_ms``. A leaf is a
 value that is not a mapping. A list is a leaf.
@@ -13,7 +13,6 @@ import copy
 import logging
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
 from pathlib import Path
 from types import EllipsisType
 
@@ -156,22 +155,14 @@ class ConfigFile:
     """
 
     def __init__(self, path: Path | str, validators: Mapping[str, Validator] | None = None,
-                 local_path: Path | str | None = None, extra_paths: Sequence[Path | str] = ()):
+                 local_path: Path | str | None = None):
         self.path = Path(path)
         self.local_path = Path(local_path) if local_path is not None else None
         self.validators = dict(validators or {})
         if not self.path.is_file():
             raise ConfigError(f"configuration file not found: {self.path}")
         self.data = _load(self.path)
-        for extra in extra_paths:
-            # A file of default values of another component: its sections join the sections of this file.
-            if not Path(extra).is_file():
-                raise ConfigError(f"configuration file not found: {extra}")
-            for section, value in _load(Path(extra)).items():
-                if section in self.data:
-                    raise ConfigError(f"{extra}: the section {section} is also in {self.path}")
-                self.data[section] = value
-        self._defaults = copy.deepcopy(self.data)     # the default values of all files, for the local file
+        self._defaults = copy.deepcopy(self.data)     # the default values, for the local file
         self.local: CommentedMap | None = None
         self.unknown_keys: list[str] = []
         if self.local_path is not None:
@@ -327,19 +318,6 @@ class ConfigFile:
             self.save()
         return value
 
-    @contextmanager
-    def checked_change(self, check: Callable[[ConfigFile], None]) -> Iterator[None]:
-        """Keep and save the changes of the block only when ``check(self)`` permits them. An error in the block, in
-        the check or in the save restores each value."""
-        data, local = copy.deepcopy(self.data), copy.deepcopy(self.local)
-        try:
-            yield
-            check(self)
-            self.save()
-        except BaseException:
-            self.data, self.local = data, local
-            raise
-
     @staticmethod
     def _yaml_value(value: JsonValue, old: object) -> object:
         if isinstance(value, list):
@@ -469,7 +447,47 @@ class StartValues:
         return value
 
 
-# Validators that both parts use.
+def _no_check(conf: ConfigFile) -> None:
+    pass
+
+
+class ComponentConfig:
+    """The configuration of one component: its default file and its own local file, the values with which it runs,
+    its check and its rule for a restart.
+
+    ``at_restart(key)``: the key applies only after a restart. ``check(conf)`` raises ConfigError for a configuration
+    that stops the next start. The console changes a copy, then gives it back with ``take``: the component checks
+    the copy and writes its own local file.
+    """
+
+    def __init__(self, name: str, conf: ConfigFile, at_restart: Callable[[str], bool],
+                 check: Callable[[ConfigFile], None] = _no_check):
+        self.name = name
+        self.conf = conf
+        self.at_restart = at_restart
+        self._check = check
+        self.values = StartValues(conf, at_restart)
+
+    def check(self) -> None:
+        """Raise ConfigError when the configuration stops the next start."""
+        self._check(self.conf)
+
+    def copy(self) -> ConfigFile:
+        """A copy of the configuration for a change. A change of the copy changes nothing of the component."""
+        return copy.deepcopy(self.conf)
+
+    def take(self, changed: ConfigFile) -> None:
+        """Check a changed copy, write the local file and use the new values. Raise ConfigError: then nothing
+        changes."""
+        if changed.path != self.conf.path or changed.local_path != self.conf.local_path:
+            raise ConfigError(f"the configuration is not the one of {self.name}")
+        changed.validate_all()
+        self._check(changed)
+        changed.save()
+        self.conf.data, self.conf.local = changed.data, changed.local
+
+
+# Validators that more than one component uses.
 
 def one_of(*allowed: JsonValue) -> Validator:
     def check(value: JsonValue) -> None:

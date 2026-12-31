@@ -1,20 +1,15 @@
-"""The configuration of livekit_bot: the section livekit.
-
-The process merges config/config.yaml of this component with the default files of the other components.
-One local file holds the local values of all.
-"""
+"""The configuration of livekit_bot: the section livekit, in its default file and its own local file livekit.yaml."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import settings as voice_settings
 from gustav_voice_code_voice_client.credentials import SecretRef, secret_ref
 from gustav_voice_code_voice_client.jsontypes import JsonValue
 
 COMPONENT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = COMPONENT / "config" / "config.yaml"
-SECTION = "livekit."
+NAME = "livekit"
 PUBLIC_URL_KEY = "livekit.public_url"
 # The configuration keys of the restart of the LiveKit server after a change of its public address.
 RESTART_KEY = "livekit.restart_on_address_change"
@@ -24,11 +19,12 @@ RESTART_INTERVAL_KEY = "livekit.restart_interval_s"
 # The configuration keys of the secret references of the LiveKit server.
 API_KEY_KEY = "livekit.api_key"
 API_SECRET_KEY = "livekit.api_secret"
+HISTORY_LOAD_KEY = "livekit.history.load"      # HISTORY_LOAD: the history entries that the app gets at each connect
 
 
-def own_key(key: str) -> bool:
-    """True for a key of this component."""
-    return key.startswith(SECTION)
+def applies_at_restart(key: str) -> bool:
+    """Each key of livekit_bot applies only after a restart."""
+    return True
 
 
 def _ws_url(value: JsonValue) -> None:
@@ -57,7 +53,15 @@ VALIDATORS: dict[str, cfg.Validator] = {
     RESTART_INTERVAL_KEY: cfg.number_range(10),
     API_KEY_KEY: cfg.secret_ref,
     API_SECRET_KEY: cfg.secret_ref,
+    HISTORY_LOAD_KEY: cfg.number_range(0, 1000),
 }
+
+
+def config(local_path: Path | None, path: Path = CONFIG_FILE) -> cfg.ComponentConfig:
+    """The configuration of livekit_bot: its default file and its local file, with its rule for a restart. The
+    process adds the check for the start."""
+    return cfg.ComponentConfig(name=NAME, conf=cfg.ConfigFile(path, VALIDATORS, local_path=local_path),
+                               at_restart=applies_at_restart)
 
 
 def api_key(conf: cfg.ConfigFile) -> SecretRef:
@@ -75,6 +79,6 @@ def check(conf: cfg.ConfigFile) -> None:
     public_url = conf.get_str(PUBLIC_URL_KEY)
     if not public_url:
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY} is empty: give the address of the LiveKit server for the app in "
-                              f"{voice_settings.LOCAL_CONFIG}")
+                              f"{conf.local_path or conf.path}")
     if not public_url.startswith("wss://"):
         raise cfg.ConfigError(f"{PUBLIC_URL_KEY}: '{public_url}' is not a wss URL: the app accepts only wss")
