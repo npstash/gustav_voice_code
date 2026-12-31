@@ -3,12 +3,10 @@ from __future__ import annotations
 
 import functools
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import guard
 from gustav_voice_code_voice_client import languages, speech_filters
 from gustav_voice_code_voice_client.accounts import USERNAME_HINT, is_username
 from gustav_voice_code_voice_client.addresses import TRUSTED_PROXIES_KEY, Network, networks
@@ -43,7 +41,6 @@ COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
 # A change of these keys in the console applies at once.
 # The process reads all other keys from StartValues: a change applies only after a restart.
 LIVE_PREFIXES = (
-    "guard.",
     "transcription.agree_below_ms",
     "transcription.agree_min_ratio",
     "transcription.short_speech_min",
@@ -77,15 +74,6 @@ def _model_name(value: JsonValue) -> None:
 def _text(value: JsonValue) -> None:
     if not isinstance(value, str):
         raise cfg.ConfigError("give a text")
-
-
-def _guard_phrase(value: JsonValue) -> None:
-    if not isinstance(value, str):
-        raise cfg.ConfigError("give a text")
-    try:
-        guard.compile_phrase(value)
-    except re.error as exc:
-        raise cfg.ConfigError(f"give a valid regular expression: {exc}") from exc
 
 
 def _socket(value: JsonValue) -> None:
@@ -202,8 +190,6 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "segmenter.post_speech_ms": cfg.number_range(0, 2000),
     "segmenter.min_utterance_ms": cfg.number_range(0),
     "segmenter.max_utterance_ms": cfg.number_range(1000),
-    "guard.enabled": lambda v: None,
-    "guard.phrase": _guard_phrase,
     "transcription.service_url": _url,
     "transcription.model": _name,
     "transcription.agree_below_ms": cfg.integer_range(low=0),

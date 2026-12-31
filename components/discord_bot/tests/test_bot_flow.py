@@ -136,6 +136,24 @@ def test_end_of_an_utterance_plays_sound_2_and_gives_it_to_the_voice_client(tmp_
     run(tmp_path, store, scenario)
 
 
+def test_the_guard_of_the_discord_conversation_comes_from_the_configuration_and_a_change_applies_at_once(
+        tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(bot: RigBot, rig: Rig) -> None:
+        bot._end("7", Utterance(b"\x00" * 32000, 1000, "pause"))           # DISCORD_GUARD_ENABLED is off
+        await wait_listening(bot.conversation)
+        assert not bot.conversation.guard_enabled
+        rig.client.conf.set(bot_settings.GUARD_ENABLED_KEY, True, save=False)
+        bot._end("7", Utterance(b"\x00" * 32000, 1000, "pause"))           # no guard phrase: dropped
+        await wait_listening(bot.conversation)
+        assert bot.conversation.guard_enabled
+        rig.transcriber.raw_text = "Agent, run the tests"
+        bot._end("7", Utterance(b"\x00" * 32000, 1000, "pause"))
+        await wait_listening(bot.conversation)
+        assert [c["text"] for c in rig.broker.commands] == ["git push the branch", "run the tests"]
+
+    run(tmp_path, store, scenario)
+
+
 def test_typed_command_waits_with_an_hourglass_while_the_agent_is_busy(tmp_path: Path, store: CredentialStore) -> None:
     """a typed command waits in the queue while the agent works, then goes out."""
     async def scenario(bot: RigBot, rig: Rig) -> None:

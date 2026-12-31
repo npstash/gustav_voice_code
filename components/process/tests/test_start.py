@@ -59,17 +59,18 @@ def local_file(tmp_path: Path, text: str) -> Path:
 
 
 def test_the_default_files_of_all_components_and_one_local_file(tmp_path: Path) -> None:
-    conf = settings.load(local_path=local_file(tmp_path, "discord:\n  typed_mode: voice\nguard:\n  enabled: true\n"))
+    conf = settings.load(local_path=local_file(tmp_path, "discord:\n  typed_mode: voice\n  guard_enabled: true\n"))
     assert conf.get("frontends.discord") is True
-    assert conf.get("discord.typed_mode") == "voice" and conf.get("guard.enabled") is True
-    assert conf.get("server.client_id") == "voice_code" and conf.get("watchdog.heartbeat_s") == 60
+    assert conf.get("discord.typed_mode") == "voice" and conf.get("discord.guard_enabled") is True
+    assert conf.get("server.client_id") == "voice_code" and conf.get("discord.watchdog.heartbeat_s") == 60
     assert conf.get("frontends.livekit") is False and conf.get("web.port") == 38447
     assert conf.get("console.idle_min") == 30
     assert [front.name for front in settings.enabled(conf=conf)] == ["discord"]
     assert settings.applies_at_restart("livekit.rejoin_s") and settings.applies_at_restart("web.listen")
     assert settings.applies_at_restart("console.idle_min")
     assert settings.applies_at_restart("frontends.discord") and settings.applies_at_restart("discord.guild_id")
-    assert not settings.applies_at_restart("guard.enabled") and not settings.applies_at_restart("watchdog.heartbeat_s")
+    assert not settings.applies_at_restart("discord.guard_enabled")
+    assert not settings.applies_at_restart("discord.watchdog.heartbeat_s")
     assert settings.applies_at_restart("server.url")
     with pytest.raises(ConfigError, match="give true or false"):
         settings.load(local_path=local_file(tmp_path, "frontends:\n  discord: 'yes'\n"))
@@ -77,7 +78,7 @@ def test_the_default_files_of_all_components_and_one_local_file(tmp_path: Path) 
 
 def test_the_start_needs_a_front_end_and_the_values_of_the_host(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="discord.user is empty"):
-        settings.load_for_start(local_path=local_file(tmp_path, "guard:\n  enabled: true\n"))
+        settings.load_for_start(local_path=local_file(tmp_path, "discord:\n  guard_enabled: true\n"))
     with pytest.raises(ConfigError, match="discord.user"):
         settings.load_for_start(local_path=local_file(tmp_path, "discord:\n  user: 'Not A User'\n"))
     with pytest.raises(ConfigError, match="discord.guild_id"):

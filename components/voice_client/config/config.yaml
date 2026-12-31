@@ -56,10 +56,6 @@ segmenter:
   min_utterance_ms: 250        # MIN_UTTERANCE: speech only, without the silence at the end; less is dropped
   max_utterance_ms: 90000      # safety limit
 
-guard:
-  enabled: false
-  phrase: '^gusta(v|w)(?P<command>.*)'  # GUARD_PHRASE: a regular expression; the group "command" is the command; a user can set another one
-
 transcription:                 # the audio service
   service_url: http://gustav_audio_service:38445   # AUDIO_SERVICE_URL
   model: whisper-turbo-parakeet-combo   # TRANSCRIPTION_MODEL: a configuration ID or an alias of the audio service

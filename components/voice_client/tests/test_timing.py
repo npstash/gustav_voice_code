@@ -7,7 +7,9 @@ from gustav_voice_code_voice_client.feedback import Sentence, SpeechChannel, sen
 from gustav_voice_code_voice_client.outputs import Output, OutputKind, Outputs
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.speech import Speech
-from gustav_voice_code_voice_client.timing import SpokenWord, estimate, timed, word_spans, words_json, words_of_json
+from gustav_voice_code_voice_client.speech_filters import DEFAULT_NAMES, FilterContext, SpeechFilters
+from gustav_voice_code_voice_client.timing import (SpokenWord, WordTime, estimate, timed, word_spans, words_json,
+                                                  words_of_json)
 
 RATE = 1000             # 1 sample is 1 ms: 2 bytes of PCM
 
@@ -19,37 +21,41 @@ def test_the_words_of_a_text_are_its_runs_without_white_space() -> None:
 
 def test_estimated_times_split_the_time_over_the_words_by_their_character_counts() -> None:
     words = estimate(text="ab cd efgh", start_ms=100, end_ms=900)         # 8 characters in 800 ms
-    assert words == [SpokenWord(0, 2, 100, 300), SpokenWord(3, 5, 300, 500), SpokenWord(6, 10, 500, 900)]
+    assert words == [WordTime(0, 2, 100, 300), WordTime(3, 5, 300, 500), WordTime(6, 10, 500, 900)]
     assert estimate(text="", start_ms=0, end_ms=500) == []
-    assert estimate(text="one", start_ms=200, end_ms=100) == [SpokenWord(0, 3, 200, 200)]       # no negative time
+    assert estimate(text="one", start_ms=200, end_ms=100) == [WordTime(0, 3, 200, 200)]       # no negative time
 
 
 def test_measured_times_go_to_the_words_in_order_or_are_estimated_when_the_counts_differ() -> None:
-    assert timed(text="one two", times_ms=[(10, 200), (250, 400)]) == [SpokenWord(0, 3, 10, 200),
-                                                                        SpokenWord(4, 7, 250, 400)]
+    assert timed(text="one two", times_ms=[(10, 200), (250, 400)]) == [WordTime(0, 3, 10, 200),
+                                                                        WordTime(4, 7, 250, 400)]
     # Three measured times for two words: the words share the time from the first start to the last end.
     assert timed(text="one two", times_ms=[(10, 100), (100, 200), (200, 400)]) == [
-        SpokenWord(0, 3, 10, 205), SpokenWord(4, 7, 205, 400)]
-    assert timed(text="one two", times_ms=[]) == [SpokenWord(0, 3, 0, 0), SpokenWord(4, 7, 0, 0)]
+        WordTime(0, 3, 10, 205), WordTime(4, 7, 205, 400)]
+    assert timed(text="one two", times_ms=[]) == [WordTime(0, 3, 0, 0), WordTime(4, 7, 0, 0)]
 
 
 def test_the_positions_of_a_word_exclude_its_punctuation_and_a_run_without_a_letter_is_no_word() -> None:
     # "—" has a measured time but no letter or digit: it is no spoken word.
     assert timed(text="(Yes), — \"done.\"", times_ms=[(0, 100), (100, 150), (150, 400)]) == [
-        SpokenWord(1, 4, 0, 100), SpokenWord(10, 14, 150, 400)]
-    assert estimate(text="Hi, you!", start_ms=0, end_ms=700) == [SpokenWord(0, 2, 0, 300), SpokenWord(4, 7, 300, 700)]
+        WordTime(1, 4, 0, 100), WordTime(10, 14, 150, 400)]
+    assert estimate(text="Hi, you!", start_ms=0, end_ms=700) == [WordTime(0, 2, 0, 300), WordTime(4, 7, 300, 700)]
 
 
 def test_the_words_go_to_json_and_back() -> None:
-    words = (SpokenWord(0, 3, 10, 200), SpokenWord(4, 7, 250, 400))
+    words = (SpokenWord(start=0, end=3, text_start=2, text_end=5, start_ms=10, end_ms=200),
+             SpokenWord(start=4, end=7, text_start=8, text_end=20, start_ms=250, end_ms=400))
     text = words_json(words)
-    assert text == '[{"start":0,"end":3,"start_ms":10,"end_ms":200},{"start":4,"end":7,"start_ms":250,"end_ms":400}]'
+    assert text == ('[{"start":0,"end":3,"text_start":2,"text_end":5,"start_ms":10,"end_ms":200},'
+                    '{"start":4,"end":7,"text_start":8,"text_end":20,"start_ms":250,"end_ms":400}]')
     assert words_of_json(text) == words
     assert words_of_json("[]") == ()
     assert words_of_json(None) is None
-    for bad in ("not json", "{}", '[{"start": 1}]', '[{"start":"a","end":3,"start_ms":1,"end_ms":2}]', "[1]"):
+    for bad in ("not json", "{}", '[{"start": 1}]', '[{"start":"a","end":3,"start_ms":1,"end_ms":2}]', "[1]",
+                '[{"start":0,"end":3,"start_ms":10,"end_ms":200}]',               # a word without the text positions
+                '[{"start":0,"end":3,"text_start":true,"text_end":5,"start_ms":10,"end_ms":200}]'):
         assert words_of_json(bad) is None
-    assert SpokenWord(0, 3, 10, 200).shifted(characters=5, ms=1000) == SpokenWord(5, 8, 1010, 1200)
+    assert WordTime(0, 3, 10, 200).shifted(characters=5, ms=1000) == WordTime(5, 8, 1010, 1200)
 
 
 def test_each_sentence_has_the_position_of_its_first_character() -> None:
@@ -76,7 +82,7 @@ def test_the_channel_voice_gives_the_words_of_each_sentence_before_it_plays_and_
 
         async def parts(sentence: str, language: str) -> AsyncIterator[Speech]:
             spans = word_spans(sentence)
-            words = tuple(SpokenWord(start, end, 100 * n, 100 * n + 100) for n, (start, end) in enumerate(spans))
+            words = tuple(WordTime(start, end, 100 * n, 100 * n + 100) for n, (start, end) in enumerate(spans))
             events.append(("make", sentence))
             yield Speech(pcm=pcm_ms(100 * len(spans) + 50), words=words)
 
@@ -88,18 +94,23 @@ def test_the_channel_voice_gives_the_words_of_each_sentence_before_it_plays_and_
 
         outputs = Outputs(lambda channel, default: default)
         outputs.add(SpeechChannel(play, parts, 0.0, on_sentence=on_sentence, on_spoken=on_spoken))
-        output = Output(OutputKind.REPLY, "**One** two. Three!", "en", spoken_text="One two. Three!")
+        spoken = SpeechFilters.of(DEFAULT_NAMES).apply(text="**One** two. Three!",
+                                                       context=FilterContext(language="en", code_omitted="code omitted"))
+        output = Output(OutputKind.REPLY, "**One** two. Three!", "en", spoken=spoken)
         await outputs.send(output)
         return events, output
 
     events, output = asyncio.run(scenario())
-    first = (SpokenWord(0, 3, 0, 100), SpokenWord(4, 8, 100, 200))
-    second = (SpokenWord(9, 15, 250, 350),)                 # after the 250 ms of the first part
+    # The text positions are in the text of the entry: "**One** two. Three!".
+    first = (SpokenWord(start=0, end=3, text_start=2, text_end=5, start_ms=0, end_ms=100),
+             SpokenWord(start=4, end=8, text_start=8, text_end=12, start_ms=100, end_ms=200))
+    second = (SpokenWord(start=9, end=15, text_start=13, text_end=19, start_ms=250, end_ms=350),)   # after 250 ms
     assert events == [("make", "One two."), ("sentence", first), ("play", 250), ("make", "Three!"),
                       ("sentence", second), ("play", 150), ("spoken", (first + second, True))] or \
         events == [("make", "One two."), ("sentence", first), ("make", "Three!"), ("sentence", second),
                    ("play", 250), ("play", 150), ("spoken", (first + second, True))]
     assert [output.speech_text[w.start:w.end] for w in first + second] == ["One", "two.", "Three!"]
+    assert [output.text[w.text_start:w.text_end] for w in first + second] == ["One", "two.", "Three!"]
     assert events.index(("sentence", first)) < events.index(("play", 250))     # the words come before the playback
 
 
@@ -114,7 +125,7 @@ def test_a_cut_speech_gives_only_the_words_that_were_made() -> None:
 
         async def parts(sentence: str, language: str) -> AsyncIterator[Speech]:
             await asyncio.sleep(0.03)
-            yield Speech(pcm=pcm_ms(100), words=(SpokenWord(0, len(sentence), 0, 100),))
+            yield Speech(pcm=pcm_ms(100), words=(WordTime(0, len(sentence), 0, 100),))
 
         outputs = Outputs(lambda channel, default: default)
         channel = SpeechChannel(play, parts, 0.0, on_spoken=lambda o, w, c: spoken.append((tuple(w), c)))
@@ -127,4 +138,5 @@ def test_a_cut_speech_gives_only_the_words_that_were_made() -> None:
 
     (words, complete), = asyncio.run(scenario())
     assert not complete and 1 <= len(words) < 5
-    assert words[0] == SpokenWord(0, 4, 0, 100)
+    # An output without a spoken text: the text positions are the positions in the spoken text.
+    assert words[0] == SpokenWord(start=0, end=4, text_start=0, text_end=4, start_ms=0, end_ms=100)

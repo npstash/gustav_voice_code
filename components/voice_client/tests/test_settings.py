@@ -132,17 +132,12 @@ def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
         settings.load(path, None)
 
 
-def test_the_guard_phrase_must_be_a_regular_expression(tmp_path: Path) -> None:
-    settings.VALIDATORS["guard.phrase"](r"^gusta(v|w)(?P<command>.*)")
-    with pytest.raises(cfg.ConfigError, match="regular expression"):
-        settings.VALIDATORS["guard.phrase"]("(do it")
-    with pytest.raises(cfg.ConfigError, match="text"):
-        settings.VALIDATORS["guard.phrase"](3)
-    path = tmp_path / "config.yaml"
-    path.write_text(settings.CONFIG_FILE.read_text(encoding="utf-8").replace(
-        "phrase: '^gusta(v|w)(?P<command>.*)'", "phrase: '(do it'"), encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match="guard.phrase"):
-        settings.load(path, None)
+def test_a_key_of_a_front_end_in_a_section_of_the_service_is_not_used(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text("segmenter:\n  typed_mode: voice\n  guard_enabled: true\n", encoding="utf-8")
+    conf = settings.load(settings.CONFIG_FILE, local)
+    assert conf.unknown_keys == ["segmenter.typed_mode", "segmenter.guard_enabled"]
+    assert conf.get("segmenter.typed_mode", None) is None
 
 
 def test_the_speech_noise_is_a_number_from_0_to_1_and_applies_after_a_restart(tmp_path: Path) -> None:
@@ -172,11 +167,11 @@ def test_local_values_of_the_machine(tmp_path: Path) -> None:
     local.write_text("server:\n  reconnect_s: 9\nold_section:\n  enabled: true\n", encoding="utf-8")
     conf = settings.load(settings.CONFIG_FILE, local)
     assert conf.get("server.reconnect_s") == 9 and conf.unknown_keys == ["old_section.enabled"]
-    conf.set("guard.enabled", True)
-    assert "guard:" in local.read_text(encoding="utf-8")
+    conf.set("history.retention_days", 10)
+    assert "history:" in local.read_text(encoding="utf-8")
     conf.set("server.reconnect_s", 7)
     assert conf.reset("server.reconnect_s") == 5 == conf.get("server.reconnect_s")       # back to the default
-    assert "server:" not in local.read_text(encoding="utf-8") and "guard:" in local.read_text(encoding="utf-8")
+    assert "server:" not in local.read_text(encoding="utf-8") and "history:" in local.read_text(encoding="utf-8")
     assert "old_section:" in local.read_text(encoding="utf-8")
     assert conf.reset("server.reconnect_s") == 5                                         # it has no local value
 

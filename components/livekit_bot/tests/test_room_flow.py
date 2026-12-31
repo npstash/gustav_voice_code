@@ -609,8 +609,9 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
     async def scenario(rig: BotRig) -> None:
         session, sid, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true"})
         for number in range(3):
-            assert conversation.utterance(OWNER, spoken_utterance(f"Gustav, command {number}"))
+            assert conversation.utterance(OWNER, spoken_utterance(f"Agent, command {number}"))
             await wait_listening(conversation)
         rig.server.app_leave(user=OWNER, sid=sid)
         sid = rig.server.app_join(user=OWNER)
@@ -629,9 +630,9 @@ def test_the_history_at_the_connect_has_the_last_entries_before_each_new_entry(t
         got = [text for text, _ in texts[:end] + texts[end + 1:]]
         assert got == order[-len(got):]
         spoken = next(i for i in items if i.get("text") == "command 2")
-        assert (spoken["kind"], spoken["original"]) == ("spoken", "Gustav, command 2")   # the text before the guard
+        assert (spoken["kind"], spoken["original"]) == ("spoken", "Agent, command 2")    # the text before the guard
 
-    run(tmp_path, store, scenario, changes={"history.load": 4, "guard.enabled": True})
+    run(tmp_path, store, scenario, changes={"history.load": 4})
 
 
 def test_livekit_bot_joins_again_after_a_restart_of_the_server_and_the_conversations_stay(
@@ -1136,8 +1137,8 @@ def test_the_hold_attribute_applies_at_each_hello_and_ends_with_the_connection(t
 
 # --- guard of the app ----------------------------------------------------------------------------------------------
 
-def test_the_guard_attribute_of_the_app_replaces_the_guard_of_the_configuration(tmp_path: Path,
-                                                                              store: CredentialStore) -> None:
+def test_the_guard_attribute_of_the_app_sets_the_guard_and_no_value_keeps_it(tmp_path: Path,
+                                                                           store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
         session, _, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
@@ -1148,43 +1149,49 @@ def test_the_guard_attribute_of_the_app_replaces_the_guard_of_the_configuration(
             await wait_listening(conversation)
             await asyncio.sleep(0.05)
 
-        await say("command 1")                                   # the guard of the configuration is off
+        await say("command 1")                                   # a connection starts with the guard off
         rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true"})
         await say("command 2")                                   # no guard phrase: dropped
-        await say("Gustav, command 3")
+        await say("Agent, command 3")
         await conversation.change_setting(name="guard_phrase", value="^go(?P<command>.*)")
-        await say("Gustav, command 4")
+        await say("Agent, command 4")
         await say("Go, command 5")                               # the phrase is a setting of the user
         rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "false"})
         await say("command 6")
-        rig.server.app_attributes(OWNER, {})                     # the configuration again: the guard is off
+        rig.server.app_attributes(OWNER, {})                     # no value: the guard stays off
         await say("command 7")
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true"})
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: ""})       # no value: the guard stays on
+        await say("command 8")
+        rig.server.app_attributes(OWNER, {})
+        await say("Go, command 9")
         spoken = [i["text"] for i in session.items() if i["type"] == "entry" and i["kind"] == "spoken"]
-        assert spoken == ["command 1", "command 3", "command 5", "command 6", "command 7"]
+        assert spoken == ["command 1", "command 3", "command 5", "command 6", "command 7", "command 9"]
+        assert conversation.guard_enabled
 
     run(tmp_path, store, scenario)
 
 
-def test_the_end_of_the_connection_ends_the_guard_values_of_the_app(tmp_path: Path, store: CredentialStore) -> None:
+def test_the_end_of_the_connection_turns_the_guard_off(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: BotRig) -> None:
         session, sid, _ = await rig.connect(user=OWNER)
         conversation = conversation_of(rig, OWNER)
-        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "false"})
+        rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true"})
         await until(lambda: "<listen>" in session.played)
-        assert conversation.utterance(OWNER, spoken_utterance("command 1"))      # the guard is off for the app
+        assert conversation.utterance(OWNER, spoken_utterance("command 1"))      # no guard phrase: dropped
         await wait_listening(conversation)
         rig.connection(OWNER)._hello_at -= JOIN_EVENT_WAIT_S
         rig.server.app_leave(user=OWNER, sid=sid)
         rig.server.app_join(user=OWNER)
         await rig.server.call(OWNER, messages.HELLO, {"protocol": 1})
         await until(lambda: session.types().count("history_end") == 2)
-        assert conversation.utterance(OWNER, spoken_utterance("command 2"))      # the configuration: guard on
+        assert conversation.utterance(OWNER, spoken_utterance("command 2"))      # the new connection: guard off
         await wait_listening(conversation)
         await asyncio.sleep(0.1)
         assert [i["text"] for i in session.items() if i["type"] == "entry" and i["kind"] == "spoken"
-                and i.get("history") is not True] == ["command 1"]
+                and i.get("history") is not True] == ["command 2"]
 
-    run(tmp_path, store, scenario, changes={"guard.enabled": True})
+    run(tmp_path, store, scenario)
 
 
 # --- replay of an entry --------------------------------------------------------------------------------------------
@@ -1282,7 +1289,7 @@ def test_the_app_gets_the_spoken_text_of_a_reply_and_the_times_of_its_words(tmp_
         assert isinstance(first, list) and isinstance(second, list)
         assert [w["start"] for w in first if isinstance(w, dict)] == [0, 7, 10]
         assert [w["start"] for w in second if isinstance(w, dict)] == [18, 25]
-        assert first[0] == {"start": 0, "end": 6, "start_ms": 0, "end_ms": 100}
+        assert first[0] == {"start": 0, "end": 6, "text_start": 0, "text_end": 6, "start_ms": 0, "end_ms": 100}
         assert items.index(timings[0]) < items.index(timings[1])
         for _ in range(100):                                                  # the words are stored after the speech
             entries = [e for e in await conversation.last_entries(count=5) if e.kind == "reply"]

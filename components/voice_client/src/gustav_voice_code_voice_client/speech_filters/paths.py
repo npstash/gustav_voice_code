@@ -4,10 +4,13 @@ folder when it has no file.
 A word is a path when it starts with ``/``, ``~/``, ``./`` or ``../``, when it has two or more ``/``, or when it has
 one ``/`` and ends with a file extension or with that ``/``, e.g. ``tests/``. A Windows path with ``\\`` counts in
 the same way. ``and/or`` and ``read/write`` stay. The filter removes a line number and a column number after a path.
+The spoken name comes from the whole path, with its line number and its column number.
 """
 from __future__ import annotations
 
 import re
+
+from gustav_voice_code_voice_client.spoken_text import Part, SpokenText
 
 from . import FilterContext
 
@@ -51,7 +54,7 @@ def spoken_name(word: str) -> str:
     return _EXTENSION.sub("", name) if name.count(".") == 1 or _EXTENSION.search(name) else name
 
 
-def _replace(match: re.Match[str]) -> str:
+def _replace(match: re.Match[str]) -> list[Part]:
     word = match.group()
     start = 0
     while start < len(word) and word[start] in _LEADING:
@@ -61,18 +64,20 @@ def _replace(match: re.Match[str]) -> str:
         end -= 1
     core = _LOCATION.sub("", word[start:end])
     if not core or not is_path(word=core):
-        return word
-    return word[:start] + spoken_name(word=core) + word[end:]
+        return [Part(start=match.start(), end=match.end())]
+    at = match.start()
+    return [Part(start=at, end=at + start), Part(start=at + start, end=at + end, text=spoken_name(word=core)),
+            Part(start=at + end, end=match.end())]
 
 
-def apply(text: str, context: FilterContext) -> str:
-    return _WORD.sub(_replace, text)
+def apply(text: SpokenText, context: FilterContext) -> SpokenText:
+    return text.sub(pattern=_WORD, replace=_replace)
 
 
 class _Filter:
     name = NAME
 
-    def apply(self, text: str, context: FilterContext) -> str:
+    def apply(self, text: SpokenText, context: FilterContext) -> SpokenText:
         return apply(text=text, context=context)
 
 

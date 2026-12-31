@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from gustav_voice_code_voice_client.spoken_text import SpokenText
+
 from . import FilterContext
 
 NAME = "hashes"
@@ -16,16 +18,16 @@ _FINGERPRINT = re.compile(r"\b(?:SHA(?:1|256|512)|MD5):[A-Za-z0-9+/=]+", re.IGNO
 _COLON_PAIRS = re.compile(r"\b(?:[0-9a-fA-F]{2}:){3,}[0-9a-fA-F]{2}\b")
 
 
-def apply(text: str, context: FilterContext) -> str:
-    text = _FINGERPRINT.sub("", text)
-    text = _COLON_PAIRS.sub("", text)
-    return _HASH.sub("", text)
+def apply(text: SpokenText, context: FilterContext) -> SpokenText:
+    text = text.remove(pattern=_FINGERPRINT)
+    text = text.remove(pattern=_COLON_PAIRS)
+    return text.remove(pattern=_HASH)
 
 
 class _Filter:
     name = NAME
 
-    def apply(self, text: str, context: FilterContext) -> str:
+    def apply(self, text: SpokenText, context: FilterContext) -> SpokenText:
         return apply(text=text, context=context)
 
 

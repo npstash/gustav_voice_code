@@ -1,4 +1,4 @@
-# Default configuration of the component discord_bot: the sections discord and watchdog.
+# Default configuration of the component discord_bot: the section discord.
 # The process merges it with config/config.yaml of voice_client. Do not change this file for one
 # machine. Put the values of the machine into the one local file of the process (local.yaml).
 # The files hold no secrets. They hold the names of the systems in the vault.
@@ -13,7 +13,7 @@ discord:
   typed_mode: text             # the mode of typed commands: text or voice
   user: ""                     # DISCORD_USER: the username of an account with the Discord flag; local.yaml gives it
   bot_token: {system: "", key: token, env: GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN}   # local.yaml gives the system
-
-watchdog:
-  heartbeat_s: 60
-  voice_rejoin_s: 10
+  guard_enabled: false         # DISCORD_GUARD_ENABLED: the guard of the Discord conversation on or off; a change applies at once
+  watchdog:
+    heartbeat_s: 60            # HEARTBEAT: the interval of the health line
+    voice_rejoin_s: 10         # VOICE_REJOIN: the interval of the tries to join the voice channel again

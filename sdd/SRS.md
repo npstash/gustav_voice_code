@@ -153,10 +153,15 @@
 
 #### REQ-021 — Guard phrase
 
-- **Pre-condition:** GUARD_ENABLED (false) is true.
+- **Pre-condition:** The guard of the connection is on (REQ-195, REQ-208).
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "Gustav" or "Gustaw" at the start; the words after it are the command.
-- **Exception Flow:** GUARD_PHRASE (`^gusta(v|w)(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^agent(?P<command>.*)`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "agent" at the start; the words after it are the command.
+- **Exception Flow:** GUARD_PHRASE (`^agent(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+
+#### REQ-208 — Guard of discord_bot
+
+- **Trigger:** A voice connection of discord_bot starts, or DISCORD_GUARD_ENABLED (false) changes.
+- **Basic Flow:** discord_bot shall turn the guard of its conversation on or off with DISCORD_GUARD_ENABLED (false). A change shall apply from the next utterance, with no restart.
 
 #### REQ-025 — Send a spoken command
 
@@ -238,6 +243,10 @@
   - `hashes`: removes each hash and fingerprint: a run of 7 to 40 hexadecimal characters with at least one digit and one letter, `SHA256:…`, `MD5:…`, and hexadecimal pairs with colons between them. A number and a word like `decade` stay.
   - `parentheses`: removes the text inside `( )` and the brackets.
   - `symbols`: removes the characters that the speech engine reads aloud, e.g. `` ` ~ | < > { } [ ] # * _ \ ^ ``, and cleans the white space and the dangling punctuation that the filters left.
+- The voice client shall keep the place of each word of the spoken text in the text of the entry:
+  - A word that a filter does not change has its own characters.
+  - A word of a replacement has the whole text that the replacement replaced: both words of CODE_OMITTED have the whole code block, the file name has the whole path, and the host name has the whole URL.
+  - A text that a filter removes has no word.
 - **Alternative Flow:**
   - SPEECH_FILTERS changes → the change applies to the next reply, with no restart.
   - A filter would leave no text → the voice client applies no more filters and speaks the text before that filter.
@@ -247,7 +256,7 @@
 #### REQ-198 — Times of the spoken words
 
 - **Trigger:** The voice client makes the speech of a reply or a notice (REQ-034), also for a replay (REQ-192).
-- **Basic Flow:** The voice client shall give the time of each spoken word: the positions of its first and its last character in the spoken text (REQ-197), without the punctuation at the start and at the end of the word, and its start and its end in milliseconds from the start of the speech of the entry, with the pauses between the sentences. It shall give the words of each sentence to the front end when the sentence is made, before the sentence plays, with the ID of the entry. When the speech ends, it shall store the words of the entry in the history (REQ-183). The times agree with the audio that plays.
+- **Basic Flow:** The voice client shall give the time of each spoken word: the positions of its first and its last character in the spoken text (REQ-197), without the punctuation at the start and at the end of the word, the positions of the first and the last character of its place in the text of the entry (REQ-197), and its start and its end in milliseconds from the start of the speech of the entry, with the pauses between the sentences. It shall give the words of each sentence to the front end when the sentence is made, before the sentence plays, with the ID of the entry. When the speech ends, it shall store the words of the entry in the history (REQ-183). The times agree with the audio that plays.
 - **Alternative Flow:**
   - The voice gives the time of each sound of the speech → the times of the words are measured from them.
   - The voice gives no time → the voice client estimates the times: it splits the length of the speech of the sentence over its words by their character counts.
@@ -818,10 +827,11 @@
 #### REQ-195 — Guard from the app
 
 - **Trigger:** The app sets or clears its value for the guard: on or off.
-- **Basic Flow:** livekit_bot shall give the value of the app to the conversation of the user. The value shall replace GUARD_ENABLED (false) for this connection, from the next utterance. livekit_bot shall apply the value at each Hello and at each change after it. The guard phrase is a user setting (REQ-202).
+- **Basic Flow:** livekit_bot shall give the value of the app to the conversation of the user, from the next utterance. livekit_bot shall apply the value at each Hello and at each change after it. The guard phrase is a user setting (REQ-202).
 - **Alternative Flow:**
-  - The app gives no value → GUARD_ENABLED (false) applies.
-  - The end of the connection → GUARD_ENABLED (false) applies until the next Hello.
+  - A connection starts → the guard is off until the app gives a value.
+  - The app gives no value, or an empty value → the guard keeps the last value that the app gave in this connection.
+  - The end of the connection → the guard is off.
 - The value of the app does not change the configuration and the other conversations.
 
 #### REQ-193 — Replay from the app
@@ -933,7 +943,7 @@ Principles:
 
 | PRD entry | Requirements |
 | --- | --- |
-| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
+| S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-208, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
 | S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
 | S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, UI-01, UI-02 |
 | S-04 | REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, UI-05 |
@@ -943,7 +953,7 @@ Principles:
 | D-04 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
 | D-07 | REQ-168, REQ-169, REQ-170, REQ-201, REQ-203, REQ-205 |
 | D-08 | REQ-142, REQ-162, REQ-163, REQ-167, REQ-168, REQ-171, REQ-178, REQ-188, REQ-202, REQ-203, REQ-204 |
-| D-09 | REQ-021, REQ-143, REQ-195 |
+| D-09 | REQ-021, REQ-143, REQ-195, REQ-208 |
 | D-10 | REQ-104, REQ-199, REQ-201 |
 | D-11 | none |
 | no PRD entry | REQ-076 |
@@ -982,8 +992,8 @@ None.
 | CONTEXT_TERMS_MAX | 10 | terms | client `transcription.context_terms_max` | Maximum count of the context terms of the last reply in the prompt; 0: none |
 | CONTEXT_SCORE_MIN | 1 | — | client `transcription.context_score_min` | Minimum score of a context term |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
-| GUARD_ENABLED | false | — | client `guard.enabled` | Guard on or off, for a connection without a value of the app |
-| GUARD_PHRASE | `^gusta(v\|w)(?P<command>.*)` | — | client `guard.phrase` | Service default of the regular expression that a spoken command must contain |
+| GUARD_PHRASE | `^agent(?P<command>.*)` | — | — | Service default of the user setting of the regular expression that a spoken command must contain |
+| DISCORD_GUARD_ENABLED | false | — | discord_bot `discord.guard_enabled` | Guard of the conversation of discord_bot on or off; a change applies at once |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
 | NARRATION_FIRST | 3 | s | client `feedback.narration_first_s` | Time from the start of the work of the agent to the first automatic status cue |
@@ -1013,8 +1023,8 @@ None.
 | COMMIT_SUBJECT_MAX | 80 | characters | — | Maximum length of the commit subject in the start line |
 | LOG_FILE_SIZE | 5 | MB | — | Size of a log file before a new file starts |
 | LOG_FILE_COUNT | 5 | files | — | Old log files kept |
-| HEARTBEAT | 60 | s | client `watchdog.heartbeat_s` | Interval of the health line |
-| VOICE_REJOIN | 10 | s | client `watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
+| HEARTBEAT | 60 | s | discord_bot `discord.watchdog.heartbeat_s` | Interval of the health line |
+| VOICE_REJOIN | 10 | s | discord_bot `discord.watchdog.voice_rejoin_s` | Interval of the voice rejoin tries |
 | RECORDING_USERS | empty | usernames | client `debug.recording.users` | Users whose voice connections are recorded; a list |
 | RECORDING_RETENTION | 30 | days | client `debug.recording.retention_days` | Age of a recording before it is deleted |
 | RECORDING_STORAGE_MAX | 500 | MB | client `debug.recording.storage_max_mb` | Maximum size of all recordings |

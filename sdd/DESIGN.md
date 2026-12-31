@@ -412,7 +412,7 @@ Conversation part:
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189, REQ-196). The session client and its stream. Commands and their delivery (REQ-027). The streams. |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation and on the user settings. |
 | `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Gives the times of the words of each sentence and of the whole speech (REQ-198). Drops the speech of the conversation during a hold (REQ-190). |
-| speech filters (`speech_filters`) | Make the spoken text of a reply or a notice (REQ-197): one module for each filter of SPEECH_FILTERS behind one interface, and the pipeline of the configured filters. The pipeline knows the language of the text and the phrases of section 8.3. |
+| speech filters (`speech_filters`) | Make the spoken text of a reply or a notice (REQ-197): one module for each filter of SPEECH_FILTERS behind one interface, and the pipeline of the configured filters. The pipeline knows the language of the text and the phrases of section 8.3. Each filter keeps the map from each character of the spoken text to the characters of the text of the entry that it comes from. |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -449,10 +449,10 @@ Speech output:
 - One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
 - A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
-- The pipeline makes the spoken text of a reply and of a notice with the speech filters of SPEECH_FILTERS when the output comes (REQ-197). The output carries the text of the agent and the spoken text. The channel `voice` speaks the spoken text; each other channel uses the text of the agent. A replay makes the spoken text again from the text of the entry.
+- The pipeline makes the spoken text of a reply and of a notice with the speech filters of SPEECH_FILTERS when the output comes (REQ-197). The output carries the text of the agent and the spoken text with its map to the text of the agent. The channel `voice` speaks the spoken text; each other channel uses the text of the agent. A replay makes the spoken text again from the text of the entry.
 - The channel `voice` cuts the spoken text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
 - The front end plays the parts of one output as one stream. The output lock of the conversation stays with one output until the playback of its last part ends.
-- Each part has the times of its words (REQ-198): the positions of each word in the text of its sentence, and its start and its end in the audio of the part. The voice gives the time of each sound of the speech; `engines` joins the sounds into words and accounts for the silence that it cuts from a part of the method `split`. A voice without times, or a text whose sounds do not agree with its words, gives estimated times: the length of the speech split over the words by their character counts. The channel `voice` moves the positions to the whole spoken text and the times to the start of the speech of the output: the sum of the lengths of the parts before, which hold the pauses between the sentences. It gives the words of each sentence to the pipeline when the sentence is made, before the sentence enters the buffer, and the words of all parts that were made when the playback ends or a hold or a stop cuts it.
+- Each part has the times of its words (REQ-198): the positions of each word in the text of its sentence, and its start and its end in the audio of the part. The voice gives the time of each sound of the speech; `engines` joins the sounds into words and accounts for the silence that it cuts from a part of the method `split`. A voice without times, or a text whose sounds do not agree with its words, gives estimated times: the length of the speech split over the words by their character counts. The channel `voice` moves the positions to the whole spoken text and the times to the start of the speech of the output: the sum of the lengths of the parts before, which hold the pauses between the sentences. It adds the place of each word in the text of the output from the map of the spoken text (REQ-197). It gives the words of each sentence to the pipeline when the sentence is made, before the sentence enters the buffer, and the words of all parts that were made when the playback ends or a hold or a stop cuts it.
 - The pipeline gives the words of each sentence to the front end with the ID of the history entry (API "Output callbacks"), stores the words of the output in the history store when the speech ends (section 8.7), and writes them into the recording. A replay gives the words to the front end and changes nothing in the history.
 - A text of 26 s of mixed speech was made in 0.6 to 2.6 s with 2 to 4 cores (measurement of 2026-12-08, not on the target machine). Thus the speech worker stays far before the playback.
 - The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
@@ -522,7 +522,7 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| `bot` | The Discord bot: the presence in the voice channel, the text channel, typed commands, reactions, the bot watchdog. After the voice connection ends, the bot watchdog tries to join the voice channel again every VOICE_REJOIN (10 s) (REQ-200). Logs in DISCORD_USER without a password and opens its conversation with no history store (REQ-165, REQ-203). Without a valid user session, it answers each request with the reason and logs in again at the next one. Connects Discord to the conversation API. Starts the connection of the conversation when it joins the voice channel, and ends it when it leaves. Ends an utterance (see below). |
+| `bot` | The Discord bot: the presence in the voice channel, the text channel, typed commands, reactions, the bot watchdog. After the voice connection ends, the bot watchdog tries to join the voice channel again every VOICE_REJOIN (10 s) (REQ-200). Logs in DISCORD_USER without a password and opens its conversation with no history store (REQ-165, REQ-203). Gives DISCORD_GUARD_ENABLED (false) to the guard of the conversation at the start of the connection and at each utterance (REQ-208). Without a valid user session, it answers each request with the reason and logs in again at the next one. Connects Discord to the conversation API. Starts the connection of the conversation when it joins the voice channel, and ends it when it leaves. Ends an utterance (see below). |
 | `capture` | Receives the audio of each speaker from Pycord. Plays the stream of each output into the voice channel: Pycord reads a frame of 20 ms each 20 ms; without audio, an open stream gives silence and counts the underrun. |
 | `audio` | Converts 48 kHz stereo to 16 kHz mono with soxr. Converts the stream of parts of voice_client to 48 kHz stereo for the playback, with one resampler of voice_client for each output. |
 | `menus` | The command channel (UI-02). Shows the list of the commands of the conversation as numbered text, and its menus. Changes a text `[number] [value]` into a command run of the conversation API (REQ-178). Holds no command logic. |
@@ -905,9 +905,9 @@ What a person gets:
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
 - The mute of the track `microphone` is a track event of LiveKit, not a message (REQ-175). The state item shows it.
-- The participant attributes of the app are state, not messages. livekit_bot reads them at each join of the app and at each change. It applies them at each Hello and at each change after it. A change before the first Hello applies at the Hello. A new participant of the app starts with its own attributes. The end of the connection ends the hold and the value of the guard.
+- The participant attributes of the app are state, not messages. livekit_bot reads them at each join of the app and at each change. It applies them at each Hello and at each change after it. A change before the first Hello applies at the Hello. A new participant of the app starts with its own attributes. The end of the connection ends the hold and turns the guard off.
 - A change of the hold gives a state item with the new `hold`. The value that the hold has changes nothing.
-- The value of the guard applies from the next utterance. A missing attribute, or a text that is not `true` or `false`, has no value: GUARD_ENABLED (false) applies (REQ-195).
+- The value of the guard applies from the next utterance. A missing attribute, an empty text, or a text that is not `true` or `false`, has no value: the guard keeps the last value of the connection. A connection starts with the guard off (REQ-195).
 - At the start of a hold, livekit_bot clears the audio of the track `speech` that waits.
 - During a hold, livekit_bot plays no audio: no output waits for the room. Thus PLAY_MARGIN (10 s) does not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
 - The first outputs after a Hello wait for the first load. A hold that the app set before the Hello drops them.
@@ -981,7 +981,7 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot, admin_console | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `transcription.context_terms_max`, `transcription.context_score_min`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `accounts.*`, `watchdog.*`, `logging.levels.*` |
+| process, voice_client, discord_bot, livekit_bot, admin_console | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `discord.guard_enabled`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `transcription.context_terms_max`, `transcription.context_score_min`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `accounts.*`, `discord.watchdog.*`, `logging.levels.*` |
 
 - The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`, or a name in `speech.filters` that is no speech filter.
 
@@ -1046,7 +1046,7 @@ Conversation part, one for each conversation:
 | Typed command | Takes a text and its mode. Sends it as a command (KF-02). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
-| Guard | Sets the guard on or off for the connection (REQ-195). Without a value, GUARD_ENABLED (false) applies. The value applies from the next utterance. The end of the connection clears it. livekit_bot uses it for the app; discord_bot does not use it. The guard phrase is the user setting (REQ-202). |
+| Guard | Sets the guard on or off for the connection (REQ-195, REQ-208). A connection starts with the guard off. The value applies from the next utterance. The end of the connection turns the guard off. livekit_bot uses it for the app; discord_bot uses it with DISCORD_GUARD_ENABLED (false). The conversation reads no configuration for it. The guard phrase is the user setting (REQ-202). |
 | Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, makes the spoken text of its text with the speech filters of now (REQ-197), and gives it as a `reply` to the channel `voice` only. The words of each sentence go to the front end with the ID of the entry (REQ-198); the history entry does not change. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a user session that ended. discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
@@ -1742,7 +1742,7 @@ State of each conversation:
 | Options | memory | The history store on or off; the command Settings in the list or not |
 | User session | memory | The user session of the last open |
 | Hold | memory | The hold of the speech of the connection, on or off |
-| Guard | memory | The value of the connection: on, off or the configuration |
+| Guard | memory | The value of the connection: on or off; off at the start of a connection |
 | Replay | memory | The ID of the history entry that is replayed or waits for it, or none |
 | Connection | memory | No connection, or a voice connection |
 | Conversation state | memory | Listening, Transcribing, Working or Speaking |
@@ -1821,10 +1821,8 @@ At start, the process merges the default files of all components. The local valu
 
 | Section | Component | Content |
 | --- | --- | --- |
-| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (empty), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token. The local file gives the IDs and DISCORD_USER. With discord_bot on, a missing one stops the start |
-| `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
+| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (empty), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token; DISCORD_GUARD_ENABLED (false); `discord.watchdog`: HEARTBEAT (60 s), VOICE_REJOIN (10 s). The local file gives the IDs and DISCORD_USER. With discord_bot on, a missing one stops the start |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
-| `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`^gusta(v\|w)(?P<command>.*)`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3), CONTEXT_TERMS_MAX (10), CONTEXT_SCORE_MIN (1) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
@@ -1954,7 +1952,7 @@ erDiagram
 
 - The schema updates have increasing numbers. At the start, the voice client applies each missing one, in order, in a transaction. A database with a later schema update than the version knows stops the start.
 - The deletion of an account deletes each row of the user in each table. The start of a deletion deletes them already, but not the account.
-- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (REQ-183). `spoken_text` is the text of the speech filters (REQ-197); the entry gets it when it is written. `spoken_words` is a JSON list of `SpokenWord` (section 8.9): the entry gets it when its speech ends; a cut speech gives only the words that were made (REQ-198). An entry whose speech never ended, e.g. without a connection, has `null`.
+- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (REQ-183). `spoken_text` is the text of the speech filters (REQ-197); the entry gets it when it is written. `spoken_words` is a JSON list of `SpokenWord` (section 8.9): the entry gets it when its speech ends; a cut speech gives only the words that were made (REQ-198). An entry whose speech never ended, e.g. without a connection, has `null`. A stored list with a word without `text_start` or `text_end` reads as `null`.
 - A read of the history gives the last HISTORY_LOAD (50) entries of one conversation, the oldest first.
 - The cleanup deletes the entries with a `time` older than HISTORY_RETENTION (30 days).
 - The history goes to no other system than the app of its user.
@@ -2040,7 +2038,7 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | Attribute | Value | Content |
 | --- | --- | --- |
 | `voice_code.hold` | `true` or `false` | `true`: a hold of the speech (REQ-191). Another value or no value: no hold |
-| `voice_code.guard_enabled` | `true` or `false` | The guard on or off for this connection (REQ-195). Another value or no value: GUARD_ENABLED of the configuration |
+| `voice_code.guard_enabled` | `true` or `false` | The guard on or off for this connection (REQ-195). Another value or no value: the guard keeps the last value of the connection |
 
 RPC errors of livekit_bot:
 
@@ -2117,6 +2115,8 @@ RPC errors of livekit_bot:
 | | `title` | string | The value for a person |
 | `SpokenWord` | `start` | integer | The position of the first character of the word in `spoken_text`, without the punctuation at the start of the word |
 | | `end` | integer | The position after the last character of the word in `spoken_text`, without the punctuation at the end of the word |
+| | `text_start` | integer | The position of the first character of the place of the word in the `text` of the entry: the text that the Agent Broker gave. A word of a replacement has the whole replaced text, e.g. a code block, a path or a URL (REQ-197). The positions count Unicode code points, as `start` and `end` |
+| | `text_end` | integer | The position after the last character of the place of the word in the `text` of the entry |
 | | `start_ms` | integer | The start of the word, in milliseconds from the start of the speech of the entry |
 | | `end_ms` | integer | The end of the word, in milliseconds from the start of the speech of the entry |
 | `Choice` | `number` | integer | The number of the choice; `0` is Back |

@@ -45,6 +45,9 @@ None.
 | REQ-021 | gustav_voice_code | guard | `components/voice_client/src/gustav_voice_code_voice_client/guard.py` |
 | REQ-021 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-021 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
+| REQ-208 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
+| REQ-208 | gustav_voice_code | settings | `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` |
+| REQ-208 | gustav_voice_code | conversation API | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-025 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-027 | gustav_voice_code | agent selection | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` |
 | REQ-027 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
@@ -64,6 +67,7 @@ None.
 | REQ-206 | gustav_voice_code | engines | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` |
 | REQ-206 | gustav_voice_code | speech | `components/voice_client/src/gustav_voice_code_voice_client/speech.py` |
 | REQ-197 | gustav_voice_code | speech filters | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters` |
+| REQ-197 | gustav_voice_code | speech filters | `components/voice_client/src/gustav_voice_code_voice_client/spoken_text.py` |
 | REQ-197 | gustav_voice_code | pipeline | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` |
 | REQ-197 | gustav_voice_code | shared API | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` |
 | REQ-198 | gustav_voice_code | timing | `components/voice_client/src/gustav_voice_code_voice_client/timing.py` |

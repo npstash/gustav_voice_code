@@ -1,4 +1,4 @@
-"""The configuration of discord_bot: the sections discord and watchdog.
+"""The configuration of discord_bot: the section discord.
 
 The process merges config/config.yaml of this component with the default files of the other components.
 One local file holds the local values of all.
@@ -23,6 +23,10 @@ USER_KEY = "discord.user"
 ID_KEYS = ("discord.guild_id", "discord.voice_channel_id", "discord.text_channel_id", "discord.log_channel_id",
            "discord.command_channel_id")
 ALLOWED_USERS_KEY = "discord.allowed_user_ids"
+# The configuration key of DISCORD_GUARD_ENABLED: the guard of the Discord conversation on or off.
+GUARD_ENABLED_KEY = "discord.guard_enabled"
+HEARTBEAT_KEY = "discord.watchdog.heartbeat_s"
+VOICE_REJOIN_KEY = "discord.watchdog.voice_rejoin_s"
 
 # A change of these keys applies at once.
 LIVE_PREFIXES = (
@@ -30,7 +34,8 @@ LIVE_PREFIXES = (
     "discord.command_channel_id",
     "discord.allowed_user_ids",
     "discord.typed_mode",
-    "watchdog.",
+    GUARD_ENABLED_KEY,
+    "discord.watchdog.",
 )
 
 
@@ -63,7 +68,7 @@ def check(conf: cfg.ConfigFile) -> None:
 
 def own_key(key: str) -> bool:
     """True for a key of this component."""
-    return key.startswith(("discord.", "watchdog."))
+    return key.startswith("discord.")
 
 
 def applies_at_restart(key: str) -> bool:
@@ -81,6 +86,11 @@ def _user_ids(value: JsonValue) -> None:
             raise cfg.ConfigError(f"'{item}' is not a Discord user ID")
 
 
+def _flag(value: JsonValue) -> None:
+    if not isinstance(value, bool):
+        raise cfg.ConfigError("give true or false")
+
+
 def _discord_id(value: JsonValue) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise cfg.ConfigError("give a Discord ID (a number)")
@@ -96,8 +106,9 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "discord.typed_mode": cfg.one_of("text", "voice"),
     "discord.bot_token": cfg.secret_ref,
     "discord.user": voice_settings.empty_or_username,
-    "watchdog.heartbeat_s": cfg.number_range(1),
-    "watchdog.voice_rejoin_s": cfg.number_range(1),
+    GUARD_ENABLED_KEY: _flag,
+    HEARTBEAT_KEY: cfg.number_range(1),
+    VOICE_REJOIN_KEY: cfg.number_range(1),
 }
 
 

@@ -21,7 +21,7 @@ SAMPLE = """\
 server:
   url: http://127.0.0.1:38443   # the server
   reconnect_s: 5
-guard:
+feature:
   enabled: false
   phrase: "do it"
 discord:
@@ -46,14 +46,14 @@ def test_get_and_items(tmp_path: Path) -> None:
     assert conf.get("discord.allowed_user_ids") == ["1", "2"]
     assert conf.get("missing.key", None) is None
     keys = [k for k, _ in conf.items()]
-    assert keys == ["server.url", "server.reconnect_s", "guard.enabled", "guard.phrase",
+    assert keys == ["server.url", "server.reconnect_s", "feature.enabled", "feature.phrase",
                     "discord.allowed_user_ids", "segmenter.vad_threshold", "logging.levels.segmenter"]
 
 
 def test_set_keeps_comments_and_types(tmp_path: Path) -> None:
     conf = make_config(tmp_path)
     conf.set("server.reconnect_s", 7)
-    conf.set("guard.enabled", True)
+    conf.set("feature.enabled", True)
     conf.set("discord.allowed_user_ids", ["3"])
     conf.set("segmenter.vad_threshold", 0.6)
     text = (tmp_path / "config.yaml").read_text(encoding="utf-8")
@@ -61,7 +61,7 @@ def test_set_keeps_comments_and_types(tmp_path: Path) -> None:
     assert "reconnect_s: 7" in text
     assert "allowed_user_ids: [" in text and "# users" in text
     again = cfg.ConfigFile(tmp_path / "config.yaml")
-    assert again.get("guard.enabled") is True
+    assert again.get("feature.enabled") is True
     assert again.get("discord.allowed_user_ids") == ["3"]
     assert again.get("segmenter.vad_threshold") == 0.6
 
@@ -85,7 +85,7 @@ def test_local_values_replace_defaults_and_take_the_changes(tmp_path: Path, capl
     with caplog.at_level("WARNING"):
         conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
     assert conf.get("server.reconnect_s") == 9                  # the local value
-    assert conf.get("guard.phrase") == "do it"                  # a default value
+    assert conf.get("feature.phrase") == "do it"                  # a default value
     assert conf.unknown_keys == ["old.key"] and "old.key" in caplog.text
     conf.set("discord.allowed_user_ids", ["3"])
     conf.set("segmenter.vad_threshold", 0.6)
@@ -102,13 +102,13 @@ def test_missing_local_file_is_made_at_the_first_change(tmp_path: Path) -> None:
     local = tmp_path / "state" / "config" / "local.yaml"
     conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
     assert conf.get("server.reconnect_s") == 5 and not local.exists()
-    conf.set("guard.enabled", True)
-    assert local.read_text(encoding="utf-8").strip() == "guard:\n  enabled: true"
+    conf.set("feature.enabled", True)
+    assert local.read_text(encoding="utf-8").strip() == "feature:\n  enabled: true"
 
 
 def test_validator_at_load(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError):
-        make_config(tmp_path, validators={"guard.phrase": cfg.one_of("go")})
+        make_config(tmp_path, validators={"feature.phrase": cfg.one_of("go")})
 
 
 def test_parse_value() -> None:

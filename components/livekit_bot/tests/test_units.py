@@ -116,20 +116,22 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     assert messages.cut(text="short") == "short"
     assert messages.welcome(conversation="livekit/owner", username="owner", load=3) == {
         "protocol": 1, "conversation": "livekit/owner", "username": "owner", "load": 3}
-    words = (SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700))
-    stored = HistoryEntry(front_end="livekit", user_id="u1", kind="reply", text="See `main.py`.", agent="claude",
+    words = (SpokenWord(start=0, end=3, text_start=0, text_end=3, start_ms=0, end_ms=200),
+             SpokenWord(start=4, end=8, text_start=5, text_end=16, start_ms=250, end_ms=700))
+    stored = HistoryEntry(front_end="livekit", user_id="u1", kind="reply", text="See `src/main.py`.", agent="claude",
                           language="en", spoken_text="See main.", spoken_words=words, id=7)
     assert messages.entry_item(entry=stored, entry_id=7, history=True) == {
-        "type": "entry", "id": 7, "kind": "reply", "text": "See `main.py`.", "original": None, "language": "en",
+        "type": "entry", "id": 7, "kind": "reply", "text": "See `src/main.py`.", "original": None, "language": "en",
         "notice_kind": None, "agent": "claude", "history": True, "spoken_text": "See main.",
-        "spoken_words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200},
-                         {"start": 4, "end": 9, "start_ms": 250, "end_ms": 700}]}
+        "spoken_words": [{"start": 0, "end": 3, "text_start": 0, "text_end": 3, "start_ms": 0, "end_ms": 200},
+                         {"start": 4, "end": 8, "text_start": 5, "text_end": 16, "start_ms": 250, "end_ms": 700}]}
     fresh = HistoryEntry(front_end="livekit", user_id="u1", kind="typed", text="run it", agent="claude")
     assert messages.entry_item(entry=fresh, entry_id=None, history=False) == {
         "type": "entry", "id": None, "kind": "typed", "text": "run it", "original": None, "language": None,
         "notice_kind": None, "agent": "claude", "history": False, "spoken_text": None, "spoken_words": None}
     assert messages.speech_timing_item(entry=7, words=words[:1]) == {
-        "type": "speech_timing", "entry": 7, "words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200}]}
+        "type": "speech_timing", "entry": 7,
+        "words": [{"start": 0, "end": 3, "text_start": 0, "text_end": 3, "start_ms": 0, "end_ms": 200}]}
     setting = UserSetting(name="agent", title="Agent", kind=SettingKind.CHOICE, value="claude", default="opencode",
                           is_default=False, values=(PermittedValue(value="claude", title="Claude"),))
     assert messages.settings_item(request="r1", settings=[setting]) == {

@@ -857,6 +857,10 @@ def test_a_reply_is_spoken_through_the_speech_filters_and_the_text_stays_for_the
                                                                       "github.com"]
         assert [(w.start_ms, w.end_ms) for w in reply.spoken_words][:4] == [(0, 100), (100, 200), (200, 300),
                                                                            (300, 400)]
+        # Each word maps to the text of the entry. The words of a replacement map to the whole replaced text. The fake
+        # voice keeps the punctuation in a word: "main." ends with the full stop after the removed parentheses.
+        assert [reply.text[w.text_start:w.text_end] for w in reply.spoken_words] == [
+            "reply", "to", "see", "src/main.py` (line 3).", "Push", "to", "https://github.com/npstash/x"]
         assert [(entry, [spoken[w.start:w.end] for w in words]) for entry, words in front.timings] == [
             (reply.id, ["reply", "to", "see", "main."]), (reply.id, ["Push", "to", "github.com"])]
         typed = [e for e in await conversation.last_entries(count=5) if e.kind == "typed"]
@@ -870,6 +874,8 @@ def test_a_reply_is_spoken_through_the_speech_filters_and_the_text_stays_for_the
         await wait_listening(conversation)
         assert front.spoken[0] == "en|reply to see src/main.py (line 3)."
         assert front.timings[0][0] == reply.id and len(front.timings[0][1]) == 6
+        assert [reply.text[w.text_start:w.text_end] for w in front.timings[0][1]] == [
+            "reply", "to", "see", "src/main.py", "(line", "3)."]
         again = await conversation.history.entry(
             front_end="livekit", user_id=conversation.user_id, entry_id=reply.id) \
             if conversation.history is not None else None

@@ -17,6 +17,7 @@ from typing import Protocol
 
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.pcm import Pcm
+from gustav_voice_code_voice_client.spoken_text import Source, SpokenText
 
 log = logs.get("feedback")
 
@@ -45,8 +46,8 @@ class Output:
     ``notice_kind``: the kind of a NOTICE of an agent.
     ``entry`` gives the ID of the history entry of the output, or None when the history store failed; it is
     None for an output without a history entry.
-    ``spoken_text``: the text that the speech filters made for the speech of a reply or a notice; None:
-    the channel ``voice`` speaks ``text``.
+    ``spoken``: the text that the speech filters made for the speech of a reply or a notice, with its map to
+    ``text``; None: the channel ``voice`` speaks ``text``.
     """
     kind: OutputKind
     text: str = ""
@@ -58,12 +59,21 @@ class Output:
     command_id: str | None = None
     agent: str = ""
     entry: asyncio.Future[int | None] | None = None
-    spoken_text: str | None = None
+    spoken: SpokenText | None = None
+
+    @property
+    def spoken_text(self) -> str | None:
+        """The text of the speech filters, or None."""
+        return None if self.spoken is None else self.spoken.text
 
     @property
     def speech_text(self) -> str:
         """The text that the channel ``voice`` speaks."""
-        return self.text if self.spoken_text is None else self.spoken_text
+        return self.text if self.spoken is None else self.spoken.text
+
+    def text_source(self, start: int, end: int) -> Source:
+        """The range of ``text`` that the characters ``start`` to ``end`` of ``speech_text`` come from."""
+        return (start, end) if self.spoken is None else self.spoken.source(start=start, end=end)
 
 
 class OutputChannel(Protocol):

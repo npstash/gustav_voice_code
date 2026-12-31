@@ -25,6 +25,7 @@ from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.schema import SCHEMA_UPDATES
 from gustav_voice_code_voice_client.speech import Engines, Speech, VoiceActivity, VoiceSynthesizer, sentence_parts
+from gustav_voice_code_voice_client.spoken_text import SpokenText
 from gustav_voice_code_voice_client.multilingual import WordFrequency
 from gustav_voice_code_voice_client.transcriber import AudioServiceTranscriber, Transcriber
 from gustav_voice_code_voice_client.user_settings import UserSettings
@@ -107,8 +108,7 @@ class SharedPart:
             release=release, refused=self.refused_logins, passwordless=PASSWORDLESS_FRONT_ENDS)
         self.user_settings = UserSettings(
             users=self.users, languages=self.languages, link=self.link, agents=self.agent_settings,
-            default_agent=lambda: self.values.get_str("agents.default"),
-            guard_phrase=lambda: self.values.get_str("guard.phrase"))
+            default_agent=lambda: self.values.get_str("agents.default"))
         self.web = WebServer(trusted_proxies=settings.trusted_proxies(conf=conf), refused=self.refused_logins)
         self._agent_log_listeners: list[AgentLogListener] = []
 
@@ -140,8 +140,9 @@ class SharedPart:
         """The language of the voice for a text: ``language``, or the first language with a voice."""
         return language if language in self.languages.voice_pairs else self.languages.languages[0]
 
-    def spoken_text(self, text: str, language: str, fallback: str) -> str:
-        """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS.
+    def spoken_text(self, text: str, language: str, fallback: str) -> SpokenText:
+        """The spoken text of a reply or a notice: the text after the speech filters of SPEECH_FILTERS, with its map
+        to ``text``.
 
         ``language``: the language of the text; ``fallback``: the language of the phrases when the language has
         no phrases, e.g. the current language of the conversation.

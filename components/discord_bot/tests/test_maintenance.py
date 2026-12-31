@@ -378,23 +378,34 @@ def test_model_plan(tmp_path: Path) -> None:
 
 def test_both_default_files_and_one_local_file(tmp_path: Path) -> None:
     local = tmp_path / "local.yaml"
-    local.write_text("discord:\n  typed_mode: voice\nguard:\n  enabled: true\n", encoding="utf-8")
+    local.write_text("discord:\n  typed_mode: voice\n  guard_enabled: true\n", encoding="utf-8")
     conf = bot_settings.load(local_path=local)
-    assert conf.get("discord.typed_mode") == "voice" and conf.get("guard.enabled") is True
-    assert conf.get("server.client_id") == "voice_code" and conf.get("watchdog.heartbeat_s") == 60
+    assert conf.get("discord.typed_mode") == "voice" and conf.get("discord.guard_enabled") is True
+    assert conf.get("server.client_id") == "voice_code" and conf.get("discord.watchdog.heartbeat_s") == 60
     assert conf.get("discord.bot_token") == {"system": "", "key": "token", "env": "GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN"}
-    conf.set("watchdog.voice_rejoin_s", 20)
+    conf.set("discord.watchdog.voice_rejoin_s", 20)
     text = local.read_text(encoding="utf-8")
     assert "voice_rejoin_s: 20" in text and "typed_mode: voice" in text
-    assert bot_settings.applies_at_restart("discord.guild_id") and not bot_settings.applies_at_restart("watchdog.x")
-    assert not bot_settings.applies_at_restart("guard.enabled") and bot_settings.applies_at_restart("server.url")
+    assert bot_settings.applies_at_restart("discord.guild_id")
+    assert not bot_settings.applies_at_restart("discord.watchdog.x")
+    assert not bot_settings.applies_at_restart("discord.guard_enabled") and bot_settings.applies_at_restart("server.url")
+    with pytest.raises(ConfigError, match="true or false"):
+        conf.set("discord.guard_enabled", "yes")
+
+
+def test_the_discord_guard_is_off_by_default_and_a_key_in_a_wrong_section_is_not_used(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text("discord:\n  heartbeat_s: 30\nserver:\n  guard_enabled: true\n", encoding="utf-8")
+    conf = bot_settings.load(local_path=local)
+    assert conf.get("discord.guard_enabled") is False and conf.get("discord.watchdog.heartbeat_s") == 60
+    assert conf.unknown_keys == ["discord.heartbeat_s", "server.guard_enabled"]
 
 
 def test_a_section_in_both_default_files_stops_the_load(tmp_path: Path) -> None:
     bot_path = tmp_path / "bot.yaml"
-    bot_path.write_text(bot_settings.CONFIG_FILE.read_text(encoding="utf-8") + "guard:\n  enabled: true\n",
+    bot_path.write_text(bot_settings.CONFIG_FILE.read_text(encoding="utf-8") + "server:\n  url: x\n",
                         encoding="utf-8")
-    with pytest.raises(ConfigError, match="the section guard is also in"):
+    with pytest.raises(ConfigError, match="the section server is also in"):
         bot_settings.load(local_path=None, bot_path=bot_path)
 
 

@@ -195,7 +195,7 @@ class Conversation:
         self._closed = False               # then no word times go to the front end
         self._started = False
         self._start_failed = False         # then each command is refused until the next start
-        self._guard_enabled: bool | None = None     # the guard of the connection; None: the configuration
+        self._guard_enabled = False                 # the guard of the connection, from its front end
         self._reply_terms: ReplyTerms | None = None     # the context terms of the prompt (REQ-022)
 
     # --- the user and its session -----------------------------------------------------------
@@ -305,13 +305,13 @@ class Conversation:
         log_capture.info("Connection of %s starts", self.key)
 
     def end_connection(self) -> None:
-        """The voice connection ends. The recording, a hold, the guard value and a replay end. The utterances that wait are
-        discarded. The conversation stays."""
+        """The voice connection ends. The recording, a hold and a replay end, and the guard is off. The utterances that
+        wait are discarded. The conversation stays."""
         if not self.connected:
             return
         self._drop_replay()
         self._voice.hold(active=False)
-        self._guard_enabled = None
+        self._guard_enabled = False
         self.connected = False
         self.reset_segmenters()
         for job in self._drain_jobs():
@@ -350,18 +350,17 @@ class Conversation:
 
     # --- guard -----------------------------------------------------------------------------
 
-    def set_guard(self, *, enabled: bool | None) -> None:
-        """Turn the guard of this connection on or off, from the next utterance. None: the value of the
-        configuration. The end of the connection clears the value."""
+    def set_guard(self, *, enabled: bool) -> None:
+        """Turn the guard of this connection on or off, from the next utterance. A connection starts with the guard
+        off. The end of the connection turns it off."""
         if enabled != self._guard_enabled:
-            log_transcription.info("Guard of %s: enabled %s", self.key,
-                                   "from the configuration" if enabled is None else enabled)
+            log_transcription.info("Guard of %s: enabled %s", self.key, enabled)
         self._guard_enabled = enabled
 
-    def _guard_values(self) -> tuple[bool, str]:
-        """The guard values that apply now: enabled, and the phrase of the user."""
-        enabled = self.values.get_bool("guard.enabled") if self._guard_enabled is None else self._guard_enabled
-        return enabled, self.shared.user_settings.guard_phrase(user_id=self.user_id)
+    @property
+    def guard_enabled(self) -> bool:
+        """The guard of this connection is on."""
+        return self._guard_enabled
 
     # --- replay ----------------------------------------------------------------------------
 
@@ -401,8 +400,7 @@ class Conversation:
         stored.set_result(entry.id)
         # The speech filters of now make the spoken text again from the text of the entry.
         output = Output(kind=OutputKind.REPLY, text=entry.text, language=language, agent=entry.agent, entry=stored,
-                        spoken_text=self.shared.spoken_text(text=entry.text, language=language,
-                                                            fallback=self.language))
+                        spoken=self.shared.spoken_text(text=entry.text, language=language, fallback=self.language))
         task = asyncio.get_running_loop().create_task(self.outputs.send(output, only=self._voice.id))
         self._replay = Replay(entry_id=entry_id, output=output, task=task)
         task.add_done_callback(self._replay_ended)
@@ -545,7 +543,7 @@ class Conversation:
         return Output(kind, text, language, mode=mode,
                       original=clean_text(text=original) if original is not None else None,
                       notice_kind=notice_kind, command_id=command_id, agent=self.agents.agent, entry=entry,
-                      spoken_text=spoken)
+                      spoken=spoken)
 
     # --- the times of the spoken words -------------------------------------------------------
 
@@ -769,9 +767,9 @@ class Conversation:
             self._discard_late(audio=audio, language=transcript.language, raw=raw, models=models, context=terms)
             return
         text = raw
-        guard_enabled, guard_phrase = self._guard_values()
-        if guard_enabled:
-            guarded = guard.apply(raw=raw, phrase=guard_phrase, fillers=self.shared.languages.all_fillers())
+        if self._guard_enabled:
+            guarded = guard.apply(raw=raw, phrase=self.shared.user_settings.guard_phrase(user_id=self.user_id),
+                                  fillers=self.shared.languages.all_fillers())
             if guarded is None:
                 # Like a dropped utterance: no sound, no message, no conversation entry.
                 log_transcription.debug("Discarded, no guard phrase: %s", raw)

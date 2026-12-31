@@ -1,5 +1,19 @@
 # Releases
 
+## 0.7.0 — 2026-12-31 — 2026d27675ba
+
+This version needs the app 0.9.0. An earlier app does not work with it: each `SpokenWord` has the new fields `text_start` and `text_end`. The configuration has no section `guard` and no section `watchdog` any more: a local value of these keys is not used. Move the values of `watchdog` into `discord.watchdog`.
+
+### Functional changes
+- REQ-021: the guard phrase has the default `^agent(?P<command>.*)`. The configuration has no guard phrase; each user sets the own guard phrase.
+- REQ-195: a connection starts with the guard off. When the app gives no value, the guard keeps the last value of the app in this connection.
+- REQ-197: each word of the spoken text has its place in the text of the entry. A word of a replacement has the whole replaced text, e.g. a code block, a path or a URL.
+- REQ-198: the words of the speech have the place of each word in the text of the entry.
+- REQ-208 is added: DISCORD_GUARD_ENABLED turns the guard of discord_bot on or off, with no restart.
+- gustav_voice_code, livekit_bot, room protocol: `SpokenWord` has the fields `text_start` and `text_end`. An attribute `voice_code.guard_enabled` with no value keeps the guard as it is.
+- gustav_voice_code, voice_client, API of voice_client: the guard of a connection is on or off; it starts off and reads no configuration.
+- gustav_voice_code, discord_bot, configuration: the keys `discord.guard_enabled` and `discord.watchdog` replace the sections `guard` and `watchdog`.
+
 ## 0.6.0 — 2026-12-28 — 4dd0f77fbf79
 
 This version needs a PostgreSQL database, the Agent Broker 0.2.0 and the app 0.7.0. An earlier app cannot log in. The version does not read the user store file, the history file or the state file of an earlier version: it starts with the account `admin` only.

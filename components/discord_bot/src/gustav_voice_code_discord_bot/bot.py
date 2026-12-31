@@ -251,11 +251,16 @@ class VoiceBot:
             voice.speech_while_working(speaker, mono)
 
     def _end(self, speaker: str, utterance: Utterance) -> None:
-        """End an utterance: it goes to the voice client."""
+        """End an utterance: it goes to the voice client, with the guard value of the configuration of now."""
         voice = self._active()
         if voice is None or voice.state not in RECORDING_STATES:
             return
+        self._apply_guard(voice=voice)
         voice.utterance(speaker, utterance)
+
+    def _apply_guard(self, voice: Conversation) -> None:
+        """Give DISCORD_GUARD_ENABLED to the conversation. The key applies at once: each utterance reads it."""
+        voice.set_guard(enabled=self.values.get_bool(bot_settings.GUARD_ENABLED_KEY))
 
     async def _segment_timer(self) -> None:
         """End an utterance when Discord sends no more frames of the speaker."""
@@ -418,6 +423,7 @@ class VoiceBot:
         except SessionEndedError:                       # the session ended during the join
             await self._leave_voice("the session ended")
             return False
+        self._apply_guard(voice=voice)
         await voice.listen_sound()
         return True
 
@@ -452,7 +458,7 @@ class VoiceBot:
     async def _voice_watchdog(self) -> None:
         """Join again after a lost connection, if an allowed user is still in the channel."""
         while True:
-            await asyncio.sleep(self.values.get_float("watchdog.voice_rejoin_s"))
+            await asyncio.sleep(self.values.get_float(bot_settings.VOICE_REJOIN_KEY))
             channel = self.bot.get_channel(self.values.get_int("discord.voice_channel_id"))
             if channel is None:
                 continue
@@ -469,7 +475,7 @@ class VoiceBot:
 
     async def _heartbeat(self) -> None:
         while True:
-            await asyncio.sleep(self.values.get_float("watchdog.heartbeat_s"))
+            await asyncio.sleep(self.values.get_float(bot_settings.HEARTBEAT_KEY))
             vc = self._vc
             log_watchdog.debug("Health: voice %s, agent %s, state %s, free memory %s MB",
                                "connected" if vc is not None and vc.is_connected() else "not connected",

@@ -115,7 +115,7 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
                                                                               path: str) -> None:
     async def scenario(rig: ConsoleRig) -> None:
         guest = rig.rig.user_id(GUEST)
-        fields = {"key": "guard.enabled", "value": "true", "component": "", "level": "ERROR", "agent": "claude",
+        fields = {"key": "accounts.password_refuse_username", "value": "false", "component": "", "level": "ERROR", "agent": "claude",
                   "action": "stop", "username": "new", "password": USER_PASSWORD, "administrator": "true",
                   "discord": "true", "user_id": guest, "confirm": GUEST, "deletion_id": "1"}
         stranger, browser = rig.browser(), await rig.logged_in()
@@ -128,7 +128,7 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
             answer = await browser.request("POST", path, form={**fields, **sent}, headers=headers)
             assert answer.status == 403, (sent, headers)
         client = rig.rig.client
-        assert client.conf.get("guard.enabled") is False and rig.restarts == []
+        assert client.conf.get("accounts.password_refuse_username") is True and rig.restarts == []
         assert [a.username for a in client.users.accounts()] == ["admin", GUEST, OWNER]
         assert not client.users.is_administrator(user_id=guest) and "Log out" in (await browser.get("/admin/users")).shown
 
@@ -143,7 +143,7 @@ def test_a_form_that_is_not_valid_is_refused(tmp_path: Path, store: CredentialSt
             assert (await browser.request("POST", "/admin/config/set", form=form)).status == 400
             assert (await browser.request("POST", "/admin/login", form=form)).status == 400
         assert (await browser.request("POST", "/admin/login", form={"username": OWNER})).status == 400
-        assert "The form has no field value." in (await browser.send("/admin/config/set", key="guard.enabled")).shown
+        assert "The form has no field value." in (await browser.send("/admin/config/set", key="accounts.password_refuse_username")).shown
         # A part of a page without a session: the whole page goes to the login.
         part = await rig.browser().request("GET", "/admin/commands/agents", headers={"HX-Request": "true"})
         assert (part.status, part.text, part.headers["HX-Redirect"]) == (200, "", "/admin/login")
@@ -172,15 +172,15 @@ def test_the_settings_show_their_values_and_take_a_change_and_the_default(tmp_pa
         page = await browser.get("/admin/config")
         for key, _ in conf.default_items():
             assert f"<code>{key}</code>" in page.text
-        answer = await browser.send("/admin/config/set", key="guard.enabled", value="true")
-        assert "guard.enabled is changed. The change applies now." in answer.shown
-        assert "guard.enabled is changed" not in (await browser.get("/admin/config")).shown       # one time
+        answer = await browser.send("/admin/config/set", key="accounts.password_refuse_username", value="false")
+        assert "accounts.password_refuse_username is changed. The change applies now." in answer.shown
+        assert "accounts.password_refuse_username is changed" not in (await browser.get("/admin/config")).shown       # one time
         answer = await browser.send("/admin/config/set", key="segmenter.silence_timeout_ms", value="2000")
         assert "The change applies after a restart." in answer.shown and "waits for a restart" in answer.shown
         await browser.send("/admin/config/set", key="debug.recording.users", value="owner\r\n guest \r\n\r\n")
         await browser.send("/admin/config/set", key="agents.models", value="opencode: provider/model")
         await browser.send("/admin/config/set", key="logging.levels.segmenter", value="DEBUG")
-        assert conf.get("guard.enabled") is True and conf.get("segmenter.silence_timeout_ms") == 2000
+        assert conf.get("accounts.password_refuse_username") is False and conf.get("segmenter.silence_timeout_ms") == 2000
         assert conf.get("debug.recording.users") == ["owner", "guest"]
         assert conf.get("agents.models") == {"opencode": "provider/model"}
         assert logs.levels_now(["segmenter"]) == {"segmenter": "DEBUG"}
@@ -200,7 +200,7 @@ def test_a_wrong_value_and_a_read_only_setting_change_nothing(tmp_path: Path, st
         conf, browser = rig.rig.client.conf, await rig.logged_in()
         before, saved = conf.items(), conf.path.read_text(encoding="utf-8")
         for key, value, reason in (
-                ("guard.enabled", "maybe", "not true or false"), ("guard.phrase", "(", "regular expression"),
+                ("accounts.password_refuse_username", "maybe", "not true or false"),
                 ("vad.model", "nothing", "not in the section models"), ("segmenter.vad_threshold", "5", ""),
                 ("agents.models", "- a", "give a mapping"), ("no.such.key", "x", "there is no such setting"),
                 ("agents", "x", "there is no such setting"),
