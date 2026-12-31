@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.client import VoiceClient
-from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials, SecretRef
-from gustav_voice_code_voice_client.frontend import RunningFrontEnd
+from gustav_voice_code_voice_client.credentials import CredentialStore, SecretRef
+from gustav_voice_code_web.settings import Web
 
 from . import settings as bot_settings
 from .connection import Connection
@@ -17,24 +17,26 @@ from .sdk import RoomServer
 
 log = logs.get("watchdog")
 
-NAME = "livekit"
+NAME = bot_settings.NAME
 
 
 class LivekitBot:
-    """The front end of the app. ``server`` is the room server."""
+    """The front end of the app. ``config``: the configuration of livekit_bot. ``web``: the web server and its login
+    path. ``server`` is the room server."""
 
-    def __init__(self, client: VoiceClient, creds: Credentials, store: CredentialStore, *,
-                 server: RoomServer | None = None):
+    def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, web: Web, store: CredentialStore,
+                 vault: str, *, server: RoomServer | None = None):
         # The token library and the SDK load only here: a process without this front end does not load them.
         from .login import LoginEndpoint
         from .rooms import RoomLink
         from .tokens import TokenMaker
 
         self.client = client
-        conf, values = client.conf, client.values
+        conf, values = config.conf, config.values
+        self.values = values
         key, secret = bot_settings.api_key(conf), bot_settings.api_secret(conf)
-        self.tokens = TokenMaker(api_key=store.get_secret(vault=creds.vault, system=key.system, key=key.key),
-                                 api_secret=store.get_secret(vault=creds.vault, system=secret.system, key=secret.key),
+        self.tokens = TokenMaker(api_key=store.get_secret(vault=vault, system=key.system, key=key.key),
+                                 api_secret=store.get_secret(vault=vault, system=secret.system, key=secret.key),
                                  ttl_s=values.get_float("livekit.token_ttl_s"))
         if server is None:
             from .livekit_sdk import LivekitServer
@@ -43,7 +45,7 @@ class LivekitBot:
         self.rooms = RoomLink(server=server, tokens=self.tokens, url=values.get_str("livekit.url"),
                               connection_of=self.connection_of, rejoin_s=values.get_float("livekit.rejoin_s"),
                               room_keep_s=values.get_float("livekit.room_keep_s"))
-        self.endpoint = LoginEndpoint(server=client.web, users=client.users, tokens=self.tokens,
+        self.endpoint = LoginEndpoint(server=web.server, logins=web.logins, users=client.users, tokens=self.tokens,
                                       public_url=values.get_str(bot_settings.PUBLIC_URL_KEY), join=self.rooms.join)
         self._ended: asyncio.Future[int] | None = None
         self._removals: set[asyncio.Task[None]] = set()
@@ -52,7 +54,7 @@ class LivekitBot:
         """The one connection object of a user. It stays for the life of the process."""
         if user_id not in self._connections:
             self._connections[user_id] = Connection(
-                user_id=user_id, client=self.client, history_load=self.client.values.get_int("history.load"),
+                user_id=user_id, client=self.client, history_load=self.values.get_int(bot_settings.HISTORY_LOAD_KEY),
                 touch=lambda: self.rooms.touch(user_id=user_id), on_session_lost=lambda: self._remove(user_id=user_id))
         return self._connections[user_id]
 
@@ -80,12 +82,10 @@ class LivekitStart:
     """The front end start of the front end of the app."""
 
     name = NAME
-    config_file: Path = bot_settings.CONFIG_FILE
     needs_web_server = True
-    validators: Mapping[str, cfg.Validator] = bot_settings.VALIDATORS
 
-    def applies_at_restart(self, key: str) -> bool | None:
-        return True if bot_settings.own_key(key=key) else None
+    def config(self, local_path: Path | None) -> cfg.ComponentConfig:
+        return bot_settings.config(local_path=local_path)
 
     def secret_refs(self, conf: cfg.ConfigFile) -> Sequence[SecretRef]:
         return [bot_settings.api_key(conf), bot_settings.api_secret(conf)]
@@ -93,8 +93,9 @@ class LivekitStart:
     def check(self, conf: cfg.ConfigFile) -> None:
         bot_settings.check(conf=conf)
 
-    def open(self, client: VoiceClient, creds: Credentials, store: CredentialStore) -> RunningFrontEnd:
-        return LivekitBot(client, creds, store)
+    def open(self, client: VoiceClient, config: cfg.ComponentConfig, web: Web, store: CredentialStore,
+             vault: str) -> LivekitBot:
+        return LivekitBot(client=client, config=config, web=web, store=store, vault=vault)
 
 
 __all__ = ["LivekitBot", "LivekitStart", "NAME"]

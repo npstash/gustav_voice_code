@@ -633,3 +633,18 @@
 - 20261228-28 Opus-5.6/Nestor 4dd0f77fbf79 The command New chat uses the current workspace, and New chat in… gives the workspaces of the user and a new one
 - 20261228-29 Nestor 4dd0f77fbf79 The recording is on for a list of usernames
 - 20261228-30 Nestor 4dd0f77fbf79 The Discord IDs have no default value; the host gives them, and a missing one stops the start of discord_bot
+- 20261231-01 Opus-5.5/Nestor 2026d27675ba Each spoken word has the range of its place in the original text of the entry; a word of a replacement has the whole replaced text, and a removed text has no word
+- 20261231-02 Nestor 2026d27675ba The guard on or off comes only from the front ends; a connection starts with the guard off, and an app that gives no value keeps the last value of the connection
+- 20261231-03 Nestor 2026d27675ba The default of the guard phrase belongs to the user settings; the service configuration has no guard keys
+- 20261231-04 Nestor 2026d27675ba discord_bot sets the guard of its conversation from its own configuration, with no restart
+- 20261231-05 Nestor b3417d601f6e Each component has its own configuration: its default file and its own local file in the configuration folder; no file is shared, local.yaml is not read, and a key in the file of another component is an unknown key
+- 20261231-06 Nestor b3417d601f6e The web server is the own component web in the same process; the console and the login endpoint of livekit_bot add their pages to it
+- 20261231-07 Nestor b3417d601f6e An item that more than one component uses belongs to process; the voice service keeps only what belongs to its core work
+- 20261231-08 Opus-5.5/Nestor b3417d601f6e web owns the trusted proxies; the address of a client comes from the web server
+- 20261231-09 Nestor b3417d601f6e web owns the limit of the failed logins and its keys; voice_client keeps the check of the account and of the password; the login endpoint and the console log in through the login path of web
+- 20261231-10 Opus-5.5/Nestor b3417d601f6e process owns the log levels; the console changes them through the configuration of process
+- 20261231-11 Opus-5.5/Nestor b3417d601f6e process owns the vault and the socket of the credential daemon, opens the one credential store and gives it to each component
+- 20261231-12 Opus-5.5/Nestor b3417d601f6e voice_client owns the model keys; process calls the check of the models of voice_client
+- 20261231-13 Opus-5.5/Nestor b3417d601f6e voice_client owns SILENCE_TIMEOUT; discord_bot uses it through voice_client
+- 20261231-14 Nestor b3417d601f6e Each component gives the console its configuration with its checks and its rule for a restart; the console changes a copy and gives it back; the component checks it and writes its own local file
+- 20261231-15 Nestor b3417d601f6e A key that only a front end reads belongs to the file of that front end

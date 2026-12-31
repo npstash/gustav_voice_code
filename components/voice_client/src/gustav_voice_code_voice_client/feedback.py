@@ -21,7 +21,7 @@ from gustav_voice_code_voice_client.jsontypes import JsonObject
 from gustav_voice_code_voice_client.outputs import Delivery, Output, OutputKind, Outputs
 from gustav_voice_code_voice_client.pcm import Pcm
 from gustav_voice_code_voice_client.speech import Speech
-from gustav_voice_code_voice_client.timing import SpokenWord
+from gustav_voice_code_voice_client.timing import SpokenWord, WordTime
 
 log = logs.get("feedback")
 
@@ -59,6 +59,13 @@ def sentences(text: str) -> list[str]:
 SentenceListener = Callable[[Output, Sequence[SpokenWord]], None]
 # The words of an output when its speech ends. False: a hold or a stop cut the speech, or it failed.
 SpokenListener = Callable[[Output, Sequence[SpokenWord], bool], None]
+
+
+def _spoken_word(output: Output, word: WordTime) -> SpokenWord:
+    """A word of the speech of an output, with the range of the text of the output that it comes from."""
+    text_start, text_end = output.text_source(start=word.start, end=word.end)
+    return SpokenWord(start=word.start, end=word.end, text_start=text_start, text_end=text_end,
+                      start_ms=word.start_ms, end_ms=word.end_ms)
 
 
 def _no_sentence(output: Output, words: Sequence[SpokenWord]) -> None:
@@ -222,7 +229,9 @@ class SpeechChannel:
                     async for speech in self._parts(sentence.text, language):
                         if held is not None:
                             queue(held)
-                        made.extend(word.shifted(characters=sentence.start, ms=elapsed_ms) for word in speech.words)
+                        made.extend(_spoken_word(output=output, word=word.shifted(characters=sentence.start,
+                                                                                  ms=elapsed_ms))
+                                    for word in speech.words)
                         elapsed_ms += round(duration_s(speech.pcm) * 1000)
                         held = speech.pcm
                     words.extend(made)

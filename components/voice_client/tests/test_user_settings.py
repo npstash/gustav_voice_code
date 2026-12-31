@@ -41,7 +41,7 @@ def test_the_list_gives_each_setting_with_its_values_and_its_default(tmp_path: P
         assert (pair.kind, pair.default) == (SettingKind.CHOICE, "pl-1")
         assert [v.value for v in pair.values] == ["pl-1", "pl-2", "pl-3", "pl-4"] and all(v.title for v in pair.values)
         phrase = named(settings, "guard_phrase")
-        assert (phrase.kind, phrase.values) == (SettingKind.TEXT, ())
+        assert (phrase.kind, phrase.values, phrase.default) == (SettingKind.TEXT, (), "^agent(?P<command>.*)")
         assert [v.value for v in named(settings, "agent").values] == ["claude", "opencode"]
         models = await rig.client.link.models(agent="claude")
         assert [v.value for v in named(settings, "model.claude").values] == [m.id for m in models.models]
@@ -81,7 +81,7 @@ def test_a_setting_applies_to_each_conversation_of_the_user_and_to_no_other_user
         await app.change_setting(name="guard_phrase", value="computer")
         for conversation in (app, guest):
             conversation.set_guard(enabled=True)
-            for text in ("computer, one", "Gustav, two"):
+            for text in ("computer, one", "Agent, two"):
                 assert conversation.utterance("7", spoken_utterance(text))
                 await wait_listening(conversation)
         assert [command["text"] for command in rig.broker.commands] == ["one", "two"]

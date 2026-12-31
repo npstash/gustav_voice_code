@@ -34,7 +34,8 @@ import pytest
 pytestmark = [pytest.mark.target, pytest.mark.target_livekit]
 rtc = pytest.importorskip("livekit.rtc")
 
-from fake_livekit import API_KEY, API_SECRET, USER_PASSWORD, load_with_bot  # noqa: E402
+from fake_livekit import API_KEY, API_SECRET, USER_PASSWORD, livekit_config  # noqa: E402
+from web_rig import make_web  # noqa: E402
 from maya_creds import CredentialStore  # noqa: E402
 from secrets_rig import CREDENTIALS  # noqa: E402
 from voice_rig import FakeVoices, make_rig, reply_script, until  # noqa: E402
@@ -185,18 +186,19 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
     async def scenario() -> None:
         server = Server(folder=tmp_path)
         await server.start()
-        rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script, load=load_with_bot, changes={
-            "livekit.url": URL, "livekit.public_url": URL, "livekit.rejoin_s": 2.0, "web.listen": ["127.0.0.1"], "web.port": WEB_PORT,
-            "livekit.room_keep_s": 600.0,           # the room stays in the list for the whole outage
-            "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
-            "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"}})
+        rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script)
+        config = livekit_config(tmp_path=tmp_path, changes={
+            "livekit.url": URL, "livekit.public_url": URL, "livekit.rejoin_s": 2.0,
+            "livekit.room_keep_s": 600.0})          # the room stays in the list for the whole outage
         logs.add_handler(logging.StreamHandler(sys.stderr))       # the log of the bot, for a failed run
         rig.client.voices = ToneVoices()
         await rig.account(username=OWNER)
         user_id = rig.user_id(username=OWNER)
         rig.client.sounds = {number: tone(rate=48000, seconds=SOUND_S) for number in (1, 2, 3)}
-        bot = LivekitBot(rig.client, CREDENTIALS, store)          # the room server of the SDK
-        await rig.client.web.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
+        web = make_web(tmp_path=tmp_path, users=rig.client.users, changes={"web.port": WEB_PORT})
+        bot = LivekitBot(client=rig.client, config=config, web=web, store=store,
+                         vault=CREDENTIALS.vault)                 # the room server of the SDK
+        await web.server.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
         running = asyncio.get_running_loop().create_task(bot.run())
         await asyncio.sleep(0.3)
         first, second, third = App(), App(), App()
@@ -304,6 +306,7 @@ def test_the_room_protocol_with_a_real_livekit_server(tmp_path: Path, store: Cre
                 await app.leave()
             await bot.stop()
             await running
+            await web.close()
             await rig.close()
             server.stop()
 
@@ -356,16 +359,15 @@ async def running_bot(tmp_path: Path, store: CredentialStore, voices: VoiceSynth
     """A LiveKit server and livekit_bot with the SDK. ``url``: the signalling for livekit_bot."""
     server = Server(folder=tmp_path)
     await server.start()
-    rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script, load=load_with_bot, changes={
-        "livekit.url": url, "livekit.public_url": URL, "web.listen": ["127.0.0.1"], "web.port": WEB_PORT,
-        "livekit.api_key": {"system": "Example LiveKit 01", "key": "api_key"},
-        "livekit.api_secret": {"system": "Example LiveKit 01", "key": "api_secret"}})
+    rig = await make_rig(tmp_path=tmp_path, store=store, script=reply_script)
+    config = livekit_config(tmp_path=tmp_path, changes={"livekit.url": url, "livekit.public_url": URL})
     logs.add_handler(logging.StreamHandler(sys.stderr))
     rig.client.voices = voices
     rig.client.sounds = {number: tone(rate=48000, seconds=SOUND_S) for number in (1, 2, 3)}
     await rig.account(username=OWNER)
-    bot = LivekitBot(rig.client, CREDENTIALS, store)
-    await rig.client.web.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
+    web = make_web(tmp_path=tmp_path, users=rig.client.users, changes={"web.port": WEB_PORT})
+    bot = LivekitBot(client=rig.client, config=config, web=web, store=store, vault=CREDENTIALS.vault)
+    await web.server.start(addresses=["127.0.0.1"], port=WEB_PORT, needed=True)
     running = asyncio.get_running_loop().create_task(bot.run())
     await asyncio.sleep(0.3)
     try:
@@ -373,6 +375,7 @@ async def running_bot(tmp_path: Path, store: CredentialStore, voices: VoiceSynth
     finally:
         await bot.stop()
         await running
+        await web.close()
         await rig.close()
         server.stop()
 

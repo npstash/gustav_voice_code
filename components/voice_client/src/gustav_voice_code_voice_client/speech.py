@@ -19,7 +19,7 @@ from gustav_voice_code_voice_client import logs
 from .languages import VoicePair
 from .multilingual import Span, SplitRules, WordFrequency, spans
 from .pcm import Pcm
-from .timing import SpokenWord
+from .timing import WordTime
 
 feedback_log = logs.get("feedback")
 
@@ -31,7 +31,7 @@ class Speech:
     """The speech of one text: its audio and its words. The positions of the words are in that text; the times
     are from the start of ``pcm``."""
     pcm: Pcm
-    words: tuple[SpokenWord, ...] = ()
+    words: tuple[WordTime, ...] = ()
 
     def shifted(self, *, characters: int, ms: int) -> Speech:
         """The same speech as a part of a longer text and of a longer speech."""

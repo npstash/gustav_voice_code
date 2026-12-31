@@ -115,7 +115,7 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
                                                                               path: str) -> None:
     async def scenario(rig: ConsoleRig) -> None:
         guest = rig.rig.user_id(GUEST)
-        fields = {"key": "guard.enabled", "value": "true", "component": "", "level": "ERROR", "agent": "claude",
+        fields = {"owner": "voice_client", "key": "accounts.password_refuse_username", "value": "false", "component": "", "level": "ERROR", "agent": "claude",
                   "action": "stop", "username": "new", "password": USER_PASSWORD, "administrator": "true",
                   "discord": "true", "user_id": guest, "confirm": GUEST, "deletion_id": "1"}
         stranger, browser = rig.browser(), await rig.logged_in()
@@ -128,7 +128,7 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
             answer = await browser.request("POST", path, form={**fields, **sent}, headers=headers)
             assert answer.status == 403, (sent, headers)
         client = rig.rig.client
-        assert client.conf.get("guard.enabled") is False and rig.restarts == []
+        assert client.conf.get("accounts.password_refuse_username") is True and rig.restarts == []
         assert [a.username for a in client.users.accounts()] == ["admin", GUEST, OWNER]
         assert not client.users.is_administrator(user_id=guest) and "Log out" in (await browser.get("/admin/users")).shown
 
@@ -143,7 +143,7 @@ def test_a_form_that_is_not_valid_is_refused(tmp_path: Path, store: CredentialSt
             assert (await browser.request("POST", "/admin/config/set", form=form)).status == 400
             assert (await browser.request("POST", "/admin/login", form=form)).status == 400
         assert (await browser.request("POST", "/admin/login", form={"username": OWNER})).status == 400
-        assert "The form has no field value." in (await browser.send("/admin/config/set", key="guard.enabled")).shown
+        assert "The form has no field value." in (await browser.send("/admin/config/set", owner="voice_client", key="accounts.password_refuse_username")).shown
         # A part of a page without a session: the whole page goes to the login.
         part = await rig.browser().request("GET", "/admin/commands/agents", headers={"HX-Request": "true"})
         assert (part.status, part.text, part.headers["HX-Redirect"]) == (200, "", "/admin/login")
@@ -170,27 +170,41 @@ def test_the_settings_show_their_values_and_take_a_change_and_the_default(tmp_pa
     async def scenario(rig: ConsoleRig) -> None:
         conf, browser = rig.rig.client.conf, await rig.logged_in()
         page = await browser.get("/admin/config")
-        for key, _ in conf.default_items():
-            assert f"<code>{key}</code>" in page.text
-        answer = await browser.send("/admin/config/set", key="guard.enabled", value="true")
-        assert "guard.enabled is changed. The change applies now." in answer.shown
-        assert "guard.enabled is changed" not in (await browser.get("/admin/config")).shown       # one time
-        answer = await browser.send("/admin/config/set", key="segmenter.silence_timeout_ms", value="2000")
+        for config in rig.configs.values():
+            for key, _ in config.conf.default_items():
+                assert f"<code>{key}</code>" in page.text
+        assert "voice_client: segmenter" in page.shown and "process: logging" in page.shown
+        assert "web: login web.yaml" in page.shown and "console: console console.yaml" in page.shown
+        answer = await browser.send("/admin/config/set", owner="voice_client", key="accounts.password_refuse_username", value="false")
+        assert "accounts.password_refuse_username of voice_client is changed. The change applies now." in answer.shown
+        assert "accounts.password_refuse_username of voice_client is changed" not in (await browser.get("/admin/config")).shown  # one time
+        answer = await browser.send("/admin/config/set", owner="voice_client", key="segmenter.silence_timeout_ms", value="2000")
         assert "The change applies after a restart." in answer.shown and "waits for a restart" in answer.shown
-        await browser.send("/admin/config/set", key="debug.recording.users", value="owner\r\n guest \r\n\r\n")
-        await browser.send("/admin/config/set", key="agents.models", value="opencode: provider/model")
-        await browser.send("/admin/config/set", key="logging.levels.segmenter", value="DEBUG")
-        assert conf.get("guard.enabled") is True and conf.get("segmenter.silence_timeout_ms") == 2000
+        await browser.send("/admin/config/set", owner="voice_client", key="debug.recording.users", value="owner\r\n guest \r\n\r\n")
+        await browser.send("/admin/config/set", owner="voice_client", key="agents.models", value="opencode: provider/model")
+        await browser.send("/admin/config/set", owner="process", key="logging.levels.segmenter", value="DEBUG")
+        assert conf.get("accounts.password_refuse_username") is False and conf.get("segmenter.silence_timeout_ms") == 2000
         assert conf.get("debug.recording.users") == ["owner", "guest"]
         assert conf.get("agents.models") == {"opencode": "provider/model"}
         assert logs.levels_now(["segmenter"]) == {"segmenter": "DEBUG"}
-        answer = await browser.send("/admin/config/reset", key="segmenter.silence_timeout_ms")
+        answer = await browser.send("/admin/config/reset", owner="voice_client", key="segmenter.silence_timeout_ms")
         assert "Changed settings that wait for a restart: 1." in answer.shown          # agents.models
         assert conf.get("segmenter.silence_timeout_ms") == 1500
-        await browser.send("/admin/config/reset", key="logging.levels.segmenter")
+        await browser.send("/admin/config/reset", owner="process", key="logging.levels.segmenter")
         assert logs.levels_now(["segmenter"]) == {"segmenter": "INFO"}
         saved = conf.path.read_text(encoding="utf-8")
         assert "provider/model" in saved and "silence_timeout_ms: 1500" in saved
+        # Each change goes only into the file of its component.
+        assert "segmenter: DEBUG" not in saved and "segmenter" not in (tmp_path / "process.yaml").read_text(
+            encoding="utf-8")
+        answer = await browser.send("/admin/config/set", owner="web", key="login.attempts_max", value="9")
+        assert "login.attempts_max of web is changed. The change applies after a restart." in answer.shown
+        assert "attempts_max: 9" in (tmp_path / "web.yaml").read_text(encoding="utf-8")
+        assert "attempts_max" not in conf.path.read_text(encoding="utf-8")
+        assert "there is no such component" in (await browser.send(
+            "/admin/config/set", owner="other", key="login.attempts_max", value="9")).shown
+        assert "there is no such setting" in (await browser.send(
+            "/admin/config/set", owner="voice_client", key="login.attempts_max", value="9")).shown
 
     run(tmp_path, store, scenario)
 
@@ -200,19 +214,20 @@ def test_a_wrong_value_and_a_read_only_setting_change_nothing(tmp_path: Path, st
         conf, browser = rig.rig.client.conf, await rig.logged_in()
         before, saved = conf.items(), conf.path.read_text(encoding="utf-8")
         for key, value, reason in (
-                ("guard.enabled", "maybe", "not true or false"), ("guard.phrase", "(", "regular expression"),
+                ("accounts.password_refuse_username", "maybe", "not true or false"),
                 ("vad.model", "nothing", "not in the section models"), ("segmenter.vad_threshold", "5", ""),
                 ("agents.models", "- a", "give a mapping"), ("no.such.key", "x", "there is no such setting"),
                 ("agents", "x", "there is no such setting"),
                 *((key, "x", "cannot change this setting") for key in (
-                    "database.host", "web.port", "web.trusted_proxies", "credentials.vault",
+                    "database.host", "web.port", "web.trusted_proxies",
                     "credentials.secrets.broker_password.system", "host_models"))):
-            answer = await browser.send("/admin/config/set", key=key, value=value)
+            owner = "web" if key.startswith("web.") else "voice_client"
+            answer = await browser.send("/admin/config/set", owner=owner, key=key, value=value)
             assert 'role="alert"' in answer.text and reason in answer.shown, key
-        assert "cannot change" in (await browser.send("/admin/config/reset", key="database.host")).shown
+        assert "cannot change" in (await browser.send("/admin/config/reset", owner="voice_client", key="database.host")).shown
         assert conf.items() == before and conf.path.read_text(encoding="utf-8") == saved
         page = await browser.get("/admin/config")
-        for key in ("database.host", "web.port", "credentials.vault"):
+        for key in ("database.host", "web.port", "credentials.secrets.hf_token"):
             assert f'name="key" value="{key}"' not in page.text
 
     run(tmp_path, store, scenario)
@@ -222,7 +237,7 @@ def test_a_value_is_text_in_the_page_and_not_html(tmp_path: Path, store: Credent
     async def scenario(rig: ConsoleRig) -> None:
         browser = await rig.logged_in()
         text = "</textarea><script>alert(1)</script>"
-        page = await browser.send("/admin/config/set", key="agents.system_prompt", value=f"{text}\nline 2")
+        page = await browser.send("/admin/config/set", owner="voice_client", key="agents.system_prompt", value=f"{text}\nline 2")
         assert rig.rig.client.conf.get("agents.system_prompt") == f"{text}\nline 2"
         assert "<script>alert" not in page.text and "&lt;script&gt;alert(1)" in page.text
 
@@ -266,7 +281,8 @@ def test_the_commands_control_the_agents_the_log_levels_and_the_restart(tmp_path
         assert logs.levels_now(["segmenter", "feedback"]) == {"segmenter": "DEBUG", "feedback": "INFO"}
         await browser.send("/admin/commands/level", component="", level="WARNING")
         assert set(logs.levels_now(["segmenter", "feedback", "watchdog"]).values()) == {"WARNING"}
-        assert rig.rig.client.conf.get("logging.levels.feedback") == "WARNING"
+        assert rig.configs["process"].conf.get("logging.levels.feedback") == "WARNING"
+        assert "feedback: WARNING" in (tmp_path / "process.yaml").read_text(encoding="utf-8")
         for component, level in (("segmenter", "LOUD"), ("other", "INFO")):
             assert 'role="alert"' in (await browser.send("/admin/commands/level", component=component, level=level)).text
         assert rig.restarts == []
@@ -387,8 +403,8 @@ def test_the_log_has_each_login_and_change_and_no_password(tmp_path: Path, store
         try:
             browser = await rig.logged_in()
             guest = rig.rig.user_id(GUEST)
-            await browser.send("/admin/config/set", key="agents.system_prompt", value="hunter2")
-            await browser.send("/admin/config/reset", key="agents.system_prompt")
+            await browser.send("/admin/config/set", owner="voice_client", key="agents.system_prompt", value="hunter2")
+            await browser.send("/admin/config/reset", owner="voice_client", key="agents.system_prompt")
             await browser.send("/admin/commands/agent", agent="claude", action="restart")
             await browser.send("/admin/commands/level", component="", level="INFO")
             await browser.send("/admin/users/add", username="new", password="hunter2-hunter2", administrator="true",
@@ -405,7 +421,8 @@ def test_the_log_has_each_login_and_change_and_no_password(tmp_path: Path, store
             logging.getLogger(logs.ROOT).removeHandler(collector)
         assert f"INFO Login of {OWNER} at console" in collector.lines
         assert [line.removeprefix(f"INFO Console: {OWNER}: ") for line in collector.lines if "Console: " in line] == [
-            "set: agents.system_prompt", "set back to the default: agents.system_prompt", "restart: the agent claude",
+            "set: agents.system_prompt of voice_client", "set back to the default: agents.system_prompt of voice_client",
+            "restart: the agent claude",
             "log level INFO: all components", "add: the user new", "set the type administrator: the user guest",
             "Discord flag on: the user guest", "set the password: the user guest", "end the sessions: the user guest",
             "delete: the user guest", "restart: the service"]

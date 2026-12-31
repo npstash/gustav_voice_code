@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustav-voice-code-admin-console"
-version = "0.6.0"
+version = "0.7.0"
 description = "The administration console of gustav_voice_code: web pages for the service and the users."
 requires-python = ">=3.12"
 dependencies = [

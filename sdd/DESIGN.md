@@ -22,7 +22,7 @@
 | D-02 | AC-01, AC-02 |
 | D-03 | AC-04 |
 | D-04 | 5.2, 5.5, KF-05 |
-| D-07 | 5.5, 6.1, KF-12, 9.5 |
+| D-07 | 5.5, 5.6, 6.1, KF-12, 9.5 |
 | D-08 | 8.1, 8.7, 8.8, KF-16 |
 | D-09 | 5.1, 6.1 |
 | D-10 | 8.5, 8.8, 9.4 |
@@ -186,7 +186,7 @@ flowchart TD
 - **PostgreSQL:** The database server of the deployment. It holds one database of the voice client, with the accounts, the user settings, the agent sessions and the history (section 8.7).
 - **Hugging Face:** The source of the voices and of the voice activity detection model.
 - **Credential daemon:** The vaultkeeper daemon of maya-creds on the host. It gives the granted secrets of the vault through the socket CREDENTIALS_SOCKET (section 8.5).
-- **Vault:** The secrets of the voice client, in the vault VAULT of maya-creds. The local configuration of the host names it.
+- **Vault:** The secrets of the voice client, in the vault VAULT of maya-creds. The local file of process on the host names it.
 - **Docker engine:** Starts and restarts the container with the restart policy of the Compose file.
 
 ## 4. Containers (C4 level 2)
@@ -204,7 +204,7 @@ flowchart TD
     PG[("PostgreSQL<br/><i>external system</i>")]
     BRW["Web browser<br/><i>external system</i>"]
     subgraph S["Voice Code"]
-        VC["gustav_voice_code<br/><i>Python, Pycord, LiveKit SDK, Piper, Silero, client library of the Agent Broker</i><br/>components process, voice_client, discord_bot, livekit_bot and admin_console"]
+        VC["gustav_voice_code<br/><i>Python, Pycord, LiveKit SDK, Piper, Silero, client library of the Agent Broker</i><br/>components process, voice_client, web, discord_bot, livekit_bot and admin_console"]
     end
     DK["Docker engine<br/><i>Compose, restart policy</i>"]
 
@@ -229,7 +229,7 @@ flowchart TD
 
 | Container | Technology | Responsibility | Folders |
 | --- | --- | --- | --- |
-| gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, psycopg, Jinja2, htmx, client library of the Agent Broker | One process with five components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output and the history. It has the accounts, the user sessions, the user settings and the web server. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. admin_console gives the console. | `components/process`, `components/voice_client`, `components/discord_bot`, `components/livekit_bot`, `components/admin_console` |
+| gustav_voice_code | Python, Pycord, LiveKit Python SDK, Piper, Silero VAD, aiohttp, psycopg, Jinja2, htmx, client library of the Agent Broker | One process with six components. process starts the process and the front ends. voice_client does the voice work for each conversation. It has the segmenter helper, the call to the audio service, the owner check and the guard. It has the agent selection, the commands, the speech output and the history. It has the accounts, the user sessions and the user settings. web has the web server and the limit of the failed logins. discord_bot connects Discord to the API of voice_client. livekit_bot connects the app to the API of voice_client through the LiveKit server. admin_console gives the console. | `components/process`, `components/voice_client`, `components/web`, `components/discord_bot`, `components/livekit_bot`, `components/admin_console` |
 
 - The code of the container is Python: one package for each component, in `components/<component>/src/`.
 - The container runs on the target machine in two Docker networks: `gustav`, the network of the gustav services, and `edge`, the network of the reverse proxy.
@@ -238,15 +238,18 @@ flowchart TD
 
 ## 5. Components (C4 level 3)
 
-The project has five components in one container and one process:
+The project has six components in one container and one process:
 
-- process (`components/process`): the start of the process. It loads the configuration and the secrets one time and makes the voice client. It starts the web server with the console, and each front end that the configuration turns on (section 5.4).
+- process (`components/process`): the start of the process. It loads the configuration of each component, opens the credential store one time, sets up the logs and makes the voice client. It starts the web server with the console, and each front end that the configuration turns on (section 5.4). It owns what the components share: the front ends that are on, the log levels and the credential store.
 - voice_client (`components/voice_client`): the voice client. Its API has no dependency on a front end. Another program can use each function of the voice client through this API (section 6.2.1).
+- web (`components/web`): the one web server of the process, and the login path with the limit of the failed logins (section 5.6).
 - discord_bot (`components/discord_bot`): the Discord front end. It connects Discord to the API of voice_client. It holds no function of the voice client.
 - livekit_bot (`components/livekit_bot`): the front end of the app. It connects the LiveKit rooms and the login endpoint to the API of voice_client. It holds no function of the voice client.
 - admin_console (`components/admin_console`): the web pages of the console. It uses the shared API of voice_client (section 5.5).
 
-process depends on each other component. Each front end and admin_console depend on voice_client only. voice_client depends on no other component. The packages are `gustav_voice_code_process`, `gustav_voice_code_voice_client`, `gustav_voice_code_discord_bot`, `gustav_voice_code_livekit_bot` and `gustav_voice_code_admin_console`.
+process depends on each other component. web depends on voice_client. livekit_bot and admin_console depend on voice_client and web. discord_bot depends on voice_client only. voice_client depends on no other component. The packages are `gustav_voice_code_process`, `gustav_voice_code_voice_client`, `gustav_voice_code_web`, `gustav_voice_code_discord_bot`, `gustav_voice_code_livekit_bot` and `gustav_voice_code_admin_console`.
+
+Each component has its own configuration: its committed default file and its own local file (section 8.4). A component reads and writes only its own files.
 
 ```mermaid
 flowchart TD
@@ -256,12 +259,17 @@ flowchart TD
         LB["livekit_bot"]
         AC["admin_console"]
         VC["voice_client"]
+        WB["web"]
     end
-    P -->|makes, restart| AC
-    AC -->|shared API, web server| VC
-    P -->|front end start| DB
-    P -->|front end start| LB
+    P -->|makes, configurations, restart| AC
+    AC -->|shared API| VC
+    AC -->|routes, login path| WB
+    P -->|front end start, configuration| DB
+    P -->|front end start, configuration, web server| LB
+    LB -->|route, login path| WB
     P -->|configuration, models, start, stop| VC
+    P -->|configuration, start, stop| WB
+    WB -->|password check, user session| VC
     DB -->|API of voice_client| VC
     LB -->|API of voice_client| VC
 ```
@@ -280,8 +288,8 @@ flowchart TD
     K["Credential daemon"]
     PG[("PostgreSQL")]
     AC["admin_console"]
+    WB["web<br/><i>section 5.6</i>"]
     subgraph VC["voice_client"]
-        FRO["frontend<br/><i>protocols FrontEndStart and RunningFrontEnd</i>"]
         subgraph SH["shared part"]
             API["shared API<br/><i>client, shared, section 6.2.1</i>"]
             SPE["speech<br/><i>interfaces of the engines, parts of a sentence</i>"]
@@ -289,9 +297,8 @@ flowchart TD
             ML["multilingual<br/><i>wordfreq</i>"]
             TRN["transcriber<br/><i>provider, HTTP</i>"]
             BL["broker link<br/><i>broker client, broker stream, agent control</i>"]
-            USR["users<br/><i>accounts, passwords, user sessions, login limit</i>"]
+            USR["users<br/><i>accounts, passwords, user sessions</i>"]
             UST["user settings"]
-            WEB["web server<br/><i>aiohttp, client address</i>"]
             STF["conversation state"]
             HS["history store"]
             DBA["database<br/><i>psycopg, schema updates</i>"]
@@ -313,17 +320,15 @@ flowchart TD
         end
     end
 
-    P -->|front end start| FRO
-    FE -.->|implements| FRO
     P -->|load the models, start, stop| API
     P --> DL
     P --> INF
     FE -->|open a conversation, status| API
-    FE -->|login, password change| USR
-    AC -->|configuration, agents, status| API
-    AC -->|login, accounts| USR
-    AC -->|routes| WEB
-    FE -->|routes| WEB
+    FE -->|login without a password, password change| USR
+    AC -->|agents, status| API
+    AC -->|accounts| USR
+    WB -->|password check of a login| USR
+    USR -->|count of a wrong current password| WB
     API -->|user session| USR
     USR -->|accounts| DBA
     UST -->|values| USR
@@ -377,25 +382,23 @@ Shared part:
 | shared API (`client`, `shared`) | The class of the shared part (section 6.2.1). Opens and gives the conversations by their keys. Loads the models one time. Gives the log lines of the agents to its listeners, the status and the configuration. Removes the data of a deleted user outside the database (REQ-204). `shared` holds what the conversations use together; `client` adds the conversations, the cleanup and the start of a process. |
 | `speech` | The interfaces of the engines (`VoiceSynthesizer`, `VoiceActivity`), the set `Engines` of a process and the parts of the speech of a sentence, each with the times of its words (REQ-198). It loads no audio library: the tests give fake engines. |
 | `timing` | The times of the spoken words (REQ-198): their positions in the spoken text and their times in the speech; the estimate for a voice without times; their JSON form. |
-| `frontend` | The protocols `FrontEndStart` and `RunningFrontEnd`: what a front end gives to process (section 5.4). |
 | `transcriber` | Sends each utterance to the audio service with HTTP (REQ-020, REQ-022, REQ-023). Behind the interface `Transcriber`; tests give a fake. One for all conversations. |
 | `engines` | Piper (speech) and Silero (voice activity detection), each behind an interface of `speech`. Only this module and `sounds` load the audio libraries. Loads all models at start (REQ-006). Speaks a sentence with parts in other languages (REQ-154). Gives the time of each spoken word from the alignment of the voice (REQ-198). The conversations share the loaded models and the one speech worker. |
 | `multilingual` | Finds the parts of a sentence in another language, by the word frequencies of each language (REQ-154). Behind the interface `WordFrequency`; tests give a fake. |
 | broker link (`agent_client`, class `BrokerLink`) | The one broker client of the process and the broker stream. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent (REQ-153, REQ-066). Lists the models of an agent and the workspaces of a user. Requests the deletion of a user at each agent; lists and drops the open deletions (REQ-204). Gives the `log` events of the agents to the listeners of the shared part and to the conversations, and the `lifecycle` notices to the conversations of that agent. |
 | `database` (`database`, `schema`) | The connection to the database and its transactions. Waits for the database at the start and applies the missing schema updates (section 8.7). Tells its users when the database does not answer. |
-| `users` (`users`, `accounts`, `passwords`, `login_limit`) | The accounts, the logins and the user sessions (section 8.8, REQ-168, REQ-201, REQ-203, REQ-204). `accounts` reads and writes the accounts and the user settings in the database. `passwords` makes and checks the hashes and holds the password policy. `login_limit` counts the failed logins and limits their log lines (REQ-170). |
+| `users` (`users`, `accounts`, `passwords`) | The accounts, the logins and the user sessions (section 8.8, REQ-168, REQ-201, REQ-203, REQ-204). `accounts` reads and writes the accounts and the user settings in the database. `passwords` makes and checks the hashes and holds the password policy. The check of a password tells a wrong password apart from each other refusal. The limit of the failed logins is in web (section 5.6); a wrong current password at a change of the own password counts there. |
 | `user_settings` | The user settings: the list with the permitted values, the change, and the value that applies (REQ-202). |
-| web server (`web`, `addresses`) | The one web server of the process (section 6.1). livekit_bot and admin_console give it their routes. It limits the size and the time of a request. `addresses` gives the address of a client: the sender of the connection, or the client that a trusted proxy names. |
 | `state` | The stored state of the conversations (section 8.1). Reads the entry of a conversation and writes only that entry. |
 | `history` | The history store of all conversations in the database (section 8.7). Adds an entry, reads the last entries of a conversation, deletes old entries (REQ-183 to REQ-185). |
 | `sounds` | Makes sounds 1 and 2 in code. |
 | `plan` | Gives the model folders and files of each stage and language (REQ-006, REQ-077). |
 | `downloader` | Downloads the model files from Hugging Face repositories at fixed revisions, or from URLs. Copies the model files of the host from their paths. Marks each completed file (REQ-077). |
-| `settings` | The configuration keys of voice_client: validators, keys that apply at once (section 8.4). Loads the default file of voice_client and the default files of the other components. |
+| `settings` | The configuration of voice_client: its keys, their validators, the keys that apply at once and the check of the models (section 8.4). Loads the default file of voice_client and its local file `voice_client.yaml`. |
 | `pcm` | The audio type of the API: mono 16-bit PCM with its sample rate. |
 | `resample` | Converts the parts of one output to the one sample rate of a front end, with soxr. One resampler for each output. A part with another rate starts a new resampler after the rest of the one before. The front ends use it; the voice client does not. |
-| `config` | Reads the default values and the local values (YAML) and merges them. Writes changes only to the local file and keeps its comments. Checks the types and the validators. |
-| `credentials` | Makes the one credential store of maya-creds of the process and preloads each configured secret at the start (section 8.5). Gives a secret by its name. |
+| `config` | The configuration of one component: reads its default values and its local values (YAML). Writes changes only to its local file and keeps its comments. Checks the types and the validators. Gives the console a copy to change; the component checks the changed copy and writes its own local file. Each component uses it. |
+| `credentials` | The secret references of voice_client. Makes the credential store of maya-creds for process, and preloads the secrets that process gives (section 8.5). |
 | `logs` | Log lines with time, level, component and message. Each record is one line: a line break in a message is written as the two characters `\n`; a traceback keeps its lines. The log file gets all levels. One level for each component selects the lines that go out. Log file rotation. |
 | `gitinfo` | Uptime, git commit and free memory for the status. The version for the start line. |
 | `tls` | The TLS context for the connections to public services: the downloader and discord_bot use it (section 9.2). |
@@ -412,7 +415,7 @@ Conversation part:
 | agent selection (`agent_client`, class `AgentClient`) | The current agent of the conversation, its agent session of each agent and its current agent chat (REQ-140 to REQ-142, REQ-160, REQ-188, REQ-189, REQ-196). The session client and its stream. Commands and their delivery (REQ-027). The streams. |
 | `commands` | The list of the commands of the conversation and their handlers (UI-02, REQ-178). It acts on the agent selection of the conversation and on the user settings. |
 | `feedback` | Spoken output as a stream of parts with PREBUFFER (REQ-034), status cues and spoken messages (REQ-033 to REQ-044). Gives the parts of its speech to the shared speech worker. Gives the speech to the front end. Gives the times of the words of each sentence and of the whole speech (REQ-198). Drops the speech of the conversation during a hold (REQ-190). |
-| speech filters (`speech_filters`) | Make the spoken text of a reply or a notice (REQ-197): one module for each filter of SPEECH_FILTERS behind one interface, and the pipeline of the configured filters. The pipeline knows the language of the text and the phrases of section 8.3. |
+| speech filters (`speech_filters`) | Make the spoken text of a reply or a notice (REQ-197): one module for each filter of SPEECH_FILTERS behind one interface, and the pipeline of the configured filters. The pipeline knows the language of the text and the phrases of section 8.3. Each filter keeps the map from each character of the spoken text to the characters of the text of the entry that it comes from. |
 | `outputs` | The output channels of the conversation (section 6.2.1). |
 | `recording` | Makes the recordings of the conversation for debugging: the audio of each utterance and a transcript (REQ-155 to REQ-158). The shared part deletes old recordings. |
 
@@ -449,10 +452,10 @@ Speech output:
 - One speech worker thread makes all speech of all conversations, one part at a time. A part is the speech of a sentence, or of one span of a sentence with the method `split` (REQ-154).
 - The worker takes the parts from one queue in the order of their arrival. A conversation puts its next part into the queue only after its part before is made. Thus the parts of two conversations alternate.
 - A conversation waits while the worker makes a part of another conversation. Thus its first speech can start later than REPLY_TO_SPEECH_MAX (0.25 s) while another conversation makes speech. QAS-002 applies only without such concurrent speech.
-- The pipeline makes the spoken text of a reply and of a notice with the speech filters of SPEECH_FILTERS when the output comes (REQ-197). The output carries the text of the agent and the spoken text. The channel `voice` speaks the spoken text; each other channel uses the text of the agent. A replay makes the spoken text again from the text of the entry.
+- The pipeline makes the spoken text of a reply and of a notice with the speech filters of SPEECH_FILTERS when the output comes (REQ-197). The output carries the text of the agent and the spoken text with its map to the text of the agent. The channel `voice` speaks the spoken text; each other channel uses the text of the agent. A replay makes the spoken text again from the text of the entry.
 - The channel `voice` cuts the spoken text into sentences and gives the parts of each sentence to the speech worker, in order. A part enters the buffer only when it is complete. The channel starts the stream to the front end when the buffer holds at least PREBUFFER (1000 ms), or when all parts are made. The worker makes the next parts while the stream plays (REQ-034).
 - The front end plays the parts of one output as one stream. The output lock of the conversation stays with one output until the playback of its last part ends.
-- Each part has the times of its words (REQ-198): the positions of each word in the text of its sentence, and its start and its end in the audio of the part. The voice gives the time of each sound of the speech; `engines` joins the sounds into words and accounts for the silence that it cuts from a part of the method `split`. A voice without times, or a text whose sounds do not agree with its words, gives estimated times: the length of the speech split over the words by their character counts. The channel `voice` moves the positions to the whole spoken text and the times to the start of the speech of the output: the sum of the lengths of the parts before, which hold the pauses between the sentences. It gives the words of each sentence to the pipeline when the sentence is made, before the sentence enters the buffer, and the words of all parts that were made when the playback ends or a hold or a stop cuts it.
+- Each part has the times of its words (REQ-198): the positions of each word in the text of its sentence, and its start and its end in the audio of the part. The voice gives the time of each sound of the speech; `engines` joins the sounds into words and accounts for the silence that it cuts from a part of the method `split`. A voice without times, or a text whose sounds do not agree with its words, gives estimated times: the length of the speech split over the words by their character counts. The channel `voice` moves the positions to the whole spoken text and the times to the start of the speech of the output: the sum of the lengths of the parts before, which hold the pauses between the sentences. It adds the place of each word in the text of the output from the map of the spoken text (REQ-197). It gives the words of each sentence to the pipeline when the sentence is made, before the sentence enters the buffer, and the words of all parts that were made when the playback ends or a hold or a stop cuts it.
 - The pipeline gives the words of each sentence to the front end with the ID of the history entry (API "Output callbacks"), stores the words of the output in the history store when the speech ends (section 8.7), and writes them into the recording. A replay gives the words to the front end and changes nothing in the history.
 - A text of 26 s of mixed speech was made in 0.6 to 2.6 s with 2 to 4 cores (measurement of 2026-12-08, not on the target machine). Thus the speech worker stays far before the playback.
 - The first sentence of a reply was made in 0.18 to 0.28 s on the target machine (QAS-002).
@@ -522,14 +525,14 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| `bot` | The Discord bot: the presence in the voice channel, the text channel, typed commands, reactions, the bot watchdog. After the voice connection ends, the bot watchdog tries to join the voice channel again every VOICE_REJOIN (10 s) (REQ-200). Logs in DISCORD_USER without a password and opens its conversation with no history store (REQ-165, REQ-203). Without a valid user session, it answers each request with the reason and logs in again at the next one. Connects Discord to the conversation API. Starts the connection of the conversation when it joins the voice channel, and ends it when it leaves. Ends an utterance (see below). |
+| `bot` | The Discord bot: the presence in the voice channel, the text channel, typed commands, reactions, the bot watchdog. After the voice connection ends, the bot watchdog tries to join the voice channel again every VOICE_REJOIN (10 s) (REQ-200). Logs in DISCORD_USER without a password and opens its conversation with no history store (REQ-165, REQ-203). Gives DISCORD_GUARD_ENABLED (false) to the guard of the conversation at the start of the connection and at each utterance (REQ-208). Without a valid user session, it answers each request with the reason and logs in again at the next one. Connects Discord to the conversation API. Starts the connection of the conversation when it joins the voice channel, and ends it when it leaves. Ends an utterance (see below). |
 | `capture` | Receives the audio of each speaker from Pycord. Plays the stream of each output into the voice channel: Pycord reads a frame of 20 ms each 20 ms; without audio, an open stream gives silence and counts the underrun. |
 | `audio` | Converts 48 kHz stereo to 16 kHz mono with soxr. Converts the stream of parts of voice_client to 48 kHz stereo for the playback, with one resampler of voice_client for each output. |
 | `menus` | The command channel (UI-02). Shows the list of the commands of the conversation as numbered text, and its menus. Changes a text `[number] [value]` into a command run of the conversation API (REQ-178). Holds no command logic. |
 | `logchannel` | A log handler of `logs`. It gets the log lines of the process and the `log` events of the agents. It gives them in batches to `bot`. `bot` posts them in the log channel. The component of an agent line is the name of the agent. Merges similar lines. Drops the lowest level when too many lines wait (REQ-087). |
 | `install_pycord` | Installs Pycord from the archive of the pinned commit, with a patch. |
-| `settings` | The configuration keys of discord_bot: validators, keys that apply at once, the allowed users, the vault reference of the bot token (section 8.4). |
-| front end start (`frontend`) | The entry of discord_bot for process: its default file, its secret references and its check of DISCORD_USER and of the Discord IDs. It starts and stops the bot with the shared API of voice_client. |
+| `settings` | The configuration of discord_bot in its default file and its local file `discord.yaml`: its keys, their validators, the keys that apply at once, the allowed users, the vault reference of the bot token and the gap of the text channel (section 8.4). |
+| front end start (`frontend`) | The entry of discord_bot for process: its configuration, its secret references and its check of DISCORD_USER and of the Discord IDs. It starts and stops the bot with the shared API of voice_client. |
 
 End of an utterance:
 
@@ -559,14 +562,15 @@ flowchart TD
             RPC["requests<br/><i>RPC handlers</i>"]
         end
     end
-    VC["voice_client<br/><i>shared API, web server, conversations of the app</i>"]
+    VC["voice_client<br/><i>shared API, conversations of the app</i>"]
+    WB["web<br/><i>web server, login path</i>"]
 
     P --> FEN
     FEN --> LOG
     FEN --> RL
-    CA -->|POST /v1/login| VC
-    VC -->|request of the web server| LOG
-    LOG -->|login of a user| VC
+    CA -->|POST /v1/login| WB
+    WB -->|request of the web server| LOG
+    LOG -->|login of a user| WB
     LOG -->|join the room of the user| RL
     LOG --> TOK
     RL --> TOK
@@ -593,18 +597,18 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| login endpoint (`login`) | The operation `POST /v1/login` of the web server of voice_client (section 6.1). Logs in the user with voice_client (REQ-169). Asks the room link to join the room of the user. Gives the session ID and the token of the token maker. Ends a user session with no Hello after SESSION_START_WAIT (60 s) (REQ-203). |
+| login endpoint (`login`) | The operation `POST /v1/login` of the web server of web (section 6.1). Logs in the user through the login path of web (REQ-169, REQ-170). Asks the room link to join the room of the user. Gives the session ID and the token of the token maker. Ends a user session with no Hello after SESSION_START_WAIT (60 s) (REQ-203). |
 | token maker (`tokens`) | Makes the token of the app for one room and one identity with TOKEN_TTL (60 s) (REQ-169). Makes the token of livekit_bot for each room that it joins. Uses the API key and the API secret of the LiveKit server (section 8.5). |
 | room link (`rooms`) | Joins and leaves the room of each user as the participant LIVEKIT_IDENTITY (`voice_code.bot`). Keeps the list of the rooms that it must be in. Has its own reconnect loop: after each loss of a room, it tries again every LIVEKIT_REJOIN (5 s), with no limit (REQ-187). Leaves a room ROOM_KEEP (60 s) after the last connection of the user (REQ-171). Makes one join of a room at a time. After each join it checks that the room is still in the list; else it leaves the room again. |
 | connection (`connection`) | One object for each user of the app, for the life of the process: the `FrontEnd` of the conversation of the user and the receiver of the events of its room. Opens the conversation `livekit/<user ID>` with the user session of each Hello, and with the history store. Starts and ends the connection of the conversation. Ends the connection when the user session ends (section 8.8). A new participant of the same identity replaces the earlier one (REQ-172). The parts audio in, audio out, content sender, history reader and requests are in this module. |
 | audio in (`connection`, `livekit_sdk`) | `livekit_sdk` reads the audio track of the app with `AudioStream` at 16 kHz mono. `connection` gives the frames to the segmenter of the user. Ends an utterance when the segmenter finds its end, or when no frame came for SILENCE_TIMEOUT (1500 ms). DTX, mute and a broken path all give no frames. Attaches the stream again after each new track (REQ-173, REQ-175). |
 | audio out (`connection`, `livekit_sdk`) | Publishes the audio track `speech`, and waits at most SUBSCRIBE_WAIT (5 s) until the app gets it: the first sound must not play before. The room must take the track in PUBLISH_TIMEOUT (10 s) (section 6.1). Plays the stream of parts of each output with one `AudioSource` of SPEECH_RATE (48000 Hz) mono and one producer task. Converts each part to this rate with one resampler of voice_client for each output. Reports the end of the playback to the conversation (REQ-174). |
 | content sender (`connection`, `messages`) | Turns the outputs, the states and the command outputs of the conversation into content items (section 8.9). It sends no log lines; the status of a state item can be an ERROR line of the current agent (REQ-167). Sends each item as one text stream with the topic `voice_code.content`, in order, with an increasing `seq`. |
-| history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
+| history reader (`connection`) | At each connect, reads the last HISTORY_LOAD (50) entries of the configuration of livekit_bot through the conversation API. Gives them to the content sender before each new entry (REQ-184). |
 | requests (`connection`, `messages`) | The RPC methods of livekit_bot: `voice_code.hello`, `voice_code.typed`, `voice_code.run`, `voice_code.replay`, `voice_code.settings`, `voice_code.set_setting` and `voice_code.change_password` (section 6.1). The participant attributes of the app, among them the hold of the speech `voice_code.hold` (section 6.1). `messages` holds the schemas of section 8.9 and checks each payload against its schema. |
 | room server (`sdk`, `livekit_sdk`) | `sdk` is the interface of a room server for livekit_bot: join a room, the events of a room, send a text, play audio, answer an RPC call. `livekit_sdk` implements it with the LiveKit Python SDK; only this module loads the SDK. The tests give a fake room server. |
-| front end start (`frontend`) | The entry of livekit_bot for process: its default file, its secret references and its check of LIVEKIT_PUBLIC_URL. It gives the web server the route of the login endpoint, and starts and stops the room link with the shared API of voice_client. It leaves the room of a user whose user session ended. When it stops, it leaves each room: the apps see the end at once. |
-| `settings` | The configuration keys of livekit_bot and their validators (section 8.4). A change of each key applies after a restart. |
+| front end start (`frontend`) | The entry of livekit_bot for process: its configuration, its secret references and its check of LIVEKIT_PUBLIC_URL. It gives the web server the route of the login endpoint, and starts and stops the room link with the shared API of voice_client. It leaves the room of a user whose user session ended. When it stops, it leaves each room: the apps see the end at once. |
+| `settings` | The configuration of livekit_bot: its keys and their validators, in its default file and its local file `livekit.yaml` (section 8.4). A change of each key applies after a restart. |
 
 - livekit_bot uses only the conversation API and the shared API of voice_client. Each behaviour of a conversation comes from voice_client.
 - livekit_bot keeps no state on disk.
@@ -617,10 +621,12 @@ flowchart TD
 | Component | Responsibility |
 | --- | --- |
 | `__main__` | The entry point of the image. No argument starts the process. `download` only downloads the models. |
-| start (`start`) | Loads the default files of all components and the local file of the host. Preloads the secrets of voice_client and of each front end that is on. Downloads the models. Makes the shared part of voice_client and loads the models one time. Makes the console and starts the web server. Starts each front end that DISCORD_ENABLED (true) and LIVEKIT_ENABLED (false) turn on. Stops all front ends when one ends, and ends with the exit code of that front end: 0, or 1 after an error (REQ-166). At a restart from the console, it stops each front end RESTART_WAIT (1 s) after the answer and ends with RESTART_EXIT_CODE (3) (REQ-061). On SIGTERM, e.g. of a deploy, it stops each front end and ends with 0. |
-| `settings` | The configuration keys of process: the section `frontends` (section 8.4). |
+| start (`start`) | Loads the configuration of each component. Sets up the logs with the log levels of process. Opens the one credential store with VAULT and CREDENTIALS_SOCKET, and preloads the secrets of voice_client and of each front end that is on. Downloads the models. Makes the shared part of voice_client and loads the models one time. Makes the web server with the configuration of web, makes the console and starts the web server. Starts each front end that DISCORD_ENABLED (true) and LIVEKIT_ENABLED (false) turn on. Stops all front ends when one ends, and ends with the exit code of that front end: 0, or 1 after an error (REQ-166). At a restart from the console, it stops each front end RESTART_WAIT (1 s) after the answer and ends with RESTART_EXIT_CODE (3) (REQ-061). On SIGTERM, e.g. of a deploy, it stops each front end and ends with 0. |
+| `settings` | The configuration of process: the sections `frontends`, `logging` and `credentials` (section 8.4). Loads the configuration of each component from its default file and its local file, and gives each one the check for the start. |
+| `frontends` | The protocols `FrontEndStart` and `RunningFrontEnd`: what a front end gives to process. |
 
 - A front end gives process one front end start (sections 5.2, 5.3). process calls no other part of a front end.
+- process gives each component its own configuration. It checks the configuration of each front end that is on only.
 - The version of a release is the version of `components/process/pyproject.toml` (section 9.4).
 - The `Dockerfile` of the image and `run.sh` with the commands on the host are in `components/process`.
 
@@ -635,17 +641,19 @@ flowchart TD
         VAL["values<br/><i>settings of the service</i>"]
         SET["settings"]
     end
-    VC["voice_client<br/><i>web server, users, configuration, broker link</i>"]
+    VC["voice_client<br/><i>users, broker link</i>"]
+    WB["web<br/><i>web server, login path</i>"]
     P["process"]
 
-    BRW -->|requests under /admin| VC
-    VC -->|request of the web server| CON
+    BRW -->|requests under /admin| WB
+    WB -->|request of the web server| CON
     P -->|makes, gives the restart| CON
     CON --> SES
     CON --> VAL
     CON -->|accounts, agents, status| VC
-    SES -->|login, user session| VC
-    VAL -->|configuration| VC
+    SES -->|login| WB
+    SES -->|user session| VC
+    P -->|the configuration of each component| VAL
     P --> SET
 ```
 
@@ -653,11 +661,52 @@ flowchart TD
 | --- | --- |
 | `console` | The pages and the changes of the console (REQ-205, UI-05, section 6.1). Makes each page as complete HTML from templates. Checks each form. Writes the log line of each change. |
 | `sessions` | The user sessions of the console, with CONSOLE_IDLE (30 min) and CONSOLE_SESSION_MAX (12 h). The token of the forms. The result of a change for the next page. |
-| `values` | The settings of the service with their values, their defaults and their form fields (REQ-065). Changes a value, sets it back to its default, sets the log levels. Refuses a setting that is read-only. |
-| `settings` | The configuration keys of admin_console and their validators (section 8.4). |
+| `values` | The settings of each component with their values, their defaults and their form fields, by component and section (REQ-065). Changes a value or sets it back to its default in a copy of the configuration of its component, and gives the copy back to the component: the component checks it and writes its own local file. Sets the log levels in the configuration of process. Refuses a setting that is read-only. |
+| `settings` | The configuration of admin_console: the section `console`, in its default file and its local file `console.yaml` (section 8.4). |
 
 - The browser gets all files from the process: the pages, one style sheet and the library htmx. htmx loads the parts of a page that need an agent, so that the page does not wait for them.
-- The read-only settings are the sections `credentials`, `database`, `web`, `models` and `host_models`, and each reference of a secret.
+- The read-only settings are the sections `credentials`, `database`, `web`, `models` and `host_models` of each component, and each reference of a secret.
+- The console never writes a file of a component itself.
+
+### 5.6 web
+
+```mermaid
+flowchart TD
+    CA["Reverse proxy"]
+    P["process"]
+    subgraph WB["web"]
+        SRV["web server<br/><i>server: aiohttp</i>"]
+        ADR["client address<br/><i>addresses</i>"]
+        LGN["login path<br/><i>logins</i>"]
+        LIM["login limit<br/><i>login_limit</i>"]
+        WST["settings"]
+    end
+    VC["voice_client<br/><i>users</i>"]
+    LB["livekit_bot"]
+    AC["admin_console"]
+
+    CA -->|HTTP requests| SRV
+    P -->|configuration, start, stop| WST
+    WST --> SRV
+    WST --> LGN
+    SRV --> ADR
+    LB -->|route, login| SRV
+    AC -->|routes, login| SRV
+    LB -->|login of a user| LGN
+    AC -->|login of an administrator| LGN
+    LGN -->|address of the client| SRV
+    LGN --> LIM
+    LGN -->|password check, user session| VC
+    VC -->|count of a wrong current password| LGN
+```
+
+| Component | Responsibility |
+| --- | --- |
+| web server (`server`) | The one web server of the process (section 6.1). livekit_bot and admin_console give it their routes. It limits the size and the time of a request. |
+| client address (`addresses`) | The address of a client: the sender of the connection, or the client that a trusted proxy of WEB_TRUSTED_PROXIES (empty) names. |
+| login path (`logins`) | The login with a password of the app and of the console (REQ-169, REQ-170). Refuses a blocked login, limits the logins that wait to LOGIN_QUEUE_MAX (50), runs one check at a time and asks voice_client to check the account and the password. Counts each wrong password. Counts a wrong current password at a change of the own password for voice_client. Limits the log lines of the refused logins. |
+| login limit (`login_limit`) | The counts, the blocks and the limits of the failed logins, in memory (section 6.1). |
+| `settings` | The configuration of web: the sections `web` and `login`, in its default file and its local file `web.yaml` (section 8.4). Makes the web server and the login path. A change of each key applies after a restart. |
 
 ## 6. Interfaces
 
@@ -776,7 +825,7 @@ Owner check:
 | Command channel | Numbered commands in; answers and menus out (UI-02). |
 | Log channel | Log lines out (UI-03). |
 
-**voice_client: web server.** HTTP/1.1 on each address of WEB_LISTEN (`0.0.0.0`), port WEB_PORT (38447). One web server for the process: the login endpoint of livekit_bot and the console of admin_console. The reverse proxy gives the public HTTPS with its certificate (section 9.5).
+**web: web server.** HTTP/1.1 on each address of WEB_LISTEN (`0.0.0.0`), port WEB_PORT (38447). One web server for the process: the login endpoint of livekit_bot and the console of admin_console. The reverse proxy gives the public HTTPS with its certificate (section 9.5).
 
 - The web server listens with no TLS. It tries an address that is not available again every WEB_LISTEN_RETRY (30 s); the process and discord_bot continue. Only when livekit_bot is the only front end and no address is available, the start fails.
 - A request body has at most WEB_BODY_MAX (256 KiB) and must be complete in WEB_BODY_TIMEOUT (5 s). After a body that is refused, the web server closes the connection in WEB_LINGER (1 s).
@@ -790,10 +839,11 @@ Owner check:
 | `POST /v1/login` | Body `LoginRequest`. Checks the block of the address and the limit of the username (REQ-170, KF-12), then the username and the password (REQ-168, REQ-169). Joins the room of the user if livekit_bot is not in it (KF-07). Answer `200` `LoginResult`: the public address of the LiveKit server, the room, the identity, a token with TOKEN_TTL (60 s) and the session ID. |
 | Errors | `LoginError` with `error` and `message`. `400` `bad_request`: no JSON, a missing field, a body over LOGIN_BODY_MAX (4 KiB), a body that is not complete in WEB_BODY_TIMEOUT (5 s), or a field with a wrong type; it counts no failed login. `401` `invalid_login`: an unknown username or a wrong password, one answer for both; it counts one failed login of the address and one of the username. `429` `blocked`: the address is blocked, or the username is limited and the address is no known address of it; the header `Retry-After` gives the seconds until the end. `503` `unavailable`: no connection to the LiveKit server, a failed join of the room, a database that does not answer, or LOGIN_QUEUE_MAX (50) logins that wait. |
 
-The limit of the failed logins is in voice_client. It applies to the login endpoint, to the login of the console and to the current password of a password change:
+The limit of the failed logins is in web. The login endpoint and the login of the console come through the login path of web. The limit applies to them and to the current password of a password change. voice_client checks the account and the password:
 
 - An unknown username takes the same time as a wrong password.
-- The logins and the changes of the accounts run one at a time.
+- The logins with a password run one at a time. The logins and the changes of the accounts run one at a time.
+- Only a wrong password counts as a failed login. A refusal for another reason, e.g. a login of the console without an administrator, counts nothing.
 - The address of a login is the sender of the TCP connection. Only when the sender is in WEB_TRUSTED_PROXIES (empty), the header `X-Forwarded-For` counts: the address is the last one of the header that is not in WEB_TRUSTED_PROXIES. A proxy writes the address of its sender at the end of the header: a client cannot give that address. A sender that is not in WEB_TRUSTED_PROXIES and sends no such header is the client.
 - An IPv4 address in the IPv6 form counts as the IPv4 address. The addresses of one IPv6 network with a prefix of 64 bits count as one address: one client has all the addresses of such a network.
 - The address of the client is not known in two cases: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing, holds a text that is no address, or holds only trusted proxies. Such a sender is a proxy, and all its clients would count as its one address: the failed logins of one client would block each client.
@@ -803,7 +853,7 @@ The limit of the failed logins is in voice_client. It applies to the login endpo
 - A network with the prefix length 0 in WEB_TRUSTED_PROXIES stops the start: each sender would be a trusted proxy. At its start, the web server writes WEB_TRUSTED_PROXIES to the log at INFO.
 - Block of an address: a failed login counts for its address in a sliding time of LOGIN_WINDOW (30 min). The failed login number LOGIN_ATTEMPTS_MAX (5) of an address starts a block of LOGIN_BLOCK (30 min). Each login from a blocked address gives `429`, for each username and each password.
 - Limit of a username: a failed login counts also for its username, from all addresses, in the same sliding time. The failed login number LOGIN_USER_ATTEMPTS_MAX (20) of a username starts a limit of LOGIN_BLOCK (30 min). A login of a limited username gives `429`, but not from a known address of the username.
-- A known address of a username is the address of a login of that username that succeeded. voice_client keeps the last LOGIN_KNOWN_ADDRESSES_MAX (20) of each username.
+- A known address of a username is the address of a login of that username that succeeded. web keeps the last LOGIN_KNOWN_ADDRESSES_MAX (20) of each username.
 - A login with `429` is not checked, counts nothing and does not extend a block or a limit. During a limit, a failed login from a known address counts only for the address.
 - A login that succeeds changes no count. Thus a user cannot clear the count of an address for guesses of the password of another username.
 - An unknown username gets the same counts, the same limit and the same answers as a username of an account. The table "The answer to a login in each state" shows each case.
@@ -905,9 +955,9 @@ What a person gets:
 - livekit_bot answers each RPC call in RPC_ANSWER_MAX (1 s). Each long work goes on after the answer and gives content items.
 - A text stream holds one item of at most 1 MiB. A larger item is not sent. An `entry` with a text over ENTRY_TEXT_MAX (256 KiB) is cut, with the mark `(cut)` at the end.
 - The mute of the track `microphone` is a track event of LiveKit, not a message (REQ-175). The state item shows it.
-- The participant attributes of the app are state, not messages. livekit_bot reads them at each join of the app and at each change. It applies them at each Hello and at each change after it. A change before the first Hello applies at the Hello. A new participant of the app starts with its own attributes. The end of the connection ends the hold and the value of the guard.
+- The participant attributes of the app are state, not messages. livekit_bot reads them at each join of the app and at each change. It applies them at each Hello and at each change after it. A change before the first Hello applies at the Hello. A new participant of the app starts with its own attributes. The end of the connection ends the hold and turns the guard off.
 - A change of the hold gives a state item with the new `hold`. The value that the hold has changes nothing.
-- The value of the guard applies from the next utterance. A missing attribute, or a text that is not `true` or `false`, has no value: GUARD_ENABLED (false) applies (REQ-195).
+- The value of the guard applies from the next utterance. A missing attribute, an empty text, or a text that is not `true` or `false`, has no value: the guard keeps the last value of the connection. A connection starts with the guard off (REQ-195).
 - At the start of a hold, livekit_bot clears the audio of the track `speech` that waits.
 - During a hold, livekit_bot plays no audio: no output waits for the room. Thus PLAY_MARGIN (10 s) does not run. SEND_TIMEOUT (10 s) applies to the content items as before: a room that takes no item is a lost connection, also in a hold.
 - The first outputs after a Hello wait for the first load. A hold that the app set before the Hello drops them.
@@ -950,7 +1000,7 @@ What a person gets:
 | Signalling | WebSocket to LIVEKIT_URL (`ws://livekit:7880`), with a token of livekit_bot for each room. A join without an answer in JOIN_TIMEOUT (15 s) failed. |
 | Media | UDP to the media port of the server. ICE over TCP is not used (DC-03). |
 | Tokens | livekit_bot makes all tokens with the API key and the API secret of the server (section 8.5). It calls no server API. |
-| Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through the reverse proxy. The local file of the host gives it. `LoginResult` gives it to the app. |
+| Public address | LIVEKIT_PUBLIC_URL (empty) is the address of the signalling for the app, through the reverse proxy. The local file of livekit_bot on the host gives it. `LoginResult` gives it to the app. |
 
 - The SDK gives the audio of the app with `AudioStream` at 16 kHz mono, in frames of 10 ms. Silence (DTX), mute and a broken path all give no frames. livekit_bot finds a mute and a loss from the events and the connection state, not from the frames.
 - The SDK plays the audio of livekit_bot from `AudioSource`. The source takes only frames with the sample rate and the channels of its creation: SPEECH_RATE (48000 Hz), mono. The voices have other rates, and one output can have parts of different rates: livekit_bot converts each part. At the end of an output it also plays the rest of the resampler; a cut output leaves no rest. One producer task writes the frames. `clear_queue()` stops a playback at once. `wait_for_playout` is a local timer: the end of a playback is an estimate.
@@ -971,7 +1021,7 @@ What a person gets:
 - While the process runs, a transaction on a broken connection first connects again one time. When the database does not answer, a login and a change of an account or of a user setting are refused. A history entry and a state of a conversation of this time are not stored (REQ-168).
 - The voice client keeps the accounts and the user settings in memory: a conversation reads them without the database.
 
-**Console: configuration.** The console changes the local file of section 8.4 (REQ-065, REQ-101 to REQ-105).
+**Console: configuration.** The console changes the local file of each component of section 8.4 (REQ-065, REQ-101 to REQ-105). Each component gives the console its configuration with its check and its keys that apply at once. The console changes a copy and gives it back to the component. The component checks the copy and writes its own local file. The console never writes a file itself.
 
 When a change applies:
 
@@ -981,9 +1031,9 @@ When a change applies:
 
 | Container | Keys that apply only after a restart |
 | --- | --- |
-| process, voice_client, discord_bot, livekit_bot, admin_console | All keys, except: `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `guard.*`, `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `transcription.context_terms_max`, `transcription.context_score_min`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `accounts.*`, `watchdog.*`, `logging.levels.*` |
+| gustav_voice_code | process: all keys, except `logging.levels.*`. voice_client: all keys, except `transcription.agree_below_ms`, `transcription.agree_min_ratio`, `transcription.short_speech_min`, `transcription.repeat_max`, `transcription.repeat_group_max`, `transcription.prompt_echo_terms`, `transcription.context_terms_max`, `transcription.context_score_min`, `feedback.narration_first_s`, `feedback.narration_interval_s`, `feedback.status_cooldown_s`, `speech.filters`, `outputs.*`, `debug.recording.*`, `history.retention_days`, `agents.chat_list_max`, `accounts.*`. discord_bot: all keys, except `discord.text_channel_id`, `discord.command_channel_id`, `discord.allowed_user_ids`, `discord.typed_mode`, `discord.guard_enabled`, `discord.watchdog.*`, `discord.outputs.*`. web, livekit_bot, admin_console: all keys |
 
-- The voice client refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`, or a name in `speech.filters` that is no speech filter.
+- A component refuses a value that stops its next start, e.g. a model name that is not in `models` or `host_models`, a name in `speech.filters` that is no speech filter, or a front end that is on with a missing value of the host.
 
 **gustav_voice_code: command line.**
 
@@ -1007,8 +1057,8 @@ When a change applies:
 
 #### Known limits
 
-- voice_client, login limit, limit of the memory: a flood of random usernames that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown username early, but not the limit of a known one. The answers then show that a username exists. A flood from as many addresses ends the block of an address early; the limit of each username of an account still holds.
-- voice_client, login limit, limit of failed logins: the limit counts the failed logins by address and by username. It does not stop each guess of a password, and it can refuse a user. REQ-170 lists the remaining risk.
+- web, login limit, limit of the memory: a flood of random usernames that fills LOGIN_TRACKED_MAX (100000) in one LOGIN_BLOCK (30 min) ends the limit of an unknown username early, but not the limit of a known one. The answers then show that a username exists. A flood from as many addresses ends the block of an address early; the limit of each username of an account still holds.
+- web, login limit, limit of failed logins: the limit counts the failed logins by address and by username. It does not stop each guess of a password, and it can refuse a user. REQ-170 lists the remaining risk.
 - LiveKit server, media: the app has a media path only on a network that passes UDP to the media port (DC-03, section 9.5). The design has no TCP path and no TURN path for the media.
 
 ### 6.2 Component interfaces
@@ -1022,17 +1072,16 @@ Shared part, one for the process:
 | Function | Description |
 | --- | --- |
 | Start and stop | Loads the models one time. Waits for the database and reads the accounts. Opens the broker link and the broker stream. Starts the cleanup of the recordings and of the history. Stops them and each conversation. |
-| Login | Logs in a user at a front end and gives the user session with its session ID (REQ-203). A login without a password works only for the front end ID `discord` and an account with the Discord flag. The console asks for an administrator. Gives a refused login, a block with its remaining time, or a service that is not available. |
+| Login | Logs in a user at a front end and gives the user session with its session ID (REQ-203). A login without a password works only for the front end ID `discord` and an account with the Discord flag. The console asks for an administrator. Gives a wrong password, another refusal, or a service that is not available. A login with a password comes through the login path of web, which applies the limit of the failed logins. |
 | User sessions | Gives the user session of a session ID at its front end. Ends a user session, now or after a time. Tells the front end when a user session ends. |
-| Own password | Changes the password of the user of a user session with the current password (REQ-201). |
+| Own password | Changes the password of the user of a user session with the current password (REQ-201). A wrong current password counts in the limit of the failed logins of web. |
 | Accounts | Lists, adds and deletes the accounts. Sets the account type, the password and the Discord flag. Ends the user sessions of a user. Only admin_console uses it. |
 | User settings | Lists the user settings of a user and changes one (REQ-202). |
-| Web server | Takes the routes of a front end and of the console. Gives the address of the client of a request (section 6.1). |
 | Agents | Lists, starts, stops and restarts the agents. Reads and sets their configuration. Lists and drops the open deletions. Only admin_console uses it. |
 | Open a conversation | Takes a valid session ID, the front end ID, the `FrontEnd` of the conversation, the history option and the option of the command Settings. Gives the conversation of the key `<front end ID>/<user ID>`: the open one, or a new one. A session ID that is not valid gives an error and no conversation. An open conversation keeps its `FrontEnd` and takes the user session. |
 | Log lines of the agents | Gives each `log` event of the broker stream to the listeners, one time for the process. discord_bot listens for its log channel. |
 | Conversations | Gives the open conversations and their state, e.g. for the health line. |
-| Configuration | Reads and sets the keys of all components, and sets a key back to its default (section 8.4). |
+| Configuration | The configuration of voice_client: its keys and the values with which it runs (section 8.4). |
 | Status | The status lines of the process. |
 | Sounds | The PCM of sounds 1 and 2. |
 
@@ -1046,7 +1095,7 @@ Conversation part, one for each conversation:
 | Typed command | Takes a text and its mode. Sends it as a command (KF-02). Gives the delivery events of the command: waiting, accepted, failed with its reason. Gives an output `input` with the mode `text`. |
 | Connection | Starts and ends a voice connection of the conversation. The start starts a recording (REQ-155). The end discards the utterances that wait. Without a connection, the channel `voice` delivers nothing. The front end calls it when it joins and leaves, e.g. the voice channel or the room. |
 | Hold | Starts or ends a hold of the speech of the connection (REQ-190). Each front end can use it; livekit_bot uses it for the app (REQ-191), discord_bot does not use it. During a hold, the channel `voice` plays nothing and makes no speech: it drops each output. The start cancels the playback call of the output that plays, and drops the outputs that wait. The end speaks none of them. The other channels get each output at once. The sender of an output does not wait for the hold. The state is Listening or Working, never Speaking. The end of the connection ends the hold. A hold that starts in the state Speaking gives the next state at once: no sound 1 comes before it. The value that the hold has changes nothing. Without a connection, the call changes nothing. |
-| Guard | Sets the guard on or off for the connection (REQ-195). Without a value, GUARD_ENABLED (false) applies. The value applies from the next utterance. The end of the connection clears it. livekit_bot uses it for the app; discord_bot does not use it. The guard phrase is the user setting (REQ-202). |
+| Guard | Sets the guard on or off for the connection (REQ-195, REQ-208). A connection starts with the guard off. The value applies from the next utterance. The end of the connection turns the guard off. livekit_bot uses it for the app; discord_bot uses it with DISCORD_GUARD_ENABLED (false). The conversation reads no configuration for it. The guard phrase is the user setting (REQ-202). |
 | Replay | Starts or stops the replay of a history entry, by its ID (REQ-192). Each front end with a history store can use it; discord_bot has no history store. The start reads the entry of this conversation from the history store, makes the spoken text of its text with the speech filters of now (REQ-197), and gives it as a `reply` to the channel `voice` only. The words of each sentence go to the front end with the ID of the entry (REQ-198); the history entry does not change. It is refused for an unknown ID, during a hold and without a connection. One replay exists at a time. The stop, a hold and the end of the connection cancel it, also while it waits for the history store or for its turn. Gives the ID of the entry that plays or waits. |
 | Commands | Gives the list of the commands of the conversation (REQ-178, UI-02). Runs a command with a choice and a value. Gives the output: lines and the choices of the next step; the choice 0 is Back; no choices means that the command ended. A choice must be a choice of the last output of the same command. A check tells before the run if a run is refused: an unknown command, an unknown choice, or a user session that ended. discord_bot adds the line that tells what to send. |
 | Agent and agent chat | Gives the current agent, its state and the current agent chat of the conversation. |
@@ -1065,7 +1114,7 @@ Conversation part, one for each conversation:
 - The sender of an output can drop it while it waits: `send` takes a function `wanted`. Each channel asks it after the wait for its turn and after the gap. An output that is not wanted any more is not delivered and starts no gap. A delivery that started ends normally.
 - `feedback` drops the status cues in this way (`drop_cues`) when the conversation gets a reply, or a notice that ends the work (`command_failed`, `command_dropped`, `lifecycle`). The cue can wait for its speech, for its channel or for the gap. `feedback` also forgets the latest status: no cue of the ended work follows. A cue that plays ends first (REQ-033).
 - The channel `recording` has no gap: it can hold the line of a cue that the channel `voice` dropped.
-- A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` (section 8.4), or the default gap of the channel.
+- A channel starts an output no earlier than its gap after the end of its last output. The gap is the key `outputs.<ID>.gap_s` of voice_client (section 8.4), or the gap that the channel gives. The text channel of discord_bot gives OUTPUT_GAP (text) (0 s) of the configuration of discord_bot.
 - The channel `voice` accepts each kind but `input` and `kit_reply`. It plays the speech and the sounds. It speaks the spoken text of a `reply` and of a `notice`, and the text of each other kind. Without a connection it makes no speech and delivers nothing. During a hold it delivers nothing (function "Hold"). A dropped output is a delivered output for the gap of the channel.
 - The text channel of discord_bot (ID `text`) accepts only `reply`, `notice`, `kit_reply` and an `input` with the mode `voice`; it writes an `input` as a quote block.
 - The content channel of livekit_bot (ID `content`) accepts `reply`, `notice` and `input`. It sends each one as a content item `entry` (REQ-176), with the spoken text of a `reply` and of a `notice`. It sends nothing without a connection. livekit_bot sends the words of each sentence that the output callbacks give as a content item `speech_timing`, in the order of the sentences (REQ-198).
@@ -1077,9 +1126,9 @@ Conversation part, one for each conversation:
 
 | Component | Interface | Used by |
 | --- | --- | --- |
-| `settings` | Load the default and local configuration; keys that apply at restart; resolve a path | process `start` |
-| `config` | Configuration file: get, set, items, save; validators | `settings`, shared API |
-| `credentials` | The typed section `credentials`; the one credential store of the process with its preload | process `start` |
+| `settings` | Load the configuration of voice_client; keys that apply at restart; check of the models; resolve a path | process `settings` |
+| `config` | Configuration file: get, set, items, save; validators. The configuration of a component: its values, its check, a copy for a change and the take of a changed copy | the `settings` of each component, admin_console `values` |
+| `credentials` | The secret references of voice_client; the one credential store of the process with its preload | process `start` |
 | `logs` | Logger of a component; set and read levels; setup; handlers; the last lines that go out | all |
 | `gitinfo` | Uptime, git commit, version, free memory | shared API |
 | `segmenter` | Feed audio, check time; returns an utterance | front end, through the conversation API |
@@ -1095,13 +1144,14 @@ Conversation part, one for each conversation:
 | `resample` | Convert the parts of one output to one sample rate | `audio` of discord_bot, `livekit_sdk` |
 | `recording` | Start and end a recording; record an input or an output; delete old recordings | pipeline, conversation API, shared API |
 | `speech` | Interfaces of the voices and of the voice activity detection; parts of a sentence | shared API, `engines`, `segmenter` |
-| `frontend` | The protocols of a front end start and of a running front end | process `start`, each front end |
 | `history` | Add an entry; set the spoken words of an entry; read the last entries of a conversation; delete old entries | channel `history`, pipeline, conversation API, shared API |
 | `state` | Read and write the entry of one conversation | agent selection |
 | `database` | Wait for the database; run a transaction; tell that the database does not answer | `users`, `state`, `history`, shared API |
-| `users` | Login; user sessions; accounts and their changes; own password; values of the user settings | shared API, `user_settings`, front ends, admin_console |
+| `users` | Login; user sessions; accounts and their changes; own password; values of the user settings | shared API, `user_settings`, front ends, admin_console, web `logins` |
 | `user_settings` | List and change the user settings; the value that applies | pipeline, agent selection, `commands`, livekit_bot `connection` |
-| web server | Take routes; read a request body; the address of a client; start and stop | livekit_bot `login`, admin_console `console`, process `start` |
+| web server (web `server`) | Take routes; read a request body; the address of a client; start and stop | livekit_bot `login`, admin_console `console`, process `start` |
+| login path (web `logins`) | Log in a user with a password from the client of a request; count a wrong current password | livekit_bot `login`, admin_console `sessions`, `users` |
+| `settings` of web | The configuration of web; make the web server and the login path | process |
 | `plan` | Model names and files of each language | shared API, `downloader` |
 | broker link | List the agents; control an agent; configuration of an agent; models of an agent; agent chats and workspaces of a user; delete an agent chat or a user; open deletions; create, open and delete an agent session; broker stream callback | agent selection, `user_settings`, shared API, admin_console |
 | agent selection | Current agent and its change; agent session and current agent chat; new or selected agent chat; send a command; wait for a state; event callback | pipeline, `commands` |
@@ -1112,7 +1162,8 @@ Conversation part, one for each conversation:
 | `menus` | Handle a text of the command channel | `bot` |
 | `logchannel` | Log handler that sends batches to a channel | `bot` |
 | `bot` | Run the bot | discord_bot `frontend` |
-| front end start (each front end) | Default file, secret references, checks, start and stop with the shared API | process `start` |
+| front end start (each front end) | Configuration, secret references, checks, start and stop with the shared API | process `start` |
+| `frontends` of process | The protocols of a front end start and of a running front end | process `start`, each front end |
 | `login` | Handle `POST /v1/login` | web server |
 | `tokens` | Make a token for a room, an identity and grants | `login`, `rooms` |
 | `rooms` | Join and leave the room of a user; reconnect loop | `login`, `connection`, livekit_bot `frontend` |
@@ -1126,7 +1177,7 @@ Conversation part, one for each conversation:
 | `install_pycord` | Install the pinned Pycord archive | image build |
 | `console` of admin_console | Handle the paths under `/admin`; ask for a restart | web server, process `start` |
 | `sessions` of admin_console | Log in and log out; find the user session of a request | `console` |
-| `values` of admin_console | List and change the settings of the service; set the log levels | `console` |
+| `values` of admin_console | List and change the settings of each component through its configuration; set the log levels | `console` |
 
 ## 7. Key flows
 
@@ -1510,29 +1561,36 @@ sequenceDiagram
     participant APP as Android app
     participant CA as Reverse proxy
     participant LB as login endpoint
+    participant WB as web
     participant VC as voice_client
     APP->>CA: POST /v1/login (user, wrong password)
     CA->>LB: POST /v1/login, X-Forwarded-For with the address of the app
-    LB->>LB: the reverse proxy is a trusted proxy: the address is the last untrusted one of the header
-    LB->>VC: login (username, password, address)
-    VC->>VC: the address is not blocked, the username is not limited, the password is wrong
-    VC->>VC: count a failed login of the address and of the username
-    VC-->>LB: refused
+    LB->>WB: login (request, username, password)
+    WB->>WB: the reverse proxy is a trusted proxy: the address is the last untrusted one of the header
+    WB->>WB: the address is not blocked, the username is not limited
+    WB->>VC: check the account and the password
+    VC-->>WB: wrong password
+    WB->>WB: count a failed login of the address and of the username
+    WB-->>LB: refused
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
-    Note over APP,VC: the failed login number LOGIN_ATTEMPTS_MAX of the address in LOGIN_WINDOW
-    VC->>VC: block the address for LOGIN_BLOCK, WARNING in the log
+    Note over APP,WB: the failed login number LOGIN_ATTEMPTS_MAX of the address in LOGIN_WINDOW
+    WB->>WB: block the address for LOGIN_BLOCK, WARNING in the log
     LB-->>CA: 401 invalid_login
     CA-->>APP: 401 invalid_login
     APP->>CA: POST /v1/login (each user, also the right password)
     CA->>LB: POST /v1/login, X-Forwarded-For
+    LB->>WB: login
+    WB-->>LB: blocked
     LB-->>CA: 429 blocked, Retry-After
     CA-->>APP: 429 blocked, Retry-After
-    Note over APP,VC: after LOGIN_BLOCK
+    Note over APP,WB: after LOGIN_BLOCK
     APP->>CA: POST /v1/login (user, right password)
     CA->>LB: POST /v1/login, X-Forwarded-For
-    LB->>VC: login
-    VC-->>LB: user session
+    LB->>WB: login
+    WB->>VC: check the account and the password
+    VC-->>WB: user session
+    WB-->>LB: user session
     LB-->>CA: 200 LoginResult
     CA-->>APP: 200 LoginResult
 ```
@@ -1544,17 +1602,22 @@ sequenceDiagram
     participant APP as Android app
     participant CA as Reverse proxy
     participant LB as login endpoint
+    participant WB as web
     participant VC as voice_client
-    Note over APP,VC: the failed login number LOGIN_USER_ATTEMPTS_MAX of the username in LOGIN_WINDOW
-    VC->>VC: limit the username for LOGIN_BLOCK, WARNING in the log
+    Note over APP,WB: the failed login number LOGIN_USER_ATTEMPTS_MAX of the username in LOGIN_WINDOW
+    WB->>WB: limit the username for LOGIN_BLOCK, WARNING in the log
     APP->>CA: POST /v1/login (user, each password), from an address that is not known
     CA->>LB: POST /v1/login, X-Forwarded-For
+    LB->>WB: login
+    WB-->>LB: blocked
     LB-->>CA: 429 blocked, Retry-After
     CA-->>APP: 429 blocked, Retry-After
     APP->>CA: POST /v1/login (user, right password), from a known address of the username
     CA->>LB: POST /v1/login, X-Forwarded-For
-    LB->>VC: login
-    VC-->>LB: user session
+    LB->>WB: login
+    WB->>VC: check the account and the password
+    VC-->>WB: user session
+    WB-->>LB: user session
     LB-->>CA: 200 LoginResult
     CA-->>APP: 200 LoginResult
 ```
@@ -1656,15 +1719,18 @@ sequenceDiagram
     participant K as Credential daemon
     participant H as Hugging Face
     participant PG as PostgreSQL
+    participant WB as web
     participant AC as admin_console
     participant DB as discord_bot
     participant LB as livekit_bot
     DK->>P: start the container: at boot, after a deploy, after an end of the process
-    P->>VC: prepare: load the configuration, set up the log file, open the credential store, fetch the models
-    VC->>K: preload each secret of voice_client and of each front end that is on, Unix socket
-    K-->>VC: secrets
+    P->>P: load the configuration of each component, check it, set up the log file with the log levels
+    P->>K: open the credential store, preload each secret of voice_client and of each front end that is on, Unix socket
+    K-->>P: secrets
+    P->>VC: fetch the models
     VC->>H: download each missing model file, HTTPS
     P->>VC: make the shared part
+    P->>WB: make the web server and the login path
     P->>DB: make the front end, if discord_bot is on
     P->>LB: make the front end, if livekit_bot is on
     P->>VC: load the models one time, start
@@ -1677,12 +1743,13 @@ sequenceDiagram
         VC->>PG: make the account admin, or store the hash of its new password
     end
     P->>AC: make the console
-    P->>VC: start the web server
+    P->>WB: start the web server
     P->>DB: run, if discord_bot is on
     P->>LB: run, if livekit_bot is on
     Note over P,LB: the front ends run until one of them ends, or until SIGTERM
     P->>DB: stop, if it still runs
     P->>LB: stop, if it still runs
+    P->>WB: stop the web server
     P->>VC: close
     P-->>DK: exit code: 0 after SIGTERM, 3 after a restart from the console, 1 after an error
     DK->>P: start the container again, unless the owner stopped it
@@ -1742,7 +1809,7 @@ State of each conversation:
 | Options | memory | The history store on or off; the command Settings in the list or not |
 | User session | memory | The user session of the last open |
 | Hold | memory | The hold of the speech of the connection, on or off |
-| Guard | memory | The value of the connection: on, off or the configuration |
+| Guard | memory | The value of the connection: on or off; off at the start of a connection |
 | Replay | memory | The ID of the history entry that is replayed or waits for it, or none |
 | Connection | memory | No connection, or a voice connection |
 | Conversation state | memory | Listening, Transcribing, Working or Speaking |
@@ -1812,50 +1879,60 @@ The phrases of the speech filters (REQ-197), in the language of the reply; a lan
 
 ### 8.4 Configuration files
 
-Each component has a committed default file with its own sections. The host has one local file for all (REQ-101):
+Each component has its own configuration: a committed default file and its own local file (REQ-101). Nothing is shared:
 
-- The default values: `config/config.yaml` of each component, committed, in the image. Each section belongs to one component.
-- The local values: `local.yaml` in the configuration folder `${HOST_CONFIG_HOME}/gustav_voice_code/` of the process user, on the host (section 8.6). It holds only the keys that differ from the defaults, for all components. The console writes only this file (REQ-103). The owner can edit it by hand.
+- The default values: `config/config.yaml` of each component, committed, in the image.
+- The local values: the local file of the component in the configuration folder `${HOST_CONFIG_HOME}/gustav_voice_code/` of the process user, on the host (section 8.6). It holds only the keys of the component that differ from its defaults. The console changes it only through its component (REQ-103). The owner can edit it by hand.
 
-At start, the process merges the default files of all components. The local values replace the defaults of the same keys. A local key that no default file has is not used (REQ-105). A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of the host names the vault and the system of each secret. The committed default files `config/config.yaml` of each component are the reference.
+| Component | Local file |
+| --- | --- |
+| process | `process.yaml` |
+| voice_client | `voice_client.yaml` |
+| web | `web.yaml` |
+| admin_console | `console.yaml` |
+| discord_bot | `discord.yaml` |
+| livekit_bot | `livekit.yaml` |
+
+Each component reads and writes only its own files. Its local values replace its defaults of the same keys. A local key that its default file does not have is not used: also a key of another component (REQ-105). A relative path starts at the configuration folder. The files hold no secrets. The default files name no vault and no system of the vault. The local file of process names the vault; the local file of each component names the system of each of its secrets. The committed default files `config/config.yaml` of each component are the reference.
+
+The process owns what the components share: the front ends that are on, the log levels and the credential store. A front end keeps in its own file each key that only it reads.
 
 | Section | Component | Content |
 | --- | --- | --- |
-| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (empty), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token. The local file gives the IDs and DISCORD_USER. With discord_bot on, a missing one stops the start |
-| `watchdog` | discord_bot | HEARTBEAT (60 s), VOICE_REJOIN (10 s) |
+| `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
+| `logging` | process | The level of each component of the log lines: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |
+| `credentials` | process | VAULT (empty), CREDENTIALS_SOCKET (empty). The local file gives them. |
+| `discord` | discord_bot | Guild ID; IDs of the voice, text, log and command channels; ALLOWED_USERS (empty), TYPED_MODE (`text`), DISCORD_USER (empty); the system and the environment variable of the Discord bot token; DISCORD_GUARD_ENABLED (false); `discord.watchdog`: HEARTBEAT (60 s), VOICE_REJOIN (10 s); `discord.outputs.text.gap_s`: OUTPUT_GAP (text) (0 s). The local file gives the IDs and DISCORD_USER. With discord_bot on, a missing one stops the start |
 | `segmenter` | voice_client | VAD_THRESHOLD (0.3), SILENCE_TIMEOUT (1500 ms), POST_SPEECH_AUDIO (150 ms), MIN_UTTERANCE (250 ms), MAX_UTTERANCE (90000 ms). discord_bot reads SILENCE_TIMEOUT through the API for the end of the Discord frames. |
-| `guard` | voice_client | GUARD_ENABLED (false), GUARD_PHRASE (`^gusta(v\|w)(?P<command>.*)`) |
 | `transcription` | voice_client | AUDIO_SERVICE_URL (`http://gustav_audio_service:38445`), TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`), AGREE_BELOW (1300 ms), AGREE_MIN_RATIO (0.5), SHORT_SPEECH_MIN (0.78), REPEAT_MAX (4), REPEAT_GROUP_MAX (4), PROMPT_ECHO_TERMS (3), CONTEXT_TERMS_MAX (10), CONTEXT_SCORE_MIN (1) |
 | `vad` | voice_client | The Silero model |
 | `feedback` | voice_client | SPEECH_THREADS (4), SPEECH_NOISE_W (0.333), NARRATION_FIRST (3 s), NARRATION_INTERVAL (15 s), STATUS_COOLDOWN (10 s) |
 | `speech` | voice_client | SPEECH_FILTERS (`markdown`, `urls`, `paths`, `hashes`, `parentheses`, `symbols`): the speech filters of the spoken text, in order (REQ-197). A name that is no filter stops the start and is refused by the console. |
-| `outputs` | voice_client | OUTPUT_GAP of each output channel, by channel ID: `voice` (1 s), `text` (0 s) |
+| `outputs` | voice_client | OUTPUT_GAP of each output channel of voice_client, by channel ID: `voice` (1 s). The channel of a front end has its gap in the file of the front end |
 | `debug` | voice_client | Options for debugging: RECORDING_USERS (empty), RECORDING_RETENTION (30 days), RECORDING_STORAGE_MAX (500 MB) |
-| `history` | voice_client | HISTORY_RETENTION (30 days), HISTORY_LOAD (50 entries). The section belongs to voice_client: a section has one owner. livekit_bot reads HISTORY_LOAD through the API. |
-| `logging` | voice_client | The level of each component of all components: LOG_LEVEL (INFO). It selects the lines that go to the log channel. |
+| `history` | voice_client | HISTORY_RETENTION (30 days) |
 | `models` | voice_client | Each model: a Hugging Face repository with a fixed revision and an optional list of its files, or a list of file URLs with SHA-256 |
 | `host_models` | voice_client | Empty by default. The models of the host, by name: each a list of files with an absolute `path` and an optional `sha256`, or a model as in `models`. A name of `models` is not permitted. The voice client copies the files into `models/` (section 8.6, REQ-077). The container needs a mount of their folder |
-| `credentials` | voice_client | VAULT, CREDENTIALS_SOCKET, and the system, the key and the environment variable of each secret of voice_client. The local file gives VAULT, CREDENTIALS_SOCKET and the systems. A front end keeps the references of its secrets in its own section. |
+| `credentials` | voice_client | The system, the key and the environment variable of each secret of voice_client. The local file gives the systems. A front end keeps the references of its secrets in its own section. |
 | `server` | voice_client | BROKER_URL (`http://gustav_agent_broker:38443`), the reconnect interval, CLIENT_ID (`voice_code`) |
 | `agents` | voice_client | AGENT (`claude`), AGENT_MODEL (`default`), and a mapping of agent names to the model of an agent that differs; SYSTEM_PROMPT, AGENT_KITS and KIT_COMMAND; CHAT_LIST_MAX (20) |
-| `frontends` | process | DISCORD_ENABLED (true), LIVEKIT_ENABLED (false) |
-| `livekit` | livekit_bot | LIVEKIT_URL (`ws://livekit:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
+| `livekit` | livekit_bot | LIVEKIT_URL (`ws://livekit:7880`), LIVEKIT_PUBLIC_URL (empty), TOKEN_TTL (60 s), ROOM_KEEP (60 s), LIVEKIT_REJOIN (5 s); `livekit.history.load`: HISTORY_LOAD (50 entries); `livekit.api_key` and `livekit.api_secret`: the system, the key and the environment variable of the API key and of the API secret of the LiveKit server. With livekit_bot on, an empty LIVEKIT_PUBLIC_URL or one that is not a `wss://` address stops the start. |
 | `database` | voice_client | DATABASE_HOST (`postgres`), DATABASE_PORT (5432), DATABASE_NAME (`gustav_voice_code`), DATABASE_ROLE (`gustav_voice_code`) |
-| `web` | voice_client | WEB_LISTEN (`0.0.0.0`), a list, WEB_PORT (38447), WEB_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start |
-| `login` | voice_client | LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min) |
+| `web` | web | WEB_LISTEN (`0.0.0.0`), a list, WEB_PORT (38447), WEB_TRUSTED_PROXIES (empty), a list of addresses or networks. A value that is no address and no network stops the start |
+| `login` | web | LOGIN_ATTEMPTS_MAX (5), LOGIN_USER_ATTEMPTS_MAX (20), LOGIN_BLOCK (30 min) |
 | `accounts` | voice_client | The password policy: PASSWORD_MIN (12), PASSWORD_CHARACTER_TYPES (none), PASSWORD_REFUSE_USERNAME (true) |
 | `console` | admin_console | CONSOLE_IDLE (30 min), CONSOLE_SESSION_MAX (12 h) |
 | The implementation selects it | voice_client | SEGMENTER_PROVIDER (`silero`), OWNER_IDENTITY (empty), OWNER_FILTER_ENABLED (false) |
 
 ### 8.5 Secrets
 
-The process gets its secrets from the credential store of maya-creds. Each process has one store and one preload:
+The process gets its secrets from the credential store of maya-creds. Each process has one store and one preload. process owns them and gives the store and VAULT to each component:
 
-- At the start, the process makes the store with `CredentialStoreFactory.default` and CREDENTIALS_SOCKET.
-- The preload reads each secret of `credentials.secrets` one time, by VAULT, the system and the key. Each front end that is on adds its secrets: discord_bot the Discord bot token, livekit_bot the API key and the API secret of the LiveKit server.
+- At the start, process makes the store with `CredentialStoreFactory.default` and CREDENTIALS_SOCKET.
+- The preload reads each secret of `credentials.secrets` of voice_client one time, by VAULT, the system and the key. Each front end that is on adds its secrets: discord_bot the Discord bot token, livekit_bot the API key and the API secret of the LiveKit server.
 - The store asks its sources in this order: the credential daemon at CREDENTIALS_SOCKET, the vault, the environment variable of the secret or the file of `<variable>_FILE`.
 - A missing secret stops the start.
-- The local file must give the system of each secret, also when the environment variable gives the value. An empty system, the committed default, stops the start.
+- The local file of the component must give the system of each of its secrets, also when the environment variable gives the value. An empty system, the committed default, stops the start.
 - Later reads give the preloaded value. Each caller calls `get_secret` of the store with VAULT and the system and the key of a typed secret reference.
 
 | Secret | Vault key | Environment variable | Used by |
@@ -1869,7 +1946,7 @@ The process gets its secrets from the credential store of maya-creds. Each proce
 
 - The vault holds only the secrets of gustav_voice_code. It shares no system with another service. The login of the Agent Broker is a copy of the login in the vault of the Agent Broker. The password of DATABASE_ROLE is a copy of the one with which the deployment makes the role. The API key and the API secret are a copy of the keys of the LiveKit server: the owner makes them one time and puts them into both places (section 9.5).
 - The passwords of the users are no secret of the vault. The database holds only their hashes (section 8.8). The one exception is the password of `admin`: the vault gives it, and the voice client stores its hash.
-- The project names no vault and no system. The local file of the host gives them (section 8.4).
+- The project names no vault and no system. The local files of the host give them (section 8.4).
 - `maya-creds-vaultkeeper-daemon-grants.override.yaml` of the deployment project grants the vault to the container.
 - The container has no vault and no vault tool.
 - No component writes the value of a secret or a password of a user into a log, a Discord channel, a room message or the repository (REQ-199).
@@ -1880,7 +1957,7 @@ The process keeps its files in the XDG folders of the process user, below the ap
 
 | File | Folder on the host | Content |
 | --- | --- | --- |
-| `local.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The local configuration values (section 8.4) |
+| `process.yaml`, `voice_client.yaml`, `web.yaml`, `console.yaml`, `discord.yaml`, `livekit.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | The local configuration values, one file for each component (section 8.4) |
 | `gustav_voice_code.env` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. The secrets that the credential daemon does not give (section 8.5) |
 | `logs/` | `${HOST_STATE_HOME}/gustav_voice_code/` | Log files with all levels (LOG_FILE_SIZE (5 MB), LOG_FILE_COUNT (5 files)) |
 | `languages.yaml` | `${HOST_CONFIG_HOME}/gustav_voice_code/` | Optional. Language settings that change the default values (section 8.3) |
@@ -1954,7 +2031,7 @@ erDiagram
 
 - The schema updates have increasing numbers. At the start, the voice client applies each missing one, in order, in a transaction. A database with a later schema update than the version knows stops the start.
 - The deletion of an account deletes each row of the user in each table. The start of a deletion deletes them already, but not the account.
-- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (REQ-183). `spoken_text` is the text of the speech filters (REQ-197); the entry gets it when it is written. `spoken_words` is a JSON list of `SpokenWord` (section 8.9): the entry gets it when its speech ends; a cut speech gives only the words that were made (REQ-198). An entry whose speech never ended, e.g. without a connection, has `null`.
+- `text` of a reply and of a notice is the text that the Agent Broker gave, not changed. This is the original text (REQ-183). `spoken_text` is the text of the speech filters (REQ-197); the entry gets it when it is written. `spoken_words` is a JSON list of `SpokenWord` (section 8.9): the entry gets it when its speech ends; a cut speech gives only the words that were made (REQ-198). An entry whose speech never ended, e.g. without a connection, has `null`. A stored list with a word without `text_start` or `text_end` reads as `null`.
 - A read of the history gives the last HISTORY_LOAD (50) entries of one conversation, the oldest first.
 - The cleanup deletes the entries with a `time` older than HISTORY_RETENTION (30 days).
 - The history goes to no other system than the app of its user.
@@ -2040,7 +2117,7 @@ The schemas of the login endpoint and of the room protocol (section 6.1). Each m
 | Attribute | Value | Content |
 | --- | --- | --- |
 | `voice_code.hold` | `true` or `false` | `true`: a hold of the speech (REQ-191). Another value or no value: no hold |
-| `voice_code.guard_enabled` | `true` or `false` | The guard on or off for this connection (REQ-195). Another value or no value: GUARD_ENABLED of the configuration |
+| `voice_code.guard_enabled` | `true` or `false` | The guard on or off for this connection (REQ-195). Another value or no value: the guard keeps the last value of the connection |
 
 RPC errors of livekit_bot:
 
@@ -2117,6 +2194,8 @@ RPC errors of livekit_bot:
 | | `title` | string | The value for a person |
 | `SpokenWord` | `start` | integer | The position of the first character of the word in `spoken_text`, without the punctuation at the start of the word |
 | | `end` | integer | The position after the last character of the word in `spoken_text`, without the punctuation at the end of the word |
+| | `text_start` | integer | The position of the first character of the place of the word in the `text` of the entry: the text that the Agent Broker gave. A word of a replacement has the whole replaced text, e.g. a code block, a path or a URL (REQ-197). The positions count Unicode code points, as `start` and `end` |
+| | `text_end` | integer | The position after the last character of the place of the word in the `text` of the entry |
 | | `start_ms` | integer | The start of the word, in milliseconds from the start of the speech of the entry |
 | | `end_ms` | integer | The end of the word, in milliseconds from the start of the speech of the entry |
 | `Choice` | `number` | integer | The number of the choice; `0` is Back |
@@ -2128,8 +2207,8 @@ RPC errors of livekit_bot:
 ## 9. Deployment
 
 - The deployment follows the rule docker-deployment of the workspace. The service name is `gustav_voice_code`.
-- The deployment project of the host keeps the host files: `local.yaml`, an optional `languages.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
-- `local.yaml` of each host gives `discord.user` (DISCORD_USER), `credentials.vault`, `credentials.socket` and the system of each secret (section 8.5). With discord_bot on, it gives the Discord IDs. With livekit_bot on, it gives also `frontends.livekit` and `livekit.public_url` (LIVEKIT_PUBLIC_URL). `web.trusted_proxies` (WEB_TRUSTED_PROXIES) names the reverse proxy (section 9.5).
+- The deployment project of the host keeps the host files: the local file of each component (section 8.4), an optional `languages.yaml`, `compose.override.yaml`, the grants override and `deploy.sh`. It records the changes to the OS of the target machine.
+- On each host, `process.yaml` gives `credentials.vault` and `credentials.socket`, and with livekit_bot on, `frontends.livekit`. `voice_client.yaml` gives the system of each secret of voice_client (section 8.5). With discord_bot on, `discord.yaml` gives `discord.user` (DISCORD_USER), the Discord IDs and the system of the bot token. With livekit_bot on, `livekit.yaml` gives `livekit.public_url` (LIVEKIT_PUBLIC_URL) and the systems of its secrets. `web.yaml` gives `web.trusted_proxies` (WEB_TRUSTED_PROXIES): the reverse proxy (section 9.5).
 - The deployment makes the database DATABASE_NAME and the role DATABASE_ROLE before the first start.
 - After the first start, the administrator logs in at the console as `admin` and adds the accounts. The account DISCORD_USER needs the Discord flag.
 - In the Discord Developer Portal, turn on the Message Content intent of the bot.
@@ -2204,7 +2283,7 @@ flowchart TD
 
 | Mount (host → container) | Access |
 | --- | --- |
-| `${HOST_CONFIG_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.config/gustav_voice_code/` | Read-write: the console writes `local.yaml` |
+| `${HOST_CONFIG_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.config/gustav_voice_code/` | Read-write: each component writes its own local file at a change of the console |
 | `${HOST_STATE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.local/state/gustav_voice_code/` | Read-write |
 | `${HOST_CACHE_HOME}/gustav_voice_code/` → `/home/gustav_voice_code/.cache/gustav_voice_code/` | Read-write |
 | `/run/maya` → `/run/maya` | Read-only. `compose.override.yaml` of the host adds it. |
@@ -2224,7 +2303,7 @@ The host folders are the XDG folders of the process user. The secrets that the c
 | `gustav-agent-broker-client` | Voice client | Broker client and session client, and the message schema as package data. A release wheel, pinned by URL. It needs an Agent Broker of version 0.2.0 or later. |
 | `maya-creds` | Voice client | The credential store. A release wheel, pinned by URL. |
 | Credential daemon (maya-creds) | Voice client | Secrets, through CREDENTIALS_SOCKET. The daemon must have the socket protocol of maya-creds 0.0.6. |
-| `aiohttp` | Voice client | HTTP client and server, SSE; the web server |
+| `aiohttp` | Voice client, web | HTTP client and server, SSE; the web server |
 | `livekit` 1.3.0 | livekit_bot | The LiveKit Python SDK: rooms, audio tracks, text streams, RPC. The wheel does not depend on the Python version. `requirements-sdk.txt` of livekit_bot: only the image installs it |
 | `livekit-api` 2.0.1 | livekit_bot | Tokens of the LiveKit server. It needs no server: `requirements.txt` of livekit_bot and of process |
 | `psycopg` with its binary package | Voice client | The database |
@@ -2290,7 +2369,7 @@ This document uses also the values of [SRS.md](SRS.md#default-values) and of [QA
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
 | BROKER_URL | `http://gustav_agent_broker:38443` | — | client `server.url` | Address of the Agent Broker |
-| CREDENTIALS_SOCKET | empty | — | client `credentials.socket` | The socket of the credential daemon, e.g. `/run/maya/maya-creds-vaultkeeper-daemon.sock`. Empty: no credential daemon |
+| CREDENTIALS_SOCKET | empty | — | process `credentials.socket` | The socket of the credential daemon, e.g. `/run/maya/maya-creds-vaultkeeper-daemon.sock`. Empty: no credential daemon |
 | VAD_FRAME | 32 | ms | — | Frame length of Silero VAD at 16 kHz (512 samples) |
 | VAD_THRESHOLD | 0.3 | — | client `segmenter.vad_threshold` | Minimum speech probability of a speech frame: 0.1 to 0.9 |
 | SPLIT_PAD | 40 | ms | — | Silence kept at each end of a part of the method `split` |
@@ -2298,9 +2377,9 @@ This document uses also the values of [SRS.md](SRS.md#default-values) and of [QA
 | SPEECH_THREADS | 4 | threads | client `feedback.speech_threads` | Threads of onnxruntime for each Piper voice; applies after a restart |
 | SPEECH_NOISE_W | 0.333 | — | client `feedback.speech_noise_w` | Random change of the length of each sound of each Piper voice: 0 to 1; 0: none. Applies after a restart |
 | LIVEKIT_URL | `ws://livekit:7880` | — | livekit_bot `livekit.url` | Address of the signalling of the LiveKit server for livekit_bot |
-| LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through the reverse proxy. The local configuration of the host gives it |
+| LIVEKIT_PUBLIC_URL | empty | — | livekit_bot `livekit.public_url` | Address of the signalling of the LiveKit server for the app, through the reverse proxy. The local file of livekit_bot on the host gives it |
 | LIVEKIT_IDENTITY | `voice_code.bot` | — | — | Identity of livekit_bot in each room |
-| WEB_PORT | 38447 | — | client `web.port` | Port of the web server |
+| WEB_PORT | 38447 | — | web `web.port` | Port of the web server |
 | WEB_BODY_MAX | 256 | KiB | — | Maximum size of the body of a request |
 | WEB_BODY_TIMEOUT | 5 | s | — | Maximum time to get the body of a request |
 | WEB_LINGER | 1 | s | — | Time until the connection of a body that is refused closes |

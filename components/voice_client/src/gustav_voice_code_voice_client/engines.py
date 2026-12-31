@@ -142,8 +142,8 @@ class PiperVoices:
                                      voice_of=lambda position: voice)
             length_ms = round(len(trimmed) * 1000 / span_rate) if span_rate else 0
             cut_ms = round(cut * 1000 / span_rate) if span_rate else 0
-            words = [timing.SpokenWord(start=w.start, end=w.end, start_ms=min(length_ms, max(0, w.start_ms - cut_ms)),
-                                       end_ms=min(length_ms, max(0, w.end_ms - cut_ms))) for w in words]
+            words = [timing.WordTime(start=w.start, end=w.end, start_ms=min(length_ms, max(0, w.start_ms - cut_ms)),
+                                     end_ms=min(length_ms, max(0, w.end_ms - cut_ms))) for w in words]
         speech = Speech(pcm=from_float(_resample(trimmed, span_rate, rate), rate), words=tuple(words))
         return speech.shifted(characters=len(span.text) - len(span.text.lstrip()), ms=0)
 
@@ -169,7 +169,7 @@ class PiperVoices:
         return np.concatenate([c.audio_float_array for c in chunks]).astype(np.float32), rate, ranges
 
     def _word_times(self, text: str, ranges: SampleRanges, rate: int, length: int,
-                    voice_of: Callable[[int], PiperVoice]) -> list[timing.SpokenWord]:
+                    voice_of: Callable[[int], PiperVoice]) -> list[timing.WordTime]:
         """The words of a text with their times. ``ranges``: the samples of each phoneme word. ``voice_of``
         gives the voice that spoke the word at a position of the text, for the count of its phoneme words."""
         def ms(samples: int) -> int:

@@ -15,6 +15,8 @@ import pytest
 
 # The tests use the fake Agent Broker and the credentials of the tests of voice_client.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice_client" / "tests"))
+# The tests of the parts that add pages to the web server use the web server of the tests of web.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web" / "tests"))
 
 from maya_creds import CredentialStore, CredentialStoreFactory  # noqa: E402
 from postgres_server import Current, PostgresServer  # noqa: E402

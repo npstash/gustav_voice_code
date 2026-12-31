@@ -2,7 +2,8 @@
 
 Each filter is one module of this package with one object ``FILTER`` of the interface ``SpeechFilter``. The
 configuration key ``speech.filters`` names the filters that run, in order. The text that the filters give goes to
-the speech engine; the text of the entry stays as the agent gave it.
+the speech engine; the text of the entry stays as the agent gave it. Each filter keeps the map from the spoken text
+to the text of the entry.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Protocol
 
 from gustav_voice_code_voice_client.config import ConfigError
 from gustav_voice_code_voice_client.jsontypes import JsonValue
+from gustav_voice_code_voice_client.spoken_text import SpokenText
 
 
 @dataclass(frozen=True)
@@ -29,8 +31,8 @@ class SpeechFilter(Protocol):
     def name(self) -> str:
         """The name in the configuration key ``speech.filters``."""
 
-    def apply(self, text: str, context: FilterContext) -> str:
-        """The text with the change of this filter."""
+    def apply(self, text: SpokenText, context: FilterContext) -> SpokenText:
+        """The text with the change of this filter, and its map to the original text."""
 
 
 def _registry() -> dict[str, SpeechFilter]:
@@ -63,14 +65,16 @@ class SpeechFilters:
     def names(self) -> tuple[str, ...]:
         return tuple(item.name for item in self._filters)
 
-    def apply(self, text: str, context: FilterContext) -> str:
-        """The spoken text of ``text``. When a filter would leave no text, the pipeline stops before that filter."""
+    def apply(self, text: str, context: FilterContext) -> SpokenText:
+        """The spoken text of ``text``, with its map to ``text``. When a filter would leave no text, the pipeline
+        stops before that filter."""
+        spoken = SpokenText.of(text=text)
         for item in self._filters:
-            result = item.apply(text=text, context=context)
-            if not result.strip():
+            result = item.apply(text=spoken, context=context)
+            if not result.text.strip():
                 break
-            text = result
-        return text.strip()
+            spoken = result
+        return spoken.strip()
 
 
 def check_names(value: JsonValue) -> None:
@@ -80,4 +84,4 @@ def check_names(value: JsonValue) -> None:
     SpeechFilters.of([item for item in value if isinstance(item, str)])
 
 
-__all__ = ["DEFAULT_NAMES", "FILTERS", "FilterContext", "SpeechFilter", "SpeechFilters", "check_names"]
+__all__ = ["DEFAULT_NAMES", "FILTERS", "FilterContext", "SpeechFilter", "SpeechFilters", "SpokenText", "check_names"]

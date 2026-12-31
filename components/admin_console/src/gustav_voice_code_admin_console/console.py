@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import enum
 import functools
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from aiohttp import web
 from gustav_agent_broker_client import AgentInfo, Deletion
+from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.accounts import USERNAME_HINT, Account, UsernameTakenError
 from gustav_voice_code_voice_client.agent_client import AgentClientError
@@ -26,7 +27,8 @@ from gustav_voice_code_voice_client.jsontypes import JsonValue
 from gustav_voice_code_voice_client.passwords import PasswordRefusedError
 from gustav_voice_code_voice_client.users import (AccountChangeRefusedError, LoginBlockedError, LoginRefusedError,
                                                   LoginUnavailableError)
-from gustav_voice_code_voice_client.web import BodyRefusedError, read_body
+from gustav_voice_code_web.server import BodyRefusedError, read_body
+from gustav_voice_code_web.settings import Web
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from . import settings as console_settings
@@ -130,20 +132,22 @@ def _see_other(path: str) -> web.Response:
 
 
 class AdminConsole:
-    """The console. ``restart()`` ends the process with the exit code that asks for a restart."""
+    """The console. ``web_server``: the web server and its login path. ``configs``: the configuration of each component of
+    the process; ``levels``: the one that owns the log levels; ``own``: the one of the console. ``restart()`` ends the
+    process with the exit code that asks for a restart."""
 
-    def __init__(self, client: VoiceClient, restart: Callable[[], None]):
+    def __init__(self, client: VoiceClient, web_server: Web, configs: Sequence[cfg.ComponentConfig],
+                 levels: cfg.ComponentConfig, own: cfg.ComponentConfig, restart: Callable[[], None]):
         self._client = client
         self._users = client.users
         self._restart = restart
-        self._service = ServiceSettings(conf=client.conf, values=client.values, at_restart=client.at_restart,
-                                        check=client.check)
+        self._service = ServiceSettings(configs=configs, levels=levels)
         self.sessions = ConsoleSessions(
-            users=client.users, idle_s=client.values.get_float(console_settings.IDLE_KEY) * 60,
-            max_s=client.values.get_float(console_settings.SESSION_MAX_KEY) * 3600)
+            users=client.users, logins=web_server.logins, idle_s=own.values.get_float(console_settings.IDLE_KEY) * 60,
+            max_s=own.values.get_float(console_settings.SESSION_MAX_KEY) * 3600)
         self._templates = Environment(loader=FileSystemLoader(FOLDER / "templates"), autoescape=True,
                                       undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
-        client.web.add_routes([
+        web_server.server.add_routes([
             web.get(ROOT, self._root), web.get(f"{ROOT}/", self._root),
             web.get(f"{ROOT}/static/{{name}}", self._static),
             web.get(LOGIN, self._login_page), web.post(LOGIN, self._login),
@@ -266,8 +270,7 @@ class AdminConsole:
             answer.force_close()
             return answer
         try:
-            session = await self.sessions.login(username=username, password=password,
-                                                address=self._client.web.address_of(request=request))
+            session = await self.sessions.login(request, username=username, password=password)
         except LoginBlockedError as exc:
             answer = self._login_form(status=429, error=str(exc))
             answer.headers["Retry-After"] = str(exc.retry_after_s)
@@ -300,19 +303,20 @@ class AdminConsole:
                                 waiting=sum(item.waits for section in sections for item in section.settings))
 
     async def _set(self, session: ConsoleSession, form: Form) -> str:
-        key = _field(form=form, name="key")
-        self._service.change(key=key, text=_field(form=form, name="value"))
-        self._log(session=session, action="set", target=key)
-        return self._applies(key=key)
+        component, key = _field(form=form, name="owner"), _field(form=form, name="key")
+        self._service.change(component=component, key=key, text=_field(form=form, name="value"))
+        self._log(session=session, action="set", target=f"{key} of {component}")
+        return self._applies(component=component, key=key)
 
     async def _reset(self, session: ConsoleSession, form: Form) -> str:
-        key = _field(form=form, name="key")
-        self._service.reset(key=key)
-        self._log(session=session, action="set back to the default", target=key)
-        return self._applies(key=key)
+        component, key = _field(form=form, name="owner"), _field(form=form, name="key")
+        self._service.reset(component=component, key=key)
+        self._log(session=session, action="set back to the default", target=f"{key} of {component}")
+        return self._applies(component=component, key=key)
 
-    def _applies(self, key: str) -> str:
-        return f"{key} is changed. The change applies {'after a restart' if self._client.at_restart(key) else 'now'}."
+    def _applies(self, component: str, key: str) -> str:
+        when = "after a restart" if self._service.at_restart(component=component, key=key) else "now"
+        return f"{key} of {component} is changed. The change applies {when}."
 
     async def _agent_settings(self, request: web.Request, session: ConsoleSession) -> web.Response:
         found: list[AgentSection] = []

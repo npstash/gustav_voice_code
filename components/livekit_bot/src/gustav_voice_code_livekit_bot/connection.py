@@ -546,11 +546,13 @@ class Connection:
         self._apply_attributes()
 
     def _apply_attributes(self) -> None:
-        """Give the hold and the guard of the attributes to the conversation of the connection."""
+        """Give the hold and the guard of the attributes to the conversation of the connection. Without a value of the
+        guard, the conversation keeps the last value of the connection."""
         conversation = self.conversation
         if not self._hello or conversation is None:
             return
-        conversation.set_guard(enabled=self._attributes.guard_enabled)
+        if self._attributes.guard_enabled is not None:
+            conversation.set_guard(enabled=self._attributes.guard_enabled)
         conversation.hold(active=self._attributes.hold)
 
     def muted(self, identity: str, muted: bool) -> None:

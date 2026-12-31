@@ -7,17 +7,14 @@ dependency on a front end.
 from __future__ import annotations
 
 import asyncio
-import logging
-import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import downloader, history, logs, recording, settings
 from gustav_voice_code_voice_client.agent_client import AgentClientError
 from gustav_voice_code_voice_client.conversation import (LISTENING, RECORDING_STATES, SPEAKING, TRANSCRIBING, WORKING,
                                                          Conversation, FrontEnd, SpeechOff, UnknownEntry)
-from gustav_voice_code_voice_client.credentials import (CredentialStore, CredentialStoreError, Credentials, SecretRef,
-                                                        from_config, open_store)
+from gustav_voice_code_voice_client.credentials import CredentialStore, Credentials
 from gustav_voice_code_voice_client.database import DatabaseUnavailableError
 from gustav_voice_code_voice_client.plan import ModelPlan
 from gustav_voice_code_voice_client.shared import SharedPart
@@ -32,10 +29,8 @@ class VoiceClient(SharedPart):
     """The voice client of the process: the shared part, and the conversations by their keys."""
 
     def __init__(self, conf: cfg.ConfigFile, creds: Credentials, store: CredentialStore,
-                 at_restart: Callable[[str], bool] = settings.applies_at_restart, *,
-                 check: Callable[[cfg.ConfigFile], None] = settings.check_models,
-                 engines: Engines | None = None):
-        super().__init__(conf, creds, store, at_restart, release=self._release_user, check=check, engines=engines)
+                 at_restart: Callable[[str], bool] = settings.applies_at_restart, *, engines: Engines | None = None):
+        super().__init__(conf, creds, store, at_restart, release=self._release_user, engines=engines)
         self._conversations: dict[str, Conversation] = {}
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -140,50 +135,6 @@ def fetch_models(conf: cfg.ConfigFile, creds: Credentials, store: CredentialStor
     return 0
 
 
-def download_main(load: Callable[[], cfg.ConfigFile] = settings.load) -> int:
-    """Only the model download. ``load`` loads the configuration of the process."""
-    try:
-        conf = load()
-    except cfg.ConfigError as exc:
-        print(f"error {exc}", file=sys.stderr)
-        return 1
-    logs.setup(conf.get_str_map("logging.levels"), settings.LOG_FILE, settings.COMPONENTS)
-    logs.add_handler(logging.StreamHandler(sys.stdout))
-    try:
-        creds = from_config(conf)
-        store = open_store(creds)
-    except CredentialStoreError as exc:
-        log_watchdog.error("Start failed: %s", exc)
-        return 1
-    return fetch_models(conf, creds, store)
-
-
-def prepare(load: Callable[[], cfg.ConfigFile] = settings.load,
-            front_refs: Callable[[cfg.ConfigFile], Sequence[SecretRef]] | None = None,
-            ) -> tuple[cfg.ConfigFile, Credentials, CredentialStore] | None:
-    """Load the configuration and the secrets, set up the logs and fetch the models. None: the start failed.
-
-    ``load`` loads the configuration of the process. ``front_refs`` gives the secret references of a
-    front end from the configuration. The store preloads them too.
-    """
-    try:
-        conf = load()
-    except cfg.ConfigError as exc:
-        logs.setup({}, settings.LOG_FILE, settings.COMPONENTS)
-        logs.get("watchdog").error("Configuration: %s", exc)
-        return None
-    logs.setup(conf.get_str_map("logging.levels"), settings.LOG_FILE, settings.COMPONENTS)
-    try:
-        creds = from_config(conf)
-        store = open_store(creds, front_refs(conf) if front_refs is not None else ())
-    except CredentialStoreError as exc:
-        log_watchdog.error("Start failed: %s", exc)
-        return None
-    if fetch_models(conf, creds, store) != 0:
-        return None
-    return conf, creds, store
-
-
 __all__ = ["Conversation", "FrontEnd", "LISTENING", "RECORDING_STATES", "SPEAKING", "SpeechOff", "TRANSCRIBING",
            "UnknownEntry", "VoiceClient", "WORKING",
-           "download_main", "fetch_models", "prepare"]
+           "fetch_models"]

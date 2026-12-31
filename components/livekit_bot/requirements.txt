@@ -6,4 +6,5 @@ gustav-agent-broker-client @ https://github.com/npstash/gustav_agent_broker/rele
 # The tokens of the LiveKit server. It needs no LiveKit server.
 livekit-api==2.0.1
 -e ../voice_client
+-e ../web
 -e .

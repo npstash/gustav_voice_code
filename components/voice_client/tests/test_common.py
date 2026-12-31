@@ -21,7 +21,7 @@ SAMPLE = """\
 server:
   url: http://127.0.0.1:38443   # the server
   reconnect_s: 5
-guard:
+feature:
   enabled: false
   phrase: "do it"
 discord:
@@ -46,14 +46,14 @@ def test_get_and_items(tmp_path: Path) -> None:
     assert conf.get("discord.allowed_user_ids") == ["1", "2"]
     assert conf.get("missing.key", None) is None
     keys = [k for k, _ in conf.items()]
-    assert keys == ["server.url", "server.reconnect_s", "guard.enabled", "guard.phrase",
+    assert keys == ["server.url", "server.reconnect_s", "feature.enabled", "feature.phrase",
                     "discord.allowed_user_ids", "segmenter.vad_threshold", "logging.levels.segmenter"]
 
 
 def test_set_keeps_comments_and_types(tmp_path: Path) -> None:
     conf = make_config(tmp_path)
     conf.set("server.reconnect_s", 7)
-    conf.set("guard.enabled", True)
+    conf.set("feature.enabled", True)
     conf.set("discord.allowed_user_ids", ["3"])
     conf.set("segmenter.vad_threshold", 0.6)
     text = (tmp_path / "config.yaml").read_text(encoding="utf-8")
@@ -61,7 +61,7 @@ def test_set_keeps_comments_and_types(tmp_path: Path) -> None:
     assert "reconnect_s: 7" in text
     assert "allowed_user_ids: [" in text and "# users" in text
     again = cfg.ConfigFile(tmp_path / "config.yaml")
-    assert again.get("guard.enabled") is True
+    assert again.get("feature.enabled") is True
     assert again.get("discord.allowed_user_ids") == ["3"]
     assert again.get("segmenter.vad_threshold") == 0.6
 
@@ -78,14 +78,14 @@ def test_set_rejects_wrong_type_and_validator(tmp_path: Path) -> None:
 
 def test_local_values_replace_defaults_and_take_the_changes(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     make_config(tmp_path)
-    local = tmp_path / "state" / "local.yaml"
+    local = tmp_path / "state" / "voice_client.yaml"
     local.parent.mkdir()
     local.write_text("# my machine\nserver:\n  reconnect_s: 9   # slower\nold:\n  key: 1\n", encoding="utf-8")
     defaults_before = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     with caplog.at_level("WARNING"):
         conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
     assert conf.get("server.reconnect_s") == 9                  # the local value
-    assert conf.get("guard.phrase") == "do it"                  # a default value
+    assert conf.get("feature.phrase") == "do it"                  # a default value
     assert conf.unknown_keys == ["old.key"] and "old.key" in caplog.text
     conf.set("discord.allowed_user_ids", ["3"])
     conf.set("segmenter.vad_threshold", 0.6)
@@ -99,16 +99,16 @@ def test_local_values_replace_defaults_and_take_the_changes(tmp_path: Path, capl
 
 def test_missing_local_file_is_made_at_the_first_change(tmp_path: Path) -> None:
     make_config(tmp_path)
-    local = tmp_path / "state" / "config" / "local.yaml"
+    local = tmp_path / "state" / "config" / "voice_client.yaml"
     conf = cfg.ConfigFile(tmp_path / "config.yaml", local_path=local)
     assert conf.get("server.reconnect_s") == 5 and not local.exists()
-    conf.set("guard.enabled", True)
-    assert local.read_text(encoding="utf-8").strip() == "guard:\n  enabled: true"
+    conf.set("feature.enabled", True)
+    assert local.read_text(encoding="utf-8").strip() == "feature:\n  enabled: true"
 
 
 def test_validator_at_load(tmp_path: Path) -> None:
     with pytest.raises(cfg.ConfigError):
-        make_config(tmp_path, validators={"guard.phrase": cfg.one_of("go")})
+        make_config(tmp_path, validators={"feature.phrase": cfg.one_of("go")})
 
 
 def test_parse_value() -> None:
@@ -140,8 +140,6 @@ def test_log_level_and_secret_ref() -> None:
 
 LOCAL_CREDENTIALS = """\
 credentials:
-  vault: vault-example
-  socket: /run/example/maya-creds-vaultkeeper-daemon.sock
   secrets:
     broker_username: {system: "Example Broker 01"}
     broker_password: {system: "Example Broker 01"}
@@ -152,11 +150,10 @@ credentials:
 
 
 def test_credentials_from_the_local_file(tmp_path: Path) -> None:
-    local = tmp_path / "local.yaml"
+    local = tmp_path / "voice_client.yaml"
     local.write_text(LOCAL_CREDENTIALS, encoding="utf-8")
-    creds = credentials.from_config(settings.load(local_path=local))
+    creds = credentials.from_config(settings.load(local_path=local), vault="vault-example")
     assert creds.vault == "vault-example"
-    assert creds.socket == "/run/example/maya-creds-vaultkeeper-daemon.sock"
     assert creds.broker_username == SecretRef(system="Example Broker 01", key="username",
                                               env="GUSTAV_VOICE_CODE_BROKER_USERNAME")
     assert creds.broker_password == SecretRef(system="Example Broker 01", key="password",
@@ -166,13 +163,6 @@ def test_credentials_from_the_local_file(tmp_path: Path) -> None:
     assert creds.admin_password == SecretRef(system="Example Admin 01", key="password",
                                              env="GUSTAV_VOICE_CODE_ADMIN_PASSWORD")
     assert creds.hf_token == SecretRef(system="Example HF 01", key="token", env="GUSTAV_VOICE_CODE_HF_TOKEN")
-
-
-def test_socket_must_be_an_absolute_path(tmp_path: Path) -> None:
-    local = tmp_path / "local.yaml"
-    local.write_text("credentials:\n  socket: relative.sock\n", encoding="utf-8")
-    with pytest.raises(cfg.ConfigError, match="absolute"):
-        settings.load(local_path=local)
 
 
 def test_store_gives_the_preloaded_value_of_each_secret(store: CredentialStore) -> None:

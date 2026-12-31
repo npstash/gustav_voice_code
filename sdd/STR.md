@@ -6,48 +6,50 @@
 
 | Item | Value |
 | --- | --- |
-| Commit | 4dd0f77fbf79 + changes |
-| Version of the image gustav_voice_code | 0.6.0 |
-| Date of the test run | 2026-12-28 |
+| Commit | b3417d601f6e + changes |
+| Version of the image gustav_voice_code | 0.7.0 |
+| Date of the test run | 2026-12-31 |
 
 ## 2. Results
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 507 |
+| pytest | 516 |
 
 ### 2.3 Skipped tests
 
 | Test | Reason |
 | --- | --- |
-| `components/voice_client/tests/test_client_flow.py`: each test of the file (25) | Mark `voice`. The runtime of the tests has no numpy. |
+| `components/voice_client/tests/test_client_flow.py`: each test of the file (26) | Mark `voice`. The runtime of the tests has no numpy. |
 | `components/voice_client/tests/test_target.py`: each test of the file (4 test functions) | Marks `target`, `target_models`: the target machine, the model files and the audio service were not available. The runtime of the tests has no numpy. |
-| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (15) | Mark `voice`. The runtime of the tests has no Pycord and no audio library. |
+| `components/discord_bot/tests/test_bot_flow.py`: each test of the file (16) | Mark `voice`. The runtime of the tests has no Pycord and no audio library. |
 | `components/livekit_bot/tests/test_livekit_server.py`: each test of the file (4) | Marks `target`, `target_livekit`: the LiveKit server binary and the LiveKit SDK were not available. |
 
 ## 3. Line coverage
 
-The values are the union of the test runs of the five components.
+The values are the union of the test runs of the six components.
 
 | Scope | Line coverage |
 | --- | --- |
 | Project | 85 % |
 | `components/admin_console/` | 99 % |
 | `components/admin_console/src/gustav_voice_code_admin_console/` | 99 % |
-| `components/discord_bot/` | 32 % |
-| `components/discord_bot/src/gustav_voice_code_discord_bot/` | 32 % |
+| `components/discord_bot/` | 31 % |
+| `components/discord_bot/src/gustav_voice_code_discord_bot/` | 31 % |
 | `components/livekit_bot/` | 89 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/` | 89 % |
-| `components/process/` | 89 % |
-| `components/process/src/gustav_voice_code_process/` | 89 % |
-| `components/voice_client/` | 90 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/` | 90 % |
+| `components/process/` | 87 % |
+| `components/process/src/gustav_voice_code_process/` | 87 % |
+| `components/voice_client/` | 91 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/` | 91 % |
+| `components/web/` | 99 % |
+| `components/web/src/gustav_voice_code_web/` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/` | 99 % |
 | `components/admin_console/src/gustav_voice_code_admin_console/__init__.py` | 100 % |
 | `components/admin_console/src/gustav_voice_code_admin_console/console.py` | 98 % |
 | `components/admin_console/src/gustav_voice_code_admin_console/sessions.py` | 97 % |
 | `components/admin_console/src/gustav_voice_code_admin_console/settings.py` | 100 % |
-| `components/admin_console/src/gustav_voice_code_admin_console/values.py` | 100 % |
+| `components/admin_console/src/gustav_voice_code_admin_console/values.py` | 99 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/__init__.py` | 100 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/audio.py` | 0 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` | 0 % |
@@ -56,9 +58,9 @@ The values are the union of the test runs of the five components.
 | `components/discord_bot/src/gustav_voice_code_discord_bot/install_pycord.py` | 0 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/logchannel.py` | 95 % |
 | `components/discord_bot/src/gustav_voice_code_discord_bot/menus.py` | 100 % |
-| `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 96 % |
+| `components/discord_bot/src/gustav_voice_code_discord_bot/settings.py` | 94 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/__init__.py` | 100 % |
-| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 94 % |
+| `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` | 93 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/frontend.py` | 84 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` | 60 % |
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` | 95 % |
@@ -69,30 +71,28 @@ The values are the union of the test runs of the five components.
 | `components/livekit_bot/src/gustav_voice_code_livekit_bot/tokens.py` | 100 % |
 | `components/process/src/gustav_voice_code_process/__init__.py` | 100 % |
 | `components/process/src/gustav_voice_code_process/__main__.py` | 0 % |
-| `components/process/src/gustav_voice_code_process/settings.py` | 100 % |
-| `components/process/src/gustav_voice_code_process/start.py` | 91 % |
+| `components/process/src/gustav_voice_code_process/frontends.py` | 100 % |
+| `components/process/src/gustav_voice_code_process/settings.py` | 99 % |
+| `components/process/src/gustav_voice_code_process/start.py` | 82 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/__init__.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/accounts.py` | 100 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/addresses.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/agent_client.py` | 91 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 69 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/client.py` | 86 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` | 98 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/config.py` | 91 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/context_terms.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/conversation.py` | 93 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/credentials.py` | 89 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/credentials.py` | 91 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/database.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/downloader.py` | 92 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/engines.py` | 0 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 97 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/feedback.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/filters.py` | 97 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/frontend.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/gitinfo.py` | 82 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/guard.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/history.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/jsontypes.py` | 75 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/languages.py` | 96 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/login_limit.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/logs.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/multilingual.py` | 91 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/outputs.py` | 97 % |
@@ -103,21 +103,27 @@ The values are the union of the test runs of the five components.
 | `components/voice_client/src/gustav_voice_code_voice_client/resample.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/schema.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/segmenter.py` | 100 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/settings.py` | 94 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/settings.py` | 93 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/shared.py` | 98 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/sounds.py` | 0 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech.py` | 79 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/__init__.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/hashes.py` | 100 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/markdown.py` | 100 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/markdown.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/parentheses.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/paths.py` | 96 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/symbols.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/speech_filters/urls.py` | 100 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/spoken_text.py` | 99 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/state.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/timing.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/tls.py` | 100 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/transcriber.py` | 94 % |
 | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` | 98 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/users.py` | 98 % |
-| `components/voice_client/src/gustav_voice_code_voice_client/web.py` | 98 % |
+| `components/voice_client/src/gustav_voice_code_voice_client/users.py` | 99 % |
+| `components/web/src/gustav_voice_code_web/__init__.py` | 100 % |
+| `components/web/src/gustav_voice_code_web/addresses.py` | 100 % |
+| `components/web/src/gustav_voice_code_web/login_limit.py` | 100 % |
+| `components/web/src/gustav_voice_code_web/logins.py` | 98 % |
+| `components/web/src/gustav_voice_code_web/server.py` | 98 % |
+| `components/web/src/gustav_voice_code_web/settings.py` | 98 % |

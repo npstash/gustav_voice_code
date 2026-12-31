@@ -11,7 +11,7 @@ from gustav_voice_code_voice_client.credentials import Credentials, SecretRef
 
 VAULT = "vault-example"
 CREDENTIALS = Credentials(
-    vault=VAULT, socket="",
+    vault=VAULT,
     broker_username=SecretRef(system="Example Broker 01", key="username", env="GUSTAV_VOICE_CODE_BROKER_USERNAME"),
     broker_password=SecretRef(system="Example Broker 01", key="password", env="GUSTAV_VOICE_CODE_BROKER_PASSWORD"),
     database_password=SecretRef(system="Example Database 01", key="password", env="GUSTAV_VOICE_CODE_DATABASE_PASSWORD"),

@@ -4,6 +4,7 @@ import importlib
 import itertools
 import math
 import struct
+from pathlib import Path
 from collections.abc import Callable
 
 import jwt
@@ -13,7 +14,7 @@ from fake_rtc import AudioSource, Participant, Room, fake_sdk
 
 from gustav_voice_code_livekit_bot import messages
 from gustav_voice_code_livekit_bot import settings as bot_settings
-from gustav_voice_code_voice_client import settings as voice_settings
+from gustav_voice_code_web import settings as web_settings
 from gustav_voice_code_livekit_bot.messages import MessageError
 from gustav_voice_code_livekit_bot.tokens import BOT_IDENTITY, TokenMaker
 from gustav_voice_code_livekit_bot.sdk import RoomError
@@ -24,11 +25,16 @@ from gustav_voice_code_voice_client.timing import SpokenWord
 from gustav_voice_code_voice_client.user_settings import PermittedValue, SettingKind, UserSetting
 
 
-def test_the_committed_configuration_addresses_livekit_by_container_name() -> None:
-    conf = voice_settings.load(path=voice_settings.CONFIG_FILE, local_path=None, extra_paths=[bot_settings.CONFIG_FILE],
-                               extra_validators=bot_settings.VALIDATORS)
-    assert conf.get_str("livekit.url") == "ws://livekit:7880"
-    assert conf.get("web.listen") == ["0.0.0.0"]
+def test_the_committed_configuration_addresses_livekit_by_container_name(tmp_path: Path) -> None:
+    conf = bot_settings.config(local_path=None).conf
+    assert conf.get_str("livekit.url") == "ws://livekit:7880" and conf.get("livekit.history.load") == 50
+    assert web_settings.config(local_path=None).conf.get("web.listen") == ["0.0.0.0"]
+    local = tmp_path / "livekit.yaml"
+    local.write_text("livekit:\n  history:\n    load: 4\nhistory:\n  load: 3\nweb:\n  port: 1\n", encoding="utf-8")
+    config = bot_settings.config(local_path=local)
+    assert config.name == "livekit" and config.values.get_int("livekit.history.load") == 4
+    assert config.conf.unknown_keys == ["history.load", "web.port"]           # keys of other components
+    assert all(config.at_restart(key) for key, _ in config.conf.items())
 
 
 def test_a_token_allows_only_the_room_of_its_user() -> None:
@@ -116,20 +122,22 @@ def test_the_items_for_the_app_have_the_fields_of_their_schemas() -> None:
     assert messages.cut(text="short") == "short"
     assert messages.welcome(conversation="livekit/owner", username="owner", load=3) == {
         "protocol": 1, "conversation": "livekit/owner", "username": "owner", "load": 3}
-    words = (SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700))
-    stored = HistoryEntry(front_end="livekit", user_id="u1", kind="reply", text="See `main.py`.", agent="claude",
+    words = (SpokenWord(start=0, end=3, text_start=0, text_end=3, start_ms=0, end_ms=200),
+             SpokenWord(start=4, end=8, text_start=5, text_end=16, start_ms=250, end_ms=700))
+    stored = HistoryEntry(front_end="livekit", user_id="u1", kind="reply", text="See `src/main.py`.", agent="claude",
                           language="en", spoken_text="See main.", spoken_words=words, id=7)
     assert messages.entry_item(entry=stored, entry_id=7, history=True) == {
-        "type": "entry", "id": 7, "kind": "reply", "text": "See `main.py`.", "original": None, "language": "en",
+        "type": "entry", "id": 7, "kind": "reply", "text": "See `src/main.py`.", "original": None, "language": "en",
         "notice_kind": None, "agent": "claude", "history": True, "spoken_text": "See main.",
-        "spoken_words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200},
-                         {"start": 4, "end": 9, "start_ms": 250, "end_ms": 700}]}
+        "spoken_words": [{"start": 0, "end": 3, "text_start": 0, "text_end": 3, "start_ms": 0, "end_ms": 200},
+                         {"start": 4, "end": 8, "text_start": 5, "text_end": 16, "start_ms": 250, "end_ms": 700}]}
     fresh = HistoryEntry(front_end="livekit", user_id="u1", kind="typed", text="run it", agent="claude")
     assert messages.entry_item(entry=fresh, entry_id=None, history=False) == {
         "type": "entry", "id": None, "kind": "typed", "text": "run it", "original": None, "language": None,
         "notice_kind": None, "agent": "claude", "history": False, "spoken_text": None, "spoken_words": None}
     assert messages.speech_timing_item(entry=7, words=words[:1]) == {
-        "type": "speech_timing", "entry": 7, "words": [{"start": 0, "end": 3, "start_ms": 0, "end_ms": 200}]}
+        "type": "speech_timing", "entry": 7,
+        "words": [{"start": 0, "end": 3, "text_start": 0, "text_end": 3, "start_ms": 0, "end_ms": 200}]}
     setting = UserSetting(name="agent", title="Agent", kind=SettingKind.CHOICE, value="claude", default="opencode",
                           is_default=False, values=(PermittedValue(value="claude", title="Claude"),))
     assert messages.settings_item(request="r1", settings=[setting]) == {

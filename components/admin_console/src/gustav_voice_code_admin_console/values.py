@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 import io
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from gustav_voice_code_voice_client import config as cfg
@@ -16,8 +16,8 @@ from ruamel.yaml.error import YAMLError
 
 LEVEL_PREFIX = "logging.levels."
 SHOWN_MAX = 120                  # a longer value is cut in the list; the form shows all of it
-# The console shows these sections and changes none of them: a wrong value can end the access to the console, or
-# needs a file or a secret that only the deployment gives.
+# The console shows these sections of each component and changes none of them: a wrong value can end the access to the
+# console, or needs a file or a secret that only the deployment gives.
 READ_ONLY_SECTIONS = frozenset({"credentials", "database", "web", "models", "host_models"})
 
 
@@ -92,7 +92,8 @@ def value_of(text: str, current: JsonValue, default: JsonValue = None) -> JsonVa
 
 @dataclass(frozen=True)
 class Setting:
-    """A setting of the service in the list. ``waits``: the value applies only after the next restart."""
+    """A setting of a component in the list. ``waits``: the value applies only after the next restart."""
+    component: str
     key: str
     kind: FieldKind
     text: str
@@ -106,79 +107,108 @@ class Setting:
 
 @dataclass(frozen=True)
 class Section:
+    """A section of the configuration of one component. ``file``: the local file of the component."""
+    component: str
+    file: str
     name: str
     settings: list[Setting]
     read_only: bool
 
 
 class ServiceSettings:
-    """The settings of the service: the configuration of the process with its default values.
+    """The settings of the service: the configuration of each component of the process, with its default values.
 
-    ``values``: the values with which the process runs. ``check(conf)`` raises ConfigError for a configuration that
-    stops the next start.
+    Each component gives its configuration with its checks and its rule for a restart. The console changes a copy and
+    gives it back to the component: the component checks it and writes its own local file. ``levels`` is the
+    configuration that owns the log levels: the one of the process.
     """
 
-    def __init__(self, conf: cfg.ConfigFile, values: cfg.StartValues, at_restart: Callable[[str], bool],
-                 check: Callable[[cfg.ConfigFile], None]):
-        self._conf = conf
-        self._values = values
-        self._at_restart = at_restart
-        self._check = check
-        self._secret_keys = tuple(key for key, validator in conf.validators.items() if validator is cfg.secret_ref)
+    def __init__(self, configs: Sequence[cfg.ComponentConfig], levels: cfg.ComponentConfig):
+        self._configs = {config.name: config for config in configs}
+        self._levels = levels
 
-    def is_read_only(self, key: str) -> bool:
+    def config(self, component: str) -> cfg.ComponentConfig:
+        """The configuration of a component. Raise ConfigError for a name that is no component."""
+        found = self._configs.get(component)
+        if found is None:
+            raise cfg.ConfigError("there is no such component")
+        return found
+
+    @staticmethod
+    def _is_read_only(config: cfg.ComponentConfig, key: str) -> bool:
+        secret_keys = [name for name, validator in config.conf.validators.items() if validator is cfg.secret_ref]
         return key.split(".")[0] in READ_ONLY_SECTIONS or any(
-            key == secret or key.startswith(f"{secret}.") for secret in self._secret_keys)
+            key == secret or key.startswith(f"{secret}.") for secret in secret_keys)
+
+    def is_read_only(self, component: str, key: str) -> bool:
+        return self._is_read_only(config=self.config(component=component), key=key)
+
+    def at_restart(self, component: str, key: str) -> bool:
+        return self.config(component=component).at_restart(key)
 
     def sections(self) -> list[Section]:
-        """Each setting, by section, in the order of the default files."""
-        found: dict[str, list[Setting]] = {}
-        for key, default in self._conf.default_items():
-            found.setdefault(key.split(".")[0], []).append(self._setting(key=key, default=default))
-        return [Section(name=name, settings=items, read_only=all(item.read_only for item in items))
-                for name, items in found.items()]
+        """Each setting, by component and section, in the order of the components and of their default files."""
+        found: list[Section] = []
+        for config in self._configs.values():
+            by_section: dict[str, list[Setting]] = {}
+            for key, default in config.conf.default_items():
+                by_section.setdefault(key.split(".")[0], []).append(
+                    self._setting(config=config, key=key, default=default))
+            file = config.conf.local_path.name if config.conf.local_path is not None else f"{config.name}.yaml"
+            found.extend(Section(component=config.name, file=file, name=name, settings=items,
+                                 read_only=all(item.read_only for item in items))
+                         for name, items in by_section.items())
+        return found
 
-    def _setting(self, key: str, default: JsonValue) -> Setting:
-        value = self._conf.get(key)
-        at_restart = self._at_restart(key)
-        return Setting(key=key, kind=kind_of(value=value), text=text_of(value=value), shown=shown(value=value),
-                       default=shown(value=default), is_default=value == default, at_restart=at_restart,
-                       waits=at_restart and value != self._values.get(key), read_only=self.is_read_only(key=key))
+    def _setting(self, config: cfg.ComponentConfig, key: str, default: JsonValue) -> Setting:
+        value = config.conf.get(key)
+        at_restart = config.at_restart(key)
+        return Setting(component=config.name, key=key, kind=kind_of(value=value), text=text_of(value=value),
+                       shown=shown(value=value), default=shown(value=default), is_default=value == default,
+                       at_restart=at_restart, waits=at_restart and value != config.values.get(key),
+                       read_only=self._is_read_only(config=config, key=key))
 
-    def _changeable(self, key: str) -> None:
-        if key not in dict(self._conf.default_items()):
+    def _changeable(self, component: str, key: str) -> cfg.ComponentConfig:
+        config = self.config(component=component)
+        if key not in dict(config.conf.default_items()):
             raise cfg.ConfigError("there is no such setting")
-        if self.is_read_only(key=key):
+        if self._is_read_only(config=config, key=key):
             raise cfg.ConfigError("the console cannot change this setting")
+        return config
 
-    def change(self, key: str, text: str) -> None:
-        """Set a setting to the value of the text of its form. Raise ConfigError."""
-        self._changeable(key=key)
-        value = value_of(text=text, current=self._conf.get(key), default=self._conf.default(key))
-        with self._conf.checked_change(check=self._check):
-            self._conf.set(key, value, save=False)
-        self._apply(keys=[key])
+    def change(self, component: str, key: str, text: str) -> None:
+        """Set a setting of a component to the value of the text of its form. Raise ConfigError."""
+        config = self._changeable(component=component, key=key)
+        changed = config.copy()
+        changed.set(key, value_of(text=text, current=changed.get(key), default=changed.default(key)), save=False)
+        config.take(changed)
+        self._apply(config=config, keys=[key])
 
-    def reset(self, key: str) -> None:
-        """Set a setting back to its default value. Raise ConfigError."""
-        self._changeable(key=key)
-        with self._conf.checked_change(check=self._check):
-            self._conf.reset(key, save=False)
-        self._apply(keys=[key])
+    def reset(self, component: str, key: str) -> None:
+        """Set a setting of a component back to its default value. Raise ConfigError."""
+        config = self._changeable(component=component, key=key)
+        changed = config.copy()
+        changed.reset(key, save=False)
+        config.take(changed)
+        self._apply(config=config, keys=[key])
 
     def set_levels(self, components: Iterable[str], level: str) -> None:
-        """Set the log level of components of the voice client. Raise ConfigError."""
+        """Set the log level of components of the log lines, in the configuration of the process. Raise
+        ConfigError."""
         keys = [f"{LEVEL_PREFIX}{component}" for component in components]
-        with self._conf.checked_change(check=self._check):
-            for key in keys:
-                self._conf.set(key, level, save=False)
-        self._apply(keys=keys)
+        changed = self._levels.copy()
+        for key in keys:
+            changed.set(key, level, save=False)
+        self._levels.take(changed)
+        self._apply(config=self._levels, keys=keys)
 
-    def _apply(self, keys: Iterable[str]) -> None:
+    def _apply(self, config: cfg.ComponentConfig, keys: Iterable[str]) -> None:
         """The log levels are not read from the configuration again."""
+        if config is not self._levels:
+            return
         for key in keys:
             if key.startswith(LEVEL_PREFIX):
-                logs.set_level(component=key.removeprefix(LEVEL_PREFIX), level=self._conf.get_str(key))
+                logs.set_level(component=key.removeprefix(LEVEL_PREFIX), level=config.conf.get_str(key))
 
 
 COMPONENTS = settings.COMPONENTS

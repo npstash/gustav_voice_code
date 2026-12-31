@@ -10,7 +10,10 @@ from gustav_voice_code_voice_client.accounts import AccountStore
 from gustav_voice_code_voice_client.database import Database
 from gustav_voice_code_voice_client.history import HistoryChannel, HistoryEntry, HistoryStore
 from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output, OutputKind
+from gustav_voice_code_voice_client.speech_filters import DEFAULT_NAMES, FilterContext, SpeechFilters
 from gustav_voice_code_voice_client.timing import SpokenWord
+
+EN = FilterContext(language="en", code_omitted="code omitted")
 
 NOW = 1_796_000_000.0           # 2026-11-30 UTC
 DAY = 86400.0
@@ -168,7 +171,8 @@ def test_an_entry_of_a_deleted_user_is_not_stored(database: PostgresServer) -> N
 def test_the_words_of_a_speech_go_to_the_entry_of_the_conversation(database: PostgresServer) -> None:
     async def scenario(opened: Database, app: str, other: str) -> None:
         store = HistoryStore(database=opened, clock=Clock())
-        words = (SpokenWord(start=0, end=3, start_ms=0, end_ms=200), SpokenWord(start=4, end=9, start_ms=250, end_ms=700))
+        words = (SpokenWord(start=0, end=3, text_start=2, text_end=5, start_ms=0, end_ms=200),
+                 SpokenWord(start=4, end=9, text_start=8, text_end=13, start_ms=250, end_ms=700))
         entry_id = await store.add(entry=HistoryEntry(front_end=APP, user_id=app, kind="reply", text="**New** reply",
                                                       agent="claude", spoken_text="New reply"))
         assert entry_id is not None
@@ -184,10 +188,11 @@ def test_the_channel_history_stores_the_spoken_text_of_a_reply(database: Postgre
     async def scenario(opened: Database, app: str, other: str) -> None:
         store = HistoryStore(database=opened, clock=Clock())
         channel = HistoryChannel(store=store, front_end=APP, user_id=app, agent_session=lambda: None, agent_chat=lambda: None)
-        output = Output(OutputKind.REPLY, "See `main.py`.", "en", agent="claude", spoken_text="See main.",
+        output = Output(OutputKind.REPLY, "See `src/main.py`.", "en", agent="claude",
+                        spoken=SpeechFilters.of(DEFAULT_NAMES).apply(text="See `src/main.py`.", context=EN),
                         entry=asyncio.get_running_loop().create_future())
         await (await channel.prepare(output))()
         entry, = await store.last(front_end=APP, user_id=app, count=5)
-        assert (entry.text, entry.spoken_text, entry.spoken_words) == ("See `main.py`.", "See main.", None)
+        assert (entry.text, entry.spoken_text, entry.spoken_words) == ("See `src/main.py`.", "See main.", None)
 
     run(server=database, scenario=scenario)

@@ -13,7 +13,7 @@ None.
 - **Quality attribute:** Performance
 - **Source of stimulus:** The user
 - **Stimulus:** Ends a spoken command of SAMPLE_SPEECH_SHORT (10 s) or SAMPLE_SPEECH_LENGTH (30 s) of speech. The voice client detects the end of the utterance.
-- **Environment:** Normal operation on the target machine. The audio service runs and its models are loaded. The owner check and the guard as in the configuration. The scenario applies also to the audio of the Android app, with the same limits.
+- **Environment:** Normal operation on the target machine. The audio service runs and its models are loaded. The owner check as in the configuration, and the guard as the front end sets it. The scenario applies also to the audio of the Android app, with the same limits.
 - **Artifact:** The voice client, from the end of the utterance to the send of the command; the audio service
 - **Response:** The voice client sends the utterance to the audio service with TRANSCRIPTION_MODEL (`whisper-turbo-parakeet-combo`). It applies the owner check and the guard, and sends the command to the Agent Broker.
 - **Response measure:** Time from the detection of the end of the utterance to the send of the command ≤ SPEECH_TO_COMMAND_MAX (1 s) for SAMPLE_SPEECH_SHORT (10 s), and ≤ SPEECH_TO_COMMAND_LONG_MAX (2 s) for SAMPLE_SPEECH_LENGTH (30 s). The time includes the call to the audio service. The silence before the detection, SILENCE_TIMEOUT (1500 ms), does not count.

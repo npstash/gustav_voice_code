@@ -8,7 +8,7 @@
 {% endif %}
 {% for section in sections %}
 <section>
-<h2>{{ section.name }}{% if section.read_only %} <small>read only</small>{% endif %}</h2>
+<h2>{{ section.component }}: {{ section.name }} <small>{{ section.file }}</small>{% if section.read_only %} <small>read only</small>{% endif %}</h2>
 <table>
 <thead><tr><th>Setting</th><th>Value</th><th>Default</th><th>Applies</th><th></th></tr></thead>
 <tbody>
@@ -26,6 +26,7 @@
 <summary>Edit</summary>
 <form method="post" action="/admin/config/set" class="stack">
 <input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="owner" value="{{ item.component }}">
 <input type="hidden" name="key" value="{{ item.key }}">
 {{ value_field(item.kind, item.text, item.key) }}
 <button>Save</button>
@@ -33,6 +34,7 @@
 {% if not item.is_default %}
 <form method="post" action="/admin/config/reset">
 <input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="owner" value="{{ item.component }}">
 <input type="hidden" name="key" value="{{ item.key }}">
 <button>Back to default</button>
 </form>

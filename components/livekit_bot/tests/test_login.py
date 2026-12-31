@@ -35,7 +35,7 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[BotRig, Clie
         rig = await make_bot_rig(tmp_path=tmp_path, store=store, changes=changes)
         handler = Collector(level=logging.INFO)
         logging.getLogger(logs.ROOT).addHandler(handler)
-        client = TestClient(TestServer(rig.rig.client.web.app))
+        client = TestClient(TestServer(rig.web.server.app))
         await client.start_server()
         try:
             await scenario(rig, client)
