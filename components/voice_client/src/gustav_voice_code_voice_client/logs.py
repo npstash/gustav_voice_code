@@ -1,16 +1,17 @@
-"""Log lines with time, level, component and message. Each component has its own level.
+"""Log lines with time, level, component and message.
 
 Each component is a logger ``voice_code.<component>``. Use ``get(component)``.
-The loggers pass all levels. The log file gets all lines (DEBUG and higher).
-The level of a component applies only to handlers added with ``by_level=True``,
-for example the Discord log channel.
+The loggers pass all levels. The log file gets all lines (DEBUG and higher), also the log lines of the agents.
 """
 from __future__ import annotations
 
 import logging
 import logging.handlers
-from collections.abc import Iterable, Mapping
+import textwrap
 from pathlib import Path
+from types import TracebackType
+
+type ExceptionInfo = tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
 
 ROOT = "voice_code"
 LEVELS = ("ERROR", "WARNING", "INFO", "DEBUG")
@@ -18,32 +19,26 @@ FORMAT = "%(asctime)s %(levelname)s %(component)s %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-_levels: dict[str, int] = {}
-
-
-class _LevelFilter(logging.Filter):
-    """Pass a line only at or above the level of its component."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        component = getattr(record, "component", record.name)
-        return record.levelno >= _levels.get(component, logging.INFO)
-
-
 class _ComponentFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         name = record.name
-        record.component = name[len(ROOT) + 1:] if name.startswith(ROOT + ".") else name
+        component = name[len(ROOT) + 1:] if name.startswith(ROOT + ".") else name
+        record.component = "_".join(component.split()) or "-"        # one word in the line
         return True
 
 
 class OneLineFormatter(logging.Formatter):
     """Each record is one line: a line break in the message becomes the two characters ``\\n``.
 
-    A filter by time or by level then keeps the whole message. A traceback stays on its own lines.
+    A filter by time or by level then keeps the whole message. A traceback stays on its own lines. They
+    are indented, thus no text of an exception looks like a record.
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         return super().formatMessage(record).replace("\r", "").replace("\n", "\\n")
+
+    def formatException(self, ei: ExceptionInfo) -> str:
+        return textwrap.indent(super().formatException(ei), "    ")
 
 
 def formatter() -> logging.Formatter:
@@ -62,29 +57,15 @@ def level_number(level: str) -> int:
     return number
 
 
-def set_level(component: str, level: str) -> None:
-    _levels[component] = level_number(level)
-    get(component).setLevel(logging.DEBUG)
-
-
-def add_handler(handler: logging.Handler, by_level: bool = False) -> None:
-    """Send the lines of all components to one more destination.
-
-    ``by_level``: send only the lines at or above the level of each component.
-    """
+def add_handler(handler: logging.Handler) -> None:
+    """Send the lines of all components to one more destination."""
     handler.setFormatter(formatter())
     handler.addFilter(_ComponentFilter())
-    if by_level:
-        handler.addFilter(_LevelFilter())
     logging.getLogger(ROOT).addHandler(handler)
 
 
-def remove_handler(handler: logging.Handler) -> None:
-    logging.getLogger(ROOT).removeHandler(handler)
-
-
-def setup(levels: Mapping[str, str], log_file: Path | None, components: Iterable[str] = ()) -> None:
-    """Set the level of each component and open the log file.
+def setup(log_file: Path | None) -> None:
+    """Open the log file. None: no log file.
 
     The file gets all lines. It rotates at 5 MB and keeps 5 old files.
     """
@@ -94,15 +75,8 @@ def setup(levels: Mapping[str, str], log_file: Path | None, components: Iterable
     for handler in list(root.handlers):
         root.removeHandler(handler)
         handler.close()
-    _levels.clear()
-    for component in set(components) | set(levels):
-        set_level(component, levels.get(component, "INFO"))
     if log_file is not None:
         log_file = Path(log_file)
         log_file.parent.mkdir(parents=True, exist_ok=True)
         add_handler(logging.handlers.RotatingFileHandler(
             log_file, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"))
-
-
-def levels_now(components: Iterable[str]) -> dict[str, str]:
-    return {c: logging.getLevelName(_levels.get(c, logging.INFO)) for c in components}

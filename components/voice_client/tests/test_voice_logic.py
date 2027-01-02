@@ -1,6 +1,7 @@
 """Tests of the voice processing logic, with fakes for the models and the VAD. They need no audio library."""
 import asyncio
 import time
+import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
@@ -127,9 +128,29 @@ FILLERS = ("uh", "um", "mm", "hmm", "eh", "ah", "yyy", "eee", "mhm")
     ("Fix the bill, do its", r"^do it\b|\bdo it$", None),
     ("Napraw build, zrób to.", "zrób to$", "Napraw build"),
     ("Fix the build", "", "Fix the build"),
+    ("Agent, run the tests.", "agent", "run the tests"),
+    ("Um, AGENT, uh, run it. Check it!", "Agent", "run it. Check it"),
+    ("Agents run the tests.", "agent", None),
+    ("Ask the agent to run.", "agent", None),
+    ("Let me think. Agent, run the tests.", "agent", None),
+    ("Agent.", "agent", ""),
+    ("Hey, agent: run the tests.", "hey agent", "run the tests"),
+    ("Hey there", "hey agent", None),
 ])
 def test_guard(raw: str, phrase: str, expected: str | None) -> None:
     assert guard.apply(raw=raw, phrase=phrase, fillers=FILLERS) == expected
+
+
+@pytest.mark.parametrize(("raw", "phrase", "expected"), [
+    ("agent um do it", "agent um", "do it"),                # a filler does not count in the phrase too
+    ("um do it", "um", None),
+    ("O’Neil do it", "o'neil", "do it"),
+    ("o'neil do it", "O’Neil", "do it"),
+    ("'Agent' open it", "agent", "open it"),
+    ("żółw otwórz", unicodedata.normalize("NFD", "żółw"), "otwórz"),
+])
+def test_a_plain_guard_phrase_matches_each_form_of_its_words(raw: str, phrase: str, expected: str | None) -> None:
+    assert guard.apply(raw=raw, phrase=phrase, fillers=["um"]) == expected
 
 
 # --- sentences ------------------------------------------------------------------------------

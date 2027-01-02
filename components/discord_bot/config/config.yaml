@@ -7,8 +7,6 @@ discord:
   guild_id: 0
   voice_channel_id: 0
   text_channel_id: 0           # typed commands and replies
-  log_channel_id: 0
-  command_channel_id: 0
   allowed_user_ids: []         # the Discord users that the bot obeys; "*": each user
   typed_mode: text             # the mode of typed commands: text or voice
   user: ""                     # DISCORD_USER: the username of an account with the Discord flag; discord.yaml gives it

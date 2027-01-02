@@ -8,14 +8,12 @@
 
 - **Agent kit:** a git repository with an `AGENTS.md`.
 - **Broker stream:** the stream of the lifecycle events and the log events of the agents, from the Agent Broker.
-- **Command channel:** the Discord text channel for the commands that control and maintain the system.
 - **Connection:** only the network link: the app in its LiveKit room, or the bot in the Discord voice channel.
 - **Conversation entry:** a spoken command, a typed command, a reply or a notice of a conversation. A history entry is a conversation entry in the history store.
 - **Current agent:** the agent that a conversation uses.
 - **Health line:** a log line that shows the state of the connections and of the conversations.
 - **Hold:** a time in which the voice client plays nothing in a conversation, e.g. the time of a phone call.
 - **Kit command:** the command that the voice client sends to a new agent chat. It tells the agent to get and to apply the agent kits.
-- **Log channel:** the Discord text channel that shows the log.
 - **Part:** a piece of the speech of a text that the voice client makes as one unit: a sentence, or a piece of a sentence in another language.
 - **Recording:** the stored audio and transcript of one period with a voice connection of a conversation.
 - **Session stream:** the stream of the events of one agent session, from the Agent Broker.
@@ -155,8 +153,9 @@
 
 - **Pre-condition:** The guard of the connection is on (REQ-195, REQ-208).
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find a match of the regular expression GUARD_PHRASE (`^agent(?P<command>.*)`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. If GUARD_PHRASE has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command. The default needs "agent" at the start; the words after it are the command.
-- **Exception Flow:** GUARD_PHRASE (`^agent(?P<command>.*)`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+- **Basic Flow:** The voice client shall find GUARD_PHRASE (`agent`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. A phrase without a special character of a regular expression (`.^$*+?{}[]\|()`) is plain words. The transcription must start with these whole words. The words after them are the command.
+- **Alternative Flow:** The phrase has a special character → it is a regular expression, and its match can be at each place. If it has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command.
+- **Exception Flow:** GUARD_PHRASE (`agent`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
 
 #### REQ-208 — Guard of discord_bot
 
@@ -312,15 +311,7 @@
 
 - **Basic Flow:** The voice client shall not read and not write the text chat of the voice channel.
 
-### 2.2 Command channel
-
-#### REQ-054 — Users of the command channel
-
-- **Basic Flow:** The voice client shall accept commands in the command channel only from the users in ALLOWED_USERS (empty).
-
-#### REQ-055 — Output of the command channel
-
-- **Basic Flow:** The voice client shall end each output in the command channel with the numbered list of the available commands. It shall not show a status at the top of an output. The Status command gives the status.
+### 2.2 Status
 
 #### REQ-057 — Status
 
@@ -377,10 +368,6 @@
 
 - **Basic Flow:** The system shall write each log line with the time, the level, the component and the message.
 
-#### REQ-083 — Level of each component
-
-- **Basic Flow:** The system shall have one log level for each component. The default is LOG_LEVEL (INFO). The system shall write all lines, at all levels, to the log file. The level of a component selects only the lines that go out of the container.
-
 #### REQ-084 — Content of INFO
 
 - **Basic Flow:** The system shall log at INFO the results that the user sees and the lifecycle changes: commands, replies, notices, status texts, starts, stops, connections, joins and leaves.
@@ -396,11 +383,8 @@
 
 #### REQ-087 — Voice client log
 
-- **Basic Flow:** The voice client shall write all its lines to its log file, and the lines at or above the level of each component to the log channel. It shall group the lines into messages of up to DISCORD_MESSAGE_MAX (2000 characters) and send a maximum of one message in LOG_SEND_INTERVAL (2 s). The lines wait until they go out, also before the Discord connection. At start, the voice client shall write its version: the commit ID, the commit date and the commit subject, with a maximum of COMMIT_SUBJECT_MAX (80 characters).
-- **Alternative Flow:**
-  - A line is similar to a line that waits → the voice client does not keep the new line. The waiting line shows the number of similar lines and the time of the last one. Similar lines have the same level and component, and the same text when the numbers are ignored.
-  - A log event of an agent comes from the broker stream → the voice client writes it only into the log channel. The levels of the voice client do not filter these lines. The component of these lines is the name of the agent.
-- **Exception Flow:** More than LOG_BUFFER_LINES (500) lines wait → the voice client drops the oldest line of the lowest level. The next message starts with a summary: the number of dropped lines for each component and level.
+- **Basic Flow:** The voice client shall write all its lines to its log file, at all levels. At start, the voice client shall write its version: the commit ID, the commit date and the commit subject, with a maximum of COMMIT_SUBJECT_MAX (80 characters).
+- **Alternative Flow:** A log event of an agent comes from the broker stream → the voice client writes it into its log file. The component of this line is the name of the agent.
 
 #### REQ-092 — Log file size
 
@@ -475,11 +459,24 @@
 
 - **Basic Flow:**
   1. The system shall give the console as web pages under the path `/admin`.
-  2. Only an administrator can log in, with the username and the password. The limit of the failed logins applies (REQ-170).
-  3. The system shall check at each request that the user is an administrator.
-  4. The system shall log each login and each change with the administrator, the action and the target. The line has no password and no value of a changed setting.
-- **Alternative Flow:** The user session of the console ends after CONSOLE_IDLE (30 min) without a request, after CONSOLE_SESSION_MAX (12 h), or for a reason of REQ-203 → the next request leads to the login.
+  2. Each user can log in, with the username and the password. A user that is no administrator can use only the page of REQ-210. The limit of the failed logins applies (REQ-170).
+  3. The system shall check at each request of another page that the user is an administrator. An administrator right that comes during a user session applies from the next login.
+  4. The system shall log each login and each change with the user, the action and the target. The line has no password and no value of a changed setting.
+- **Alternative Flow:** The user session of the console ends after CONSOLE_IDLE (30 min) without a request, after CONSOLE_SESSION_MAX (12 h), or for a reason of REQ-203 → the next request leads to the login. It ends also when an administrator loses the administrator right.
 - **Exception Flow:** A form does not come from a page of the console → the system refuses it and changes nothing.
+
+#### REQ-210 — User settings in the console
+
+- **Trigger:** A user opens the page User settings in the console.
+- **Basic Flow:**
+  1. The console shall show each user setting of the user (REQ-202), and change it or set it back to its default.
+  2. The user can change the own password with the current password (REQ-201).
+- **Alternative Flow:** The user is an administrator → the console shall show and change also the user settings of each other user, with the guard phrase. It shall not change the password of another user on this page.
+
+#### REQ-211 — Log in the console
+
+- **Trigger:** An administrator opens the page Logs in the console.
+- **Basic Flow:** The console shall show the last LOG_PAGE_LINES (500) lines of the log file of the voice client, the newest first. It shall show only the lines at or above a minimum level, and of one component or of all components. The default is INFO and all components. The lines can contain commands and replies of each user.
 
 #### REQ-061 — Restart of the service
 
@@ -491,22 +488,20 @@
 - **Trigger:** An administrator selects the start, the stop or the restart of an agent in the console.
 - **Basic Flow:** The voice client shall start, stop or restart the container of the agent through the Agent Broker. The console shall show the answer of the Agent Broker.
 
-#### REQ-064 — Log levels
-
-- **Trigger:** An administrator sets the log level of a component, or of all components, in the console.
-- **Basic Flow:** The voice client shall apply the level at once and save it in its configuration.
-
 #### REQ-065 — Edit the configuration
 
 - **Trigger:** An administrator changes a setting of the service in the console, or sets it back to its default.
 - **Basic Flow:** The console shall show each setting with its value, its default and when a change applies. The voice client shall check the type of the value and save it in its configuration file. The change applies at once, or after a restart.
-- **Alternative Flow:** The setting belongs to the vault, the database, the web server or the models, or it is a reference of a secret → the console shows it and does not change it.
+- **Alternative Flow:**
+  - The setting belongs to the vault, the database, the web server, the console or the models, or it is a reference of a secret → the console shows it and does not change it. This applies also to the Discord IDs, ALLOWED_USERS (empty), DISCORD_USER (empty), the intervals of discord_bot, the addresses, times and restart of LiveKit, the voice detection model, SPEECH_THREADS (4) and SPEECH_NOISE_W (0.333).
+  - The setting is the list of the front ends, the connection to the Agent Broker or AUDIO_SERVICE_URL → the console does not show it. Only the local file gives it.
 - **Exception Flow:** The voice client cannot start with the value, for example a model name that is not in `models` → the voice client refuses the value and keeps the old value.
 
 #### REQ-066 — Configuration of an agent
 
 - **Trigger:** An administrator changes a setting of an agent in the console.
-- **Basic Flow:** The voice client shall send the value to the agent through the Agent Broker. It shall not write the configuration file of the agent.
+- **Basic Flow:** The voice client shall send the value to the agent through the Agent Broker. It shall not write the configuration file of the agent. The console shall change only the models, the default model, the default effort and the log levels of an agent.
+- **Alternative Flow:** Another setting of the agent → the console shows it and does not change it.
 
 ## 5. AI agent
 
@@ -809,7 +804,6 @@
 #### REQ-178 — Commands of each front end
 
 - **Basic Flow:** The voice client shall give each front end the same list of commands for a conversation, with their parameters (UI-02). A front end shows the list and runs a command with the values of its parameters. The output of a command goes only to the conversation that ran it. In the app, the output starts empty at each connect.
-- **Alternative Flow:** The front end has its own view of the user settings, as the app has → its list has no command Settings.
 
 #### REQ-207 — Settings and password from the app
 
@@ -883,7 +877,7 @@
 
 ## User interface
 
-The views UI-01 and UI-02 apply to the Discord realization and to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187, REQ-209).
+The view UI-01 applies to the Discord realization and to the Android app. The view UI-02 applies to the Android app. The SRS of the project gustav_voice_code_android describes the views of the app. livekit_bot gives them their content (REQ-169 to REQ-187, REQ-209).
 
 Principles:
 
@@ -909,42 +903,37 @@ Principles:
 
 ### UI-02 — Commands
 
-- **Purpose:** Control the conversation, its agent chats and the user settings.
-- **Shows:** The output of the last command, then the numbered list of commands (REQ-055). No status header (REQ-055). Each front end gets the same list (REQ-178). Only Discord has the command 7: the app has its own view of the user settings.
+- **Purpose:** Control the conversation and its agent chats.
+- **Shows:** The output of the last command, then the numbered list of commands. Each front end gets the same list (REQ-178).
 - **Actions:**
 
   | No. | Command | Requirements |
   | --- | --- | --- |
-  | 1 | Status: voice client (uptime, commit, voice connection, state, free memory, model files, log levels) and the current agent of the conversation (name, container state, agent state, version, agent session ID, state of the agent session, current agent chat) | REQ-057 |
+  | 1 | Status: voice client (uptime, commit, voice connection, state, free memory, model files) and the current agent of the conversation (name, container state, agent state, version, agent session ID, state of the agent session, current agent chat) | REQ-057 |
   | 2 | Agent: lists the agents; send `[number]` or `[number] [name]` to select the current agent of the conversation; an unknown name gives an error line | REQ-141 |
   | 3 | New chat: makes a new agent chat in the current workspace the current agent chat; the earlier agent chat stays at the agent | REQ-160 |
   | 4 | New chat in…: lists the workspaces of the user at the current agent; send `[number]`, or the number of New workspace with a name | REQ-160 |
   | 5 | Chats: lists the agent chats of the user at the current agent; send `[number]` to make one the current agent chat | REQ-188, REQ-189 |
   | 6 | Delete chat: lists the agent chats of the user at the current agent; send `[number]`, then `1` to confirm the deletion; a new agent chat replaces a deleted current agent chat | REQ-196 |
-  | 7 | Settings: lists the user settings; send `[number]` of a setting, then `1` for the default or the number of a value; a setting with a free text takes the text after its number | REQ-202 |
 
 - **Feedback:** The answer of the command in text.
-- **Realization:** The Discord command channel. In the app: the view Commands, with a button for each command and a form for each parameter.
-
-### UI-03 — Log
-
-- **Purpose:** Follow what the system does, for troubleshooting.
-- **Shows:** The log lines of the voice client and of the agents, at the levels of their components (REQ-087). The app gets no log lines; only an ERROR line of the current agent can be the latest status of an administrator (REQ-167).
-- **Actions:** None. The levels change in UI-05.
-- **Feedback:** —
-- **Realization:** The Discord log channel.
+- **Realization:** In the app: the view Commands, with a button for each command and a form for each parameter.
 
 ### UI-05 — Console
 
-- **Purpose:** Administer the service, the agents and the accounts.
-- **Shows:** After the login, three tabs:
-  - Service config: all settings of the service by section, each with its value, its default and when a change applies. Below them, the settings of each agent.
-  - Service commands: the status of the service, the agents with their state, and the log levels.
+- **Purpose:** Administer the service, the agents and the accounts. Change the own user settings.
+- **Shows:** After the login, five tabs for an administrator. Each other user has only the tab User settings:
+  - Service config: the settings of the service by section, each with its value, its default and when a change applies. Below them, the settings of each agent.
+  - Service commands: the status of the service, and the agents with their state.
   - Users: the accounts with the account type, the Discord flag, the connections and the last login. Below them, the open deletions of the Agent Broker.
+  - User settings: the user settings of a user, each with its value and its default. An administrator selects the user; at first, it is the own account (REQ-210).
+  - Logs: the last log lines with time, level, component and message (REQ-211).
 - **Actions:**
   - Service config: change a setting, or set it back to its default (REQ-065, REQ-066).
-  - Service commands: start, stop or restart an agent (REQ-153); set a log level (REQ-064); restart the service (REQ-061).
+  - Service commands: start, stop or restart an agent (REQ-153); restart the service (REQ-061).
   - Users: add a user; set the account type, the password or the Discord flag; end the user sessions of a user; delete a user (REQ-168, REQ-201, REQ-203, REQ-204); stop the tries of an open deletion.
+  - User settings: change a setting, or set it back to its default; change the own password (REQ-210).
+  - Logs: select the minimum level and the component; Refresh shows the new lines (REQ-211).
 - **Feedback:** A line with the result of each change at the top of the page. A changed setting shows if it waits for a restart.
 - **Realization:** The web pages under `/admin` (REQ-205). They are usable on the screen of a phone.
 
@@ -955,13 +944,13 @@ Principles:
 | PRD entry | Requirements |
 | --- | --- |
 | S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-208, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
-| S-02 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-063, REQ-064, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-083, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
-| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-209, UI-01, UI-02 |
-| S-04 | REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, UI-05 |
+| S-02 | REQ-057, REQ-061, REQ-063, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, REQ-211, UI-02, UI-05 |
+| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-209, REQ-210, UI-01, UI-02 |
+| S-04 | REQ-061, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, REQ-210, REQ-211, UI-05 |
 | D-01 | REQ-025, REQ-029, REQ-030, REQ-033, REQ-037, REQ-042 |
 | D-02 | REQ-006, REQ-034 |
 | D-03 | REQ-016 |
-| D-04 | REQ-054, REQ-055, REQ-057, REQ-061, REQ-064, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, UI-02, UI-03, UI-05 |
+| D-04 | REQ-057, REQ-061, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, REQ-211, UI-02, UI-05 |
 | D-07 | REQ-168, REQ-169, REQ-170, REQ-201, REQ-203, REQ-205 |
 | D-08 | REQ-142, REQ-162, REQ-163, REQ-167, REQ-168, REQ-171, REQ-178, REQ-188, REQ-202, REQ-203, REQ-204 |
 | D-09 | REQ-021, REQ-143, REQ-195, REQ-208 |
@@ -1003,7 +992,7 @@ None.
 | CONTEXT_TERMS_MAX | 10 | terms | client `transcription.context_terms_max` | Maximum count of the context terms of the last reply in the prompt; 0: none |
 | CONTEXT_SCORE_MIN | 1 | — | client `transcription.context_score_min` | Minimum score of a context term |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
-| GUARD_PHRASE | `^agent(?P<command>.*)` | — | — | Service default of the user setting of the regular expression that a spoken command must contain |
+| GUARD_PHRASE | `agent` | — | — | Service default of the user setting of the guard phrase: plain words at the start of a spoken command, or a regular expression |
 | DISCORD_GUARD_ENABLED | false | — | discord_bot `discord.guard_enabled` | Guard of the conversation of discord_bot on or off; a change applies at once |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
@@ -1028,9 +1017,6 @@ None.
 | DISCORD_MESSAGE_MAX | 2000 | characters | — | Maximum length of one Discord message |
 | RESTART_EXIT_CODE | 3 | — | — | Exit code that requests a restart |
 | DOWNLOAD_ATTEMPTS | 3 | — | — | Tries of each model file |
-| LOG_LEVEL | INFO | — | process `logging.levels.[component]` | Default log level of each component of the log lines |
-| LOG_SEND_INTERVAL | 2 | s | — | Minimum time between two messages in the log channel |
-| LOG_BUFFER_LINES | 500 | lines | — | Maximum lines that wait for the log channel |
 | COMMIT_SUBJECT_MAX | 80 | characters | — | Maximum length of the commit subject in the start line |
 | LOG_FILE_SIZE | 5 | MB | — | Size of a log file before a new file starts |
 | LOG_FILE_COUNT | 5 | files | — | Old log files kept |
@@ -1049,6 +1035,7 @@ None.
 | USER_DELETION_RETRY | 60 | s | — | Interval of the tries to end the deletion of a user |
 | CONSOLE_IDLE | 30 | min | console `console.idle_min` | Time without a request that ends a user session of the console |
 | CONSOLE_SESSION_MAX | 12 | h | console `console.session_max_h` | Maximum time of a user session of the console |
+| LOG_PAGE_LINES | 500 | lines | — | Maximum log lines on the page Logs of the console |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
 | LOGIN_ATTEMPTS_MAX | 5 | logins | web `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
 | LOGIN_USER_ATTEMPTS_MAX | 20 | logins | web `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |

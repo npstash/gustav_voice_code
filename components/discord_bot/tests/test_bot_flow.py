@@ -32,7 +32,7 @@ from gustav_voice_code_voice_client.outputs import TEXT_MODE, VOICE_MODE, Output
 from gustav_voice_code_voice_client.pcm import Pcm  # noqa: E402
 from gustav_voice_code_voice_client.segmenter import Utterance  # noqa: E402
 
-VOICE_CHANNEL, COMMAND_CHANNEL, LOG_CHANNEL, TEXT_CHANNEL = 222, 333, 444, 555
+VOICE_CHANNEL, TEXT_CHANNEL = 222, 555
 USER = "user-1"                       # DISCORD_USER of the tests
 
 
@@ -41,7 +41,6 @@ class RigBot(bot_module.VoiceBot):
 
     posted: list[str]                 # the text that the bot writes into the text channel
     spoken: list[str]
-    answers: list[str]                # the text that the bot writes into the command channel
 
     @property
     def conversation(self) -> Conversation:
@@ -59,7 +58,6 @@ def discord_config(tmp_path: Path, changes: dict[str, JsonValue]) -> ComponentCo
     conf = bot_settings.config(local_path=local).conf
     values: dict[str, JsonValue] = {
             "discord.guild_id": 1, "discord.voice_channel_id": VOICE_CHANNEL, "discord.text_channel_id": TEXT_CHANNEL,
-            "discord.command_channel_id": COMMAND_CHANNEL, "discord.log_channel_id": LOG_CHANNEL,
             "discord.allowed_user_ids": ["7"], "discord.user": USER,
             "discord.bot_token": {
                 "system": "Example Discord 01", "key": "token", "env": "GUSTAV_VOICE_CODE_DISCORD_BOT_TOKEN"},
@@ -72,7 +70,7 @@ def discord_config(tmp_path: Path, changes: dict[str, JsonValue]) -> ComponentCo
 async def make_bot(rig: Rig, store: CredentialStore, config: ComponentConfig) -> RigBot:
     """The bot with fake channels. Its user did not log in yet."""
     bot = RigBot(client=rig.client, config=config, store=store, vault=CREDENTIALS.vault)
-    bot.spoken, bot.posted, bot.answers = [], [], []
+    bot.spoken, bot.posted = [], []
 
     async def play(parts: AsyncIterator[Pcm]) -> None:
         async for pcm in parts:
@@ -121,11 +119,8 @@ def message(bot: RigBot, text: str, *, user: int = 7, channel: int = TEXT_CHANNE
     async def remove_reaction(emoji: str, member: object) -> None:
         seen.append((text, "-", emoji))
 
-    async def send(answer: str, **kwargs: object) -> None:
-        bot.answers.append(answer)
-
     return SimpleNamespace(id=hash(text), author=SimpleNamespace(bot=False, id=user), add_reaction=add_reaction,
-                           remove_reaction=remove_reaction, channel=SimpleNamespace(id=channel, send=send), content=text)
+                           remove_reaction=remove_reaction, channel=SimpleNamespace(id=channel), content=text)
 
 
 def test_end_of_an_utterance_plays_sound_2_and_gives_it_to_the_voice_client(tmp_path: Path,
@@ -187,7 +182,7 @@ def test_the_bot_has_one_conversation_of_its_user_for_each_allowed_discord_user(
         assert rig.client.conversations() == [voice]                             # one conversation
         assert (voice.key, voice.user_id, voice.front_end) == (f"discord/{user_id}", user_id, "discord")
         assert voice.history is None and "history" not in voice.outputs.ids      # no history store
-        assert "settings" in [command.id for command in voice.commands.catalog()]
+        assert "settings" not in [command.id for command in voice.commands.catalog()]
         await bot._on_message(message(bot, "from the first user", user=7))
         await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
         await wait_listening(voice)
@@ -208,34 +203,34 @@ def test_without_a_valid_user_the_bot_answers_each_request_with_the_reason_and_t
         tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(bot: RigBot, rig: Rig) -> None:
         async def ask(text: str) -> None:
-            await bot._on_message(message(bot, text, channel=COMMAND_CHANNEL))
             await bot._on_message(message(bot, text))
             await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
 
         await ask("1")
         account = await rig.account(username=USER)
-        await ask("1")
+        await ask("2")
         start = f"The user {USER} of the Discord front end is not available: "
         reasons = [f"{start}There is no such user.", f"{start}The account does not have the Discord flag."]
-        assert bot.answers == bot.posted == reasons and rig.client.conversations() == []
+        assert bot.posted == reasons and rig.client.conversations() == []
         await rig.client.users.set_discord(user_id=account.user_id, discord=True)
-        await ask("1")
-        assert bot.answers[2].startswith("Bot:")
-        await until(lambda: bot.posted[2:] == ["reply to 1"])
+        await ask("3")
+        await until(lambda: bot.posted[2:] == ["reply to 3"])
         voice = bot.conversation
         # The end of the session: the next request logs in again, with the same conversation.
         rig.client.users.end_sessions(user_id=account.user_id, reason="the test")
         assert not voice.has_session
-        await ask("1")
-        assert bot.answers[3].startswith("Bot:") and bot.voice is voice and voice.has_session
+        await ask("4")
+        await until(lambda: bot.posted[3:] == ["reply to 4"])
+        assert bot.voice is voice and voice.has_session
         # A deleted account, and a new one with the same username: another conversation.
         await rig.client.users.delete(user_id=account.user_id)
         await until(lambda: rig.client.users.account(user_id=account.user_id) is None)
-        await ask("1")
-        assert bot.answers[4] == reasons[0]
+        await ask("5")
+        assert bot.posted[4:] == [reasons[0]]
         await rig.account(username=USER, discord=True)
-        await ask("1")
-        assert bot.answers[5].startswith("Bot:") and bot.conversation is not voice
+        await ask("6")
+        await until(lambda: bot.posted[5:] == ["reply to 6"])
+        assert bot.conversation is not voice
 
     run(tmp_path, store, scenario, account=False)
 
@@ -250,8 +245,9 @@ def test_without_the_database_a_request_gets_the_reason_and_an_open_session_goes
             assert [c["text"] for c in rig.broker.commands] == ["still here"]
             await wait_listening(bot.conversation)
             rig.client.users.end_sessions(user_id=rig.user_id(USER), reason="the test")
-            await bot._on_message(message(bot, "1", channel=COMMAND_CHANNEL))
-            assert bot.answers == [f"The user {USER} of the Discord front end is not available: "
+            await bot._on_message(message(bot, "1"))
+            await asyncio.wait_for(asyncio.gather(*bot._tasks), 5)
+            assert bot.posted[-1:] == [f"The user {USER} of the Discord front end is not available: "
                                    "The service is not available."]
         finally:
             await asyncio.to_thread(database.start)
@@ -395,9 +391,6 @@ def test_a_stop_sends_the_log_lines_and_the_run_ends_without_an_error(tmp_path: 
         events: list[str] = []
         closed = asyncio.Event()
 
-        async def send(text: str) -> None:
-            events.append(f"sent {text.split()[-1]}")
-
         async def close() -> None:
             events.append("closed")
             closed.set()
@@ -407,12 +400,10 @@ def test_a_stop_sends_the_log_lines_and_the_run_ends_without_an_error(tmp_path: 
             raise RuntimeError("Session is closed")              # as Pycord after close()
 
         setattr(bot, "bot", SimpleNamespace(close=close, start=start, user=None))
-        bot.channel_log.attach(send)
         running = asyncio.get_running_loop().create_task(bot.run())
         await asyncio.sleep(0)
-        bot.on_agent_log(LogEvent("claude", "watchdog", LogLevel.WARNING, "t", "last"))
         await bot.stop()
-        assert await running == 0 and events == ["sent last", "closed"]
+        assert await running == 0 and events == ["closed"]
 
     run(tmp_path, store, scenario)
 
@@ -424,11 +415,10 @@ def test_the_front_end_makes_the_bot_when_it_runs(tmp_path: Path, store: Credent
         front = DiscordStart().open(client=rig.client, config=discord_config(tmp_path=tmp_path, changes={}), web=None,
                                     store=store, vault=CREDENTIALS.vault)
         assert isinstance(front, DiscordFrontEnd)
-        logs.remove_handler(handler=front.channel_log)
-        handlers: list[logging.Handler] = []
+        bots: list[bot_module.VoiceBot] = []
 
         async def bot_run(bot: bot_module.VoiceBot) -> int:
-            handlers.append(bot.channel_log)
+            bots.append(bot)
             return 0
 
         monkeypatch.setattr(bot_module.VoiceBot, "run", bot_run)
@@ -436,35 +426,9 @@ def test_the_front_end_makes_the_bot_when_it_runs(tmp_path: Path, store: Credent
             assert await front.run() == 0
         finally:
             await rig.close()
-        assert handlers == [front.channel_log]               # the bot sends the lines that waited from the start
+        assert [bot.client for bot in bots] == [rig.client]
 
     asyncio.run(main())
-
-
-def test_log_lines_go_to_the_log_channel_only(tmp_path: Path, store: CredentialStore) -> None:
-    async def scenario(bot: RigBot, rig: Rig) -> None:
-        sent: dict[int, list[str]] = {LOG_CHANNEL: [], VOICE_CHANNEL: [], TEXT_CHANNEL: []}
-
-        def channel(cid: int) -> SimpleNamespace:
-            async def send(text: str, **kwargs: object) -> None:
-                sent[cid].append(text)
-            return SimpleNamespace(id=cid, send=send, voice_states={}, name=str(cid),
-                                   guild=SimpleNamespace(get_member=lambda uid: None))
-
-        channels = {cid: channel(cid) for cid in sent}
-        setattr(bot, "bot", SimpleNamespace(user="Voice Code#1", guilds=[], get_channel=channels.get))
-        logs.add_handler(bot.channel_log, by_level=True)
-        try:
-            await bot._on_ready()
-            logs.get("watchdog").info("a line for the log channel")
-            await bot.channel_log.flush_once()
-        finally:
-            logs.remove_handler(bot.channel_log)
-            await bot.channel_log.close_async()
-        assert sent[VOICE_CHANNEL] == [] and sent[TEXT_CHANNEL] == []
-        assert any("a line for the log channel" in m for m in sent[LOG_CHANNEL])
-
-    run(tmp_path, store, scenario)
 
 
 class _Collector(logging.Handler):
@@ -474,25 +438,6 @@ class _Collector(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         self.records.append(record)
-
-
-def test_agent_log_lines_go_to_the_log_channel_with_the_name_of_the_agent(tmp_path: Path,
-                                                                          store: CredentialStore) -> None:
-    async def scenario(bot: RigBot, rig: Rig) -> None:
-        records: list[logging.LogRecord] = []
-        root = logging.getLogger(logs.ROOT)
-        handler = _Collector(records)
-        root.addHandler(handler)
-        try:
-            bot.on_agent_log(LogEvent("claude", "watchdog", LogLevel.WARNING, "t", "slow"))
-            bot.on_agent_log(LogEvent("opencode", "api", LogLevel.ERROR, "t", "it failed"))
-        finally:
-            root.removeHandler(handler)
-        assert [f"{entry.component} {entry.text}" for entry in bot.channel_log._entries] == [
-            "claude watchdog: slow", "opencode api: it failed"]
-        assert not any(r.name == "voice_code.server" for r in records)
-
-    run(tmp_path, store, scenario)
 
 
 def _segmenter_records(frames: list[bytes], min_ms: int) -> list[logging.LogRecord]:

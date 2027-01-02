@@ -1,0 +1,79 @@
+{% extends "page.html" %}
+{% block title %}User settings{% endblock %}
+{% macro hidden(item) %}
+<input type="hidden" name="token" value="{{ token }}">
+<input type="hidden" name="user_id" value="{{ account.user_id }}">
+<input type="hidden" name="name" value="{{ item.name }}">
+{% endmacro %}
+{% block content %}
+<h1>User settings</h1>
+{% if administrator %}
+<form method="get" action="/admin/settings" class="line">
+<label>User <select name="user_id">
+{% for other in accounts %}
+<option value="{{ other.user_id }}"{% if other.user_id == account.user_id %} selected{% endif %}>{{ other.username }}</option>
+{% endfor %}
+</select></label>
+<button>Show</button>
+</form>
+{% endif %}
+<section>
+<h2>Settings of {{ account.username }}</h2>
+<table>
+<thead><tr><th>Setting</th><th>Value</th><th>Default</th><th></th></tr></thead>
+<tbody>
+{% for row in rows %}
+{% set item = row.setting %}
+<tr>
+<td>{{ item.title }}</td>
+<td data-label="Value"{% if not item.is_default %} class="changed"{% endif %}>{{ row.value }}</td>
+<td data-label="Default">{{ row.default }}</td>
+<td>
+<details>
+<summary>Edit</summary>
+{% if item.kind == "text" or item.values %}
+<form method="post" action="/admin/settings/set" class="stack">
+{{ hidden(item) }}
+{% if item.kind == "text" %}
+<input name="value" value="{{ item.value }}" maxlength="{{ text_max }}" autocapitalize="none" aria-label="{{ item.title }}" required>
+{% else %}
+<select name="value" aria-label="{{ item.title }}">
+{% for option in item.values %}
+<option value="{{ option.value }}"{% if option.value == item.value %} selected{% endif %}>{{ option.title }}</option>
+{% endfor %}
+</select>
+{% endif %}
+{% if item.name == "guard_phrase" %}
+<small>Words that a spoken command must start with, or a regular expression.</small>
+{% endif %}
+<button>Save</button>
+</form>
+{% else %}
+<p>The permitted values are not available now.</p>
+{% endif %}
+{% if not item.is_default %}
+<form method="post" action="/admin/settings/reset">
+{{ hidden(item) }}
+<button>Back to default</button>
+</form>
+{% endif %}
+</details>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+{% if own %}
+<section>
+<h2>Own password</h2>
+<form method="post" action="/admin/settings/password" class="stack">
+<input type="hidden" name="token" value="{{ token }}">
+<label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+<label>New password <input name="password" type="password" autocomplete="new-password" required></label>
+<small>The change ends each other session of this user, also in the app.</small>
+<button>Change the password</button>
+</form>
+</section>
+{% endif %}
+{% endblock %}

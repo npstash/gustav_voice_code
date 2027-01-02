@@ -14,15 +14,12 @@ from gustav_agent_broker_client import AgentInfo, Chat
 
 from gustav_voice_code_voice_client.agent_client import (AgentBusyError, AgentChatGoneError, AgentChatInUseError,
                                                          AgentClient, AgentClientError)
-from gustav_voice_code_voice_client.database import DatabaseUnavailableError
-from gustav_voice_code_voice_client.user_settings import SettingKind, SettingRefusedError, UserSetting, UserSettings
 
-STATUS, AGENT, NEW_CHAT, NEW_CHAT_IN, CHATS, DELETE_CHAT, SETTINGS = (
-    "status", "agent", "new_chat", "new_chat_in", "chats", "delete_chat", "settings")
+STATUS, AGENT, NEW_CHAT, NEW_CHAT_IN, CHATS, DELETE_CHAT = (
+    "status", "agent", "new_chat", "new_chat_in", "chats", "delete_chat")
 INPUT_NONE, INPUT_TEXT = "none", "text"
 BACK_NUMBER = 0
 CONFIRM_NUMBER = 1
-DEFAULT_NUMBER = 1                # the first choice of a setting: back to the default
 WORKSPACE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}")
 
 
@@ -77,8 +74,6 @@ CATALOG = (
     Command(id=CHATS, number=5, title="Chats"),
     Command(id=DELETE_CHAT, number=6, title="Delete chat"),
 )
-# Only for a front end without an own view of the user settings.
-SETTINGS_COMMAND = Command(id=SETTINGS, number=7, title="Settings")
 BACK = Choice(number=BACK_NUMBER, label="Back")
 CONFIRM_DELETE = Choice(number=CONFIRM_NUMBER, label="Delete")
 
@@ -88,29 +83,22 @@ def chat_title(chat: Chat) -> str:
     return chat.title or chat.id
 
 
-def _shown(setting: UserSetting, value: str) -> str:
-    """The value of a setting for a person: the title of a permitted value."""
-    return next((item.title for item in setting.values if item.value == value), value)
-
-
 class Commands:
-    """The commands of one conversation. They act on its agent selection and on the settings of its user.
+    """The commands of one conversation. They act on its agent selection.
 
     ``status()`` gives the status lines of the process and of the conversation. ``chat_list_max()`` gives the most
-    agent chats of a list. ``settings_command``: the list has the command Settings.
+    agent chats of a list.
     ``permitted()`` raises SessionEndedError when the user has no session.
     """
 
-    def __init__(self, *, agents: AgentClient, user_settings: UserSettings, username: Callable[[], str],
-                 status: Callable[[], list[str]], chat_list_max: Callable[[], int], settings_command: bool,
-                 permitted: Callable[[], object]):
+    def __init__(self, *, agents: AgentClient, username: Callable[[], str],
+                 status: Callable[[], list[str]], chat_list_max: Callable[[], int], permitted: Callable[[], object]):
         self._agents = agents
-        self._user_settings = user_settings
         self._username = username
         self._status_lines = status
         self._chat_list_max = chat_list_max
         self._permitted = permitted
-        self._catalog = (*CATALOG, SETTINGS_COMMAND) if settings_command else CATALOG
+        self._catalog = CATALOG
         self._last: dict[str, list[Choice]] = {}      # the choices of the last output of each command
         self._agent_list: list[AgentInfo] = []
         self._workspace_list: list[str] = []
@@ -118,8 +106,6 @@ class Commands:
         self._delete_list: list[Chat] = []
         self._delete_target: Chat | None = None     # the agent chat that waits for the confirmation
         self._delete_agent = ""                     # the agent of the list of Delete chat
-        self._setting_list: list[UserSetting] = []
-        self._setting: UserSetting | None = None    # the setting that waits for its value
 
     # --- the list -------------------------------------------------------------------------------
 
@@ -155,8 +141,6 @@ class Commands:
         if choice == BACK_NUMBER:
             if command == DELETE_CHAT:
                 self._delete_target = None
-            if command == SETTINGS and self._setting is not None:
-                return await self._settings(choice=None, value="")
             return [], []
         if command == STATUS:
             return await self._status(), []
@@ -166,8 +150,6 @@ class Commands:
             return await self._new_chat(workspace=None), []
         if command == NEW_CHAT_IN:
             return await self._new_chat_in(choice=choice, name=value.strip())
-        if command == SETTINGS:
-            return await self._settings(choice=choice, value=value.strip())
         if command == DELETE_CHAT:
             return await self._delete_chat(choice=choice)
         return await self._chats(choice=choice)
@@ -333,48 +315,6 @@ class Commands:
             lines.append(self._new_chat_line(chat=chat))
         return lines
 
-    # --- user settings ------------------------------------------------------------------------------------------
 
-    def _setting_choices(self) -> list[Choice]:
-        return [BACK] + [Choice(number=number, label=setting.title, current=_shown(setting=setting, value=setting.value),
-                                note="default" if setting.is_default else None)
-                         for number, setting in enumerate(self._setting_list, 1)]
-
-    def _value_choices(self, setting: UserSetting) -> list[Choice]:
-        choices = [BACK, Choice(number=DEFAULT_NUMBER, label="Default",
-                                current=_shown(setting=setting, value=setting.default))]
-        if setting.kind is SettingKind.TEXT:
-            return [*choices, Choice(number=DEFAULT_NUMBER + 1, label="New value", input=INPUT_TEXT)]
-        return choices + [Choice(number=number, label=item.title,
-                                 note="current" if item.value == setting.value else None)
-                          for number, item in enumerate(setting.values, DEFAULT_NUMBER + 1)]
-
-    async def _settings(self, choice: int | None, value: str) -> tuple[list[str], list[Choice]]:
-        user_id = self._agents.user_id
-        if choice is None:
-            self._setting = None
-            self._setting_list = await self._user_settings.list_settings(user_id=user_id)
-            return [], self._setting_choices()
-        setting = self._setting
-        if setting is None:
-            setting = self._setting = self._setting_list[choice - 1]
-            return [f"{setting.title}: {_shown(setting=setting, value=setting.value)}"], \
-                self._value_choices(setting=setting)
-        new: str | None = value
-        if choice == DEFAULT_NUMBER:
-            new = None
-        elif setting.kind is SettingKind.CHOICE:
-            new = setting.values[choice - DEFAULT_NUMBER - 1].value
-        try:
-            changed = await self._user_settings.change(user_id=user_id, name=setting.name, value=new)
-        except SettingRefusedError as exc:
-            return [str(exc)], self._value_choices(setting=setting)
-        except DatabaseUnavailableError:
-            return ["The service cannot store the setting now. Try again later."], self._value_choices(setting=setting)
-        self._setting = None
-        self._setting_list = await self._user_settings.list_settings(user_id=user_id)
-        return [f"{changed.title}: {_shown(setting=changed, value=changed.value)}"], self._setting_choices()
-
-
-__all__ = ["BACK_NUMBER", "CATALOG", "Choice", "Command", "CommandError", "CommandOutput", "Commands", "SETTINGS",
+__all__ = ["BACK_NUMBER", "CATALOG", "Choice", "Command", "CommandError", "CommandOutput", "Commands",
            "UnknownChoice", "UnknownCommand"]

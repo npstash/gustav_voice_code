@@ -64,7 +64,7 @@ def leaves(data: Mapping[str, object], prefix: str = "") -> Iterator[tuple[str, 
 
 
 def parse_value(text: str, current: JsonValue) -> JsonValue:
-    """Convert the text of a menu entry to the type of the current value.
+    """Convert the text of a form field to the type of the current value.
 
     A list takes items separated by commas. Each item gets the type of the
     first current item, or stays a string.
@@ -402,7 +402,7 @@ class StartValues:
     """Give the values that the running process uses.
 
     A key for which ``at_restart(key)`` is true keeps the value from the start of the
-    process. A menu can change the file, but the change applies only after a restart.
+    process. The console can change the file, but the change applies only after a restart.
     The other keys give the current value of the file. The typed getters work as in ConfigFile.
     """
 
@@ -514,14 +514,6 @@ def integer_range(low: int | None = None, high: int | None = None) -> Validator:
             raise ConfigError("the value must be an integer")
         number_range(low=low, high=high)(value)
     return check
-
-
-LOG_LEVELS = ("ERROR", "WARNING", "INFO", "DEBUG")
-
-
-def log_level(value: JsonValue) -> None:
-    if not isinstance(value, str) or value.upper() not in LOG_LEVELS:
-        raise ConfigError(f"the level must be one of: {', '.join(LOG_LEVELS)}")
 
 
 def secret_ref(value: JsonValue) -> None:

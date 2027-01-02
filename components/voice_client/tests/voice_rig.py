@@ -236,14 +236,14 @@ class Rig:
                                              password=None if front_end == "discord" else USER_PASSWORD)
 
     async def open(self, front_end: str, user: str, *, history: bool = False, administrator: bool = True,
-                   connect: bool = True, settings_command: bool = False) -> tuple[Conversation, FakeFront]:
+                   connect: bool = True) -> tuple[Conversation, FakeFront]:
         """Log in a user, and open and start a conversation with a fake front end. ``connect``: it has a voice
         connection. A missing account is made."""
         await self.account(username=user, administrator=administrator, discord=True)
         session = await self.login(front_end=front_end, username=user)
         front = FakeFront()
         conversation = self.client.open_conversation(session_id=session.id, front_end=front_end, front=front,
-                                                     history=history, settings_command=settings_command)
+                                                     history=history)
         await conversation.start()
         if connect:
             conversation.start_connection()
@@ -288,7 +288,7 @@ async def make_rig(tmp_path: Path, store: CredentialStore, script: Script = repl
                    at_restart: Callable[[str], bool] = settings.applies_at_restart) -> Rig:
     """``load(path)`` loads the configuration with the copy ``path`` of the default file of voice_client, e.g.
     with the default file of a front end."""
-    logs.setup({}, None, settings.COMPONENTS)
+    logs.setup(log_file=None)
     broker = ScriptedBroker(script=script)
     await broker.start()
     point_settings_at(tmp_path=tmp_path)

@@ -64,7 +64,6 @@ async def run(client: VoiceClient, web: Web, configs: settings.Configurations,
               fronts: Sequence[tuple[str, RunningFrontEnd]], *, needs_web_server: bool = False) -> int:
     """Load the models one time, start the voice client and the web server with the console, and run the front ends
     until one ends. Return the exit code. ``needs_web_server``: no front end can work without the web server."""
-    # After the front ends are made: the start line goes also to their log handlers, e.g. the log channel.
     log_watchdog.info("Voice client starts, version %s, front ends %s", gitinfo.version(settings.COMPONENT),
                       ", ".join(name for name, _ in fronts))
     await asyncio.to_thread(client.load_models)
@@ -89,8 +88,8 @@ async def run(client: VoiceClient, web: Web, configs: settings.Configurations,
 
     loop.add_signal_handler(signal.SIGTERM, terminate)
     try:
-        AdminConsole(client=client, web_server=web, configs=configs.all(), levels=configs.process, own=configs.console,
-                     restart=restart)
+        AdminConsole(client=client, web_server=web, configs=configs.all(), own=configs.console,
+                     log_file=settings.LOG_FILE, restart=restart)
         await web.start(values=configs.web.values, needed=needs_web_server)
         code = await supervise(fronts=fronts)
         return RESTART if restarts else code
@@ -105,11 +104,6 @@ def open_fronts(configs: settings.Configurations, client: VoiceClient, web: Web,
     """Make each front end that the configuration turns on."""
     return [(front.name, front.open(client=client, config=configs.fronts[front.name], web=web, store=store, vault=configs.vault))
             for front in configs.enabled()]
-
-
-def _setup_logs(configs: settings.Configurations | None) -> None:
-    levels = configs.process.conf.get_str_map(settings.LEVELS) if configs is not None else {}
-    logs.setup(levels=levels, log_file=settings.LOG_FILE, components=voice_settings.COMPONENTS)
 
 
 def log_unknown_keys(configs: settings.Configurations) -> None:
@@ -133,10 +127,10 @@ def prepare(load: Callable[[], settings.Configurations] = settings.load_for_star
     try:
         configs = load()
     except ConfigError as exc:
-        _setup_logs(configs=None)
+        logs.setup(log_file=settings.LOG_FILE)
         log_watchdog.error("Configuration: %s", exc)
         return None
-    _setup_logs(configs=configs)
+    logs.setup(log_file=settings.LOG_FILE)
     if handler is not None:
         logs.add_handler(handler=handler)
     log_unknown_keys(configs=configs)

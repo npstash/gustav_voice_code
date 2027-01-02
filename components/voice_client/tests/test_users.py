@@ -75,7 +75,7 @@ def test_the_deployment_makes_the_account_admin_and_changes_its_password_only_wi
     async def first(users: Users, release: Release) -> None:
         admin, = users.accounts()
         assert (admin.username, admin.administrator, admin.discord, admin.fixed) == ("admin", True, False, True)
-        session = await users.login(front_end="console", username="admin", password=ADMIN_SECRET, administrator=True)
+        session = await users.login(front_end="console", username="admin", password=ADMIN_SECRET)
         await users.change_password(session=session, current=ADMIN_SECRET, new="an-own-long-secret")
         ids.append(admin.user_id)
 
@@ -143,9 +143,6 @@ def test_a_login_gives_a_session_of_its_front_end_only(database: PostgresServer)
         users.logout(session=app)
         users.logout(session=app)
         assert ends == ["logout"] and app.ended and users.sessions(user_id=owner.user_id) == [bot]
-        with pytest.raises(LoginRefusedError, match="administrator"):
-            await users.login(front_end="console", username="owner", password=SECRET, administrator=True)
-        assert len(users.sessions(user_id=owner.user_id)) == 1
 
     run(database, scenario)
 

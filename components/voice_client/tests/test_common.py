@@ -28,9 +28,9 @@ discord:
   allowed_user_ids: ["1", "2"]   # users
 segmenter:
   vad_threshold: 0.5           # 0.1-0.9
-logging:
-  levels:
-    segmenter: INFO
+speech:
+  words:
+    first: one
 """
 
 
@@ -47,7 +47,7 @@ def test_get_and_items(tmp_path: Path) -> None:
     assert conf.get("missing.key", None) is None
     keys = [k for k, _ in conf.items()]
     assert keys == ["server.url", "server.reconnect_s", "feature.enabled", "feature.phrase",
-                    "discord.allowed_user_ids", "segmenter.vad_threshold", "logging.levels.segmenter"]
+                    "discord.allowed_user_ids", "segmenter.vad_threshold", "speech.words.first"]
 
 
 def test_set_keeps_comments_and_types(tmp_path: Path) -> None:
@@ -123,10 +123,7 @@ def test_parse_value() -> None:
         cfg.parse_value("maybe", True)
 
 
-def test_log_level_and_secret_ref() -> None:
-    cfg.log_level("debug")
-    with pytest.raises(cfg.ConfigError):
-        cfg.log_level("loud")
+def test_secret_ref() -> None:
     cfg.secret_ref({"system": "a", "key": "b"})
     cfg.secret_ref({"system": "", "key": "b", "env": "V"})
     with pytest.raises(cfg.ConfigError):
@@ -176,69 +173,35 @@ def test_resolve_path(tmp_path: Path) -> None:
 
 # --- logging ------------------------------------------------------------------
 
-def test_log_lines_and_levels(tmp_path: Path) -> None:
+def test_the_log_file_gets_each_line(tmp_path: Path) -> None:
     log_file = tmp_path / "logs" / "part.log"
-    logs.setup({"segmenter": "INFO", "transcription": "DEBUG"}, log_file)
+    logs.setup(log_file=log_file)
     logs.get("segmenter").debug("hidden")
     logs.get("segmenter").info("start of utterance")
     logs.get("transcription").debug("shown")
-    logs.set_level("segmenter", "debug")
     logs.get("segmenter").debug("now shown")
     logs.get("segmenter").info("a reply\nwith two lines")
     for handler in logging.getLogger(logs.ROOT).handlers:
         handler.flush()
     lines = log_file.read_text(encoding="utf-8").splitlines()
-    # The file gets all lines, at each level setting.
     assert [line.split(" ", 2)[2] for line in lines] == [
         "DEBUG segmenter hidden", "INFO segmenter start of utterance", "DEBUG transcription shown",
         "DEBUG segmenter now shown", "INFO segmenter a reply\\nwith two lines"]
-    assert logs.levels_now(["segmenter", "transcription"]) == {"segmenter": "DEBUG", "transcription": "DEBUG"}
-    with pytest.raises(ValueError):
-        logs.set_level("segmenter", "LOUD")
-    logs.setup({}, None)
+    logs.setup(log_file=None)
 
 
 def test_the_log_file_starts_a_new_file_at_its_size_and_keeps_five_old_files(tmp_path: Path) -> None:
     log_file = tmp_path / "logs" / "part.log"
-    logs.setup(levels={}, log_file=log_file)
+    logs.setup(log_file=log_file)
     line = "x" * (64 * 1024)
     megabyte = 1024 * 1024
     for _ in range(31 * megabyte // len(line)):               # more than six files of 5 MB
         logs.get(component="watchdog").info(line)
-    logs.setup(levels={}, log_file=None)
+    logs.setup(log_file=None)
     files = sorted(path.name for path in log_file.parent.iterdir())
     assert files == ["part.log", "part.log.1", "part.log.2", "part.log.3", "part.log.4", "part.log.5"]
     assert all(path.stat().st_size <= 5 * megabyte for path in log_file.parent.iterdir())
     assert (log_file.parent / "part.log.1").stat().st_size > 4 * megabyte
-
-
-class _Collector(logging.Handler):
-    def __init__(self, records: list[logging.LogRecord]) -> None:
-        super().__init__()
-        self.records = records
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
-
-
-def test_level_applies_only_to_level_handlers() -> None:
-    logs.setup({"segmenter": "INFO"}, None, ["segmenter"])
-    everything: list[logging.LogRecord] = []
-    by_level: list[logging.LogRecord] = []
-    h1, h2 = _Collector(everything), _Collector(by_level)
-    logs.add_handler(h1)
-    logs.add_handler(h2, by_level=True)
-    try:
-        logs.get("segmenter").debug("detail")
-        logs.get("segmenter").info("result")
-        logs.set_level("segmenter", "WARNING")
-        logs.get("segmenter").info("later result")
-    finally:
-        logs.remove_handler(h1)
-        logs.remove_handler(h2)
-        logs.setup({}, None)
-    assert [r.getMessage() for r in everything] == ["detail", "result", "later result"]
-    assert [r.getMessage() for r in by_level] == ["result"]
 
 
 # --- messages -----------------------------------------------------------------

@@ -4,6 +4,7 @@ The tests use the fake Agent Broker with a scripted agent, and fake front ends.
 """
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from gustav_agent_broker_client import LogEvent, LogLevel, NoticeKind
 from maya_creds import CredentialStore
 from voice_rig import USER_PASSWORD, FakeFront, Rig, UTTERANCE, make_rig, spoken_utterance, until, wait_listening
 
-from gustav_voice_code_voice_client import settings
+from gustav_voice_code_voice_client import logs, settings
 from gustav_voice_code_voice_client.client import LISTENING, SPEAKING, TRANSCRIBING, WORKING, SpeechOff, UnknownEntry
 from gustav_voice_code_voice_client.conversation import Conversation
 from gustav_voice_code_voice_client.history import HistoryEntry
@@ -276,20 +277,23 @@ def test_a_lifecycle_notice_of_the_broker_stream_goes_to_each_conversation_with_
         await other.agents.select_agent("opencode")
         await until(lambda: rig.broker.broker_connects > 0)
         await asyncio.sleep(0.1)
-        logged: list[LogEvent] = []
-        rig.client.on_agent_log(logged.append)
+        logged: list[logging.LogRecord] = []
+        handler = logging.Handler()
+        setattr(handler, "emit", logged.append)
+        logs.get(component="claude").addHandler(handler)
         rig.broker.push_broker("notice", {"agent": "claude", "kind": "lifecycle",
                                           "command_id": None, "text": "The agent claude stopped.", "language": "en"})
         rig.broker.push_broker("log", {"agent": "claude", "component": "api", "level": "ERROR",
                                        "time": "2026-12-06T10:00:00Z", "message": "it failed"})
         await until(lambda: len(discord_front.text.posted) == 1 and len(app_front.text.posted) == 1 and logged != [])
         await asyncio.sleep(0.1)
+        logs.get(component="claude").removeHandler(handler)
         for front in (discord_front, app_front):
             assert [(o.kind, o.text, o.notice_kind) for o in front.text.posted] == [
                 (OutputKind.NOTICE, "The agent claude stopped.", "lifecycle")]
         assert other_front.text.posted == []                      # its current agent is another agent
-        assert [event.message for event in logged] == ["it failed"]      # one time, not one for each conversation
-        assert logged[0].level is LogLevel.ERROR
+        assert [record.getMessage() for record in logged] == ["api: it failed"]      # one time
+        assert logged[0].levelno == logging.ERROR
         line: JsonObject = {"kind": "error", "text": "it failed"}       # a status of each administrator with the agent
         assert discord.feedback.latest_status == line and app.feedback.latest_status == line
         assert other.feedback.latest_status is None
@@ -302,10 +306,8 @@ def test_status_lines_of_a_conversation(tmp_path: Path, store: CredentialStore) 
         conversation, _ = await rig.open("discord", OWNER)
         lines = conversation.status_lines()
         assert [line.split(":")[0] for line in lines] == [
-            "uptime", "git commit", "voice connection", "state", "language", "free memory", "model files",
-            "log levels"]
+            "uptime", "git commit", "voice connection", "state", "language", "free memory", "model files"]
         assert lines[2:5] == ["voice connection: connected", "state: Listening", "language: en"]
-        assert all(component in lines[-1] for component in settings.COMPONENTS)
 
     run(tmp_path, store, scenario)
 

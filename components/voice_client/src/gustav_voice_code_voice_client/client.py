@@ -84,20 +84,19 @@ class VoiceClient(SharedPart):
 
     # --- conversations -------------------------------------------------------------------
 
-    def open_conversation(self, *, session_id: str, front_end: str, front: FrontEnd, history: bool = False,
-                          settings_command: bool = False) -> Conversation:
+    def open_conversation(self, *, session_id: str, front_end: str, front: FrontEnd,
+                          history: bool = False) -> Conversation:
         """The conversation of a front end and the user of a session: the open one, or a new one.
 
         Raise SessionEndedError for a session ID that is not valid at this front end. An open conversation keeps its
         ``FrontEnd`` and its options, and takes the session. Call ``start`` of a new conversation before its first
-        use. ``history``: the history store is on. ``settings_command``: the commands have the command Settings.
+        use. ``history``: the history store is on.
         """
         session = self.users.session(session_id=session_id, front_end=front_end)
         key = conversation_key(front_end=front_end, user_id=session.user_id)
         found = self._conversations.get(key)
         if found is None:
-            found = Conversation(self, front_end=front_end, user_id=session.user_id, front=front, history=history,
-                                 settings_command=settings_command)
+            found = Conversation(self, front_end=front_end, user_id=session.user_id, front=front, history=history)
             self._conversations[key] = found
             log_watchdog.info("Conversation %s opened", key)
         found.take_session(session=session)

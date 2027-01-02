@@ -1,21 +1,11 @@
-# Default configuration of the component process: the front ends, the log levels and the credential store of the
-# process. Do not change this file for one machine. Put the values of the machine into process.yaml of the
+# Default configuration of the component process: the front ends and the credential store of the process.
+# Do not change this file for one machine. Put the values of the machine into process.yaml of the
 # configuration folder (~/.config/gustav_voice_code): only the keys that differ. A key of another component in that
 # file is not used. Each other component has its own default file and its own local file.
 # The files hold no secrets. They hold the names of the systems in the vault.
 frontends:                     # the front ends that the process starts; a change applies after a restart
   discord: true                # DISCORD_ENABLED: discord_bot
   livekit: false               # LIVEKIT_ENABLED: livekit_bot
-
-logging:                       # the log level of each component of the log lines; a change applies at once
-  levels:
-    watchdog: INFO
-    voice_capture: INFO
-    segmenter: INFO
-    transcription: INFO
-    server_client: INFO
-    feedback: INFO
-    downloader: INFO
 
 # The one credential store of the process. Each component keeps the system, the key and the environment variable of
 # each of its secrets in its own file. A change applies after a restart.

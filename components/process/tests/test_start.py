@@ -30,8 +30,8 @@ from gustav_voice_code_web.settings import Web, open_web
 
 
 # The values that a host gives for the Discord front end, in discord.yaml.
-DISCORD = ("discord:\n  user: owner\n  guild_id: 1\n  voice_channel_id: 2\n  text_channel_id: 3\n  log_channel_id: 4\n"
-           "  command_channel_id: 5\n  allowed_user_ids: ['7']\n")
+DISCORD = ("discord:\n  user: owner\n  guild_id: 1\n  voice_channel_id: 2\n  text_channel_id: 3\n"
+           "  allowed_user_ids: ['7']\n")
 
 
 class FakeFrontEnd:
@@ -67,7 +67,7 @@ def folder_of(tmp_path: Path, **files: str) -> Path:
 def test_each_component_reads_only_its_own_default_file_and_its_own_local_file(tmp_path: Path) -> None:
     folder = folder_of(
         tmp_path, discord="discord:\n  typed_mode: voice\n  guard_enabled: true\nhistory:\n  load: 3\n",
-        process="logging:\n  levels:\n    segmenter: DEBUG\ndiscord:\n  typed_mode: text\n",
+        process="credentials:\n  vault: example\ndiscord:\n  typed_mode: text\n",
         voice_client="server:\n  client_id: other\nwatchdog:\n  heartbeat_s: 30\nguard:\n  enabled: true\n",
         web="web:\n  port: 1234\n", console="console:\n  idle_min: 5\n", livekit="livekit:\n  history:\n    load: 4\n",
         local="frontends:\n  discord: false\nserver:\n  client_id: old\n")
@@ -78,7 +78,7 @@ def test_each_component_reads_only_its_own_default_file_and_its_own_local_file(t
         folder / name for name in ("process.yaml", "voice_client.yaml", "web.yaml", "console.yaml", "discord.yaml",
                                    "livekit.yaml")]
     assert configs.process.conf.get("frontends.discord") is True                   # local.yaml is not read
-    assert configs.process.conf.get("logging.levels.segmenter") == "DEBUG"
+    assert configs.process.conf.get("credentials.vault") == "example"
     assert configs.service.conf.get("server.client_id") == "other"
     assert configs.fronts["discord"].conf.get("discord.typed_mode") == "voice"
     assert configs.fronts["discord"].conf.get("discord.guard_enabled") is True
@@ -91,7 +91,7 @@ def test_each_component_reads_only_its_own_default_file_and_its_own_local_file(t
     assert [front.name for front in configs.enabled()] == ["discord"]
     assert configs.fronts["livekit"].at_restart("livekit.rejoin_s") and configs.web.at_restart("web.listen")
     assert configs.console.at_restart("console.idle_min") and configs.process.at_restart("frontends.discord")
-    assert not configs.process.at_restart("logging.levels.segmenter")
+    assert configs.process.at_restart("credentials.vault")
     assert configs.fronts["discord"].at_restart("discord.guild_id")
     assert not configs.fronts["discord"].at_restart("discord.guard_enabled")
     assert not configs.fronts["discord"].at_restart("discord.watchdog.heartbeat_s")
@@ -166,9 +166,9 @@ def test_a_change_of_the_console_must_keep_the_start_possible(tmp_path: Path) ->
         configs.fronts["discord"].take(no_user)
     assert not (folder / "process.yaml").exists()
     on = configs.process.copy()
-    on.set("logging.levels.feedback", "DEBUG", save=False)
+    on.set("credentials.vault", "example", save=False)
     configs.process.take(on)
-    assert "feedback: DEBUG" in (folder / "process.yaml").read_text(encoding="utf-8")
+    assert "vault: example" in (folder / "process.yaml").read_text(encoding="utf-8")
 
 
 def test_the_start_fails_with_no_front_end_and_writes_the_reason_to_the_log(tmp_path: Path,
@@ -196,7 +196,7 @@ def test_the_start_writes_each_key_in_a_wrong_file_to_the_log(tmp_path: Path, mo
     for handler in logging.getLogger(logs.ROOT).handlers:
         handler.flush()
     text = log_file.read_text(encoding="utf-8")
-    logs.setup(levels={}, log_file=None)
+    logs.setup(log_file=None)
     assert (f"WARNING watchdog {folder / 'voice_client.yaml'}: the key watchdog.heartbeat_s is no configuration key "
             "of voice_client; the value is not used") in text
     assert f"{folder / 'discord.yaml'}: the key history.load is no configuration key of discord" in text
@@ -222,7 +222,7 @@ def test_when_one_front_end_ends_the_others_stop_and_the_process_gets_its_exit_c
             livekit.end.set_result(code)
         return await task, events
 
-    logs.setup({}, None, voice_settings.COMPONENTS)
+    logs.setup(log_file=None)
     restart, events = asyncio.run(scenario(3))
     assert restart == 3                                       # the exit code of the front end that ended
     assert events == ["discord runs", "livekit runs", "livekit ended", "discord stops", "discord ended"]
@@ -237,7 +237,7 @@ def test_an_unexpected_error_goes_to_the_log_file_with_its_traceback(tmp_path: P
     configs = settings.load(folder=folder_of(tmp_path=tmp_path, discord=DISCORD))
 
     def prepared() -> tuple[settings.Configurations, CredentialStore]:
-        logs.setup(levels={}, log_file=log_file, components=voice_settings.COMPONENTS)
+        logs.setup(log_file=log_file)
         return configs, store
 
     def failing_client(*args: object, **kwargs: object) -> VoiceClient:
@@ -249,7 +249,7 @@ def test_an_unexpected_error_goes_to_the_log_file_with_its_traceback(tmp_path: P
     for handler in logging.getLogger(logs.ROOT).handlers:
         handler.flush()
     text = log_file.read_text(encoding="utf-8")
-    logs.setup(levels={}, log_file=None)
+    logs.setup(log_file=None)
     assert "ERROR watchdog The process stopped with an error" in text
     assert "Traceback (most recent call last)" in text and "RuntimeError: the voice client does not start" in text
 
@@ -274,7 +274,7 @@ class Parts:
 
 async def process_parts(tmp_path: Path, store: CredentialStore, listen: str = "127.0.0.1") -> Parts:
     """A voice client with the configurations of the process and with fakes. Its web server has a free port."""
-    logs.setup({}, None, voice_settings.COMPONENTS)
+    logs.setup(log_file=None)
     point_settings_at(tmp_path=tmp_path)
     configs = settings.load(folder=folder_of(
         tmp_path, discord=DISCORD, voice_client="server:\n  url: http://127.0.0.1:9\n",

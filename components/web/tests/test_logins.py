@@ -73,19 +73,6 @@ def test_a_wrong_password_and_an_unknown_username_give_the_same_answer_and_count
     assert "hunter2" not in caplog.text and SECRET not in caplog.text
 
 
-def test_a_refused_login_that_is_no_wrong_password_does_not_count(database: PostgresServer) -> None:
-    async def scenario(users: Users, logins: Logins) -> None:
-        await users.add(username="guest", password=SECRET, administrator=False)
-        for _ in range(4):
-            with pytest.raises(LoginRefusedError, match="administrator") as refused:
-                await logins.login_from(address="a", front_end="console", username="guest", password=SECRET,
-                                        administrator=True)
-            assert not isinstance(refused.value, WrongPasswordError)
-        await logins.login_from(address="a", front_end="livekit", username="guest", password=SECRET)
-
-    run(database, scenario)
-
-
 def test_a_flood_of_logins_at_the_same_time_gets_no_more_checks_than_the_limit(database: PostgresServer) -> None:
     async def scenario(users: Users, logins: Logins) -> None:
         await users.add(username="owner", password=SECRET, administrator=False)
