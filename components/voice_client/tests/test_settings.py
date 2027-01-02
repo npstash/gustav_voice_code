@@ -133,10 +133,10 @@ def test_the_counts_of_the_filters_must_be_integers(tmp_path: Path) -> None:
 def test_a_key_of_another_component_in_the_file_of_voice_client_is_not_used(tmp_path: Path) -> None:
     local = tmp_path / "voice_client.yaml"
     local.write_text("segmenter:\n  typed_mode: voice\n  guard_enabled: true\nweb:\n  port: 1\n"
-                     "logging:\n  levels:\n    watchdog: DEBUG\nhistory:\n  load: 3\n", encoding="utf-8")
+                     "discord:\n  outputs:\n    text: 1\nhistory:\n  load: 3\n", encoding="utf-8")
     conf = settings.load(settings.CONFIG_FILE, local)
     assert conf.unknown_keys == ["segmenter.typed_mode", "segmenter.guard_enabled", "web.port",
-                                 "logging.levels.watchdog", "history.load"]
+                                 "discord.outputs.text", "history.load"]
     assert conf.get("segmenter.typed_mode", None) is None and conf.get("web.port", None) is None
     local.write_text("vad:\n  model: nothing\n", encoding="utf-8")
     with pytest.raises(cfg.ConfigError, match=f"^{local}: the model 'nothing'"):  # the error names the local file

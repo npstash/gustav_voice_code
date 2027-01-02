@@ -919,7 +919,7 @@ What a person gets:
 
 - The session ID is in the cookie `__Host-voice_code_console` with `Secure`, `HttpOnly` and `SameSite=Strict`. It is no part of an address or of a page.
 - Each request needs a valid user session. Else the answer leads to the login.
-- Each path needs an administrator, except `/admin`, `/admin/logout` and the paths under `/admin/settings`. Else the answer is `403`. The account type is read at each request.
+- Each path needs an administrator, except `/admin`, `/admin/logout` and the paths under `/admin/settings`. Else the answer is `403`. A user session of an administrator ends when the user loses the administrator right. A new administrator right applies from the next login.
 - Under `/admin/settings`, a user that is no administrator can name only the own account.
 - Each form carries the token of its user session. A form without this token, or with an `Origin` of another host, gives `403` and changes nothing.
 - Each answer forbids content of another host, scripts in the page, a frame of another page, and a copy in a cache.

@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import textwrap
 from pathlib import Path
+from types import TracebackType
+
+type ExceptionInfo = tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
 
 ROOT = "voice_code"
 LEVELS = ("ERROR", "WARNING", "INFO", "DEBUG")
@@ -18,18 +22,23 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 class _ComponentFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         name = record.name
-        record.component = name[len(ROOT) + 1:] if name.startswith(ROOT + ".") else name
+        component = name[len(ROOT) + 1:] if name.startswith(ROOT + ".") else name
+        record.component = "_".join(component.split()) or "-"        # one word in the line
         return True
 
 
 class OneLineFormatter(logging.Formatter):
     """Each record is one line: a line break in the message becomes the two characters ``\\n``.
 
-    A filter by time or by level then keeps the whole message. A traceback stays on its own lines.
+    A filter by time or by level then keeps the whole message. A traceback stays on its own lines. They
+    are indented, thus no text of an exception looks like a record.
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         return super().formatMessage(record).replace("\r", "").replace("\n", "\\n")
+
+    def formatException(self, ei: ExceptionInfo) -> str:
+        return textwrap.indent(super().formatException(ei), "    ")
 
 
 def formatter() -> logging.Formatter:
@@ -53,10 +62,6 @@ def add_handler(handler: logging.Handler) -> None:
     handler.setFormatter(formatter())
     handler.addFilter(_ComponentFilter())
     logging.getLogger(ROOT).addHandler(handler)
-
-
-def remove_handler(handler: logging.Handler) -> None:
-    logging.getLogger(ROOT).removeHandler(handler)
 
 
 def setup(log_file: Path | None) -> None:

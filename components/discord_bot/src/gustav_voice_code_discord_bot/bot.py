@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from typing import TYPE_CHECKING
@@ -462,11 +461,9 @@ class VoiceBot:
     async def _on_message(self, msg: Message) -> None:
         if msg.author.bot:
             return
-        channel_id = msg.channel.id
-        allowed = bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), msg.author.id)
-        if channel_id == self.values.get_int("discord.text_channel_id"):
-            # The text chat of the voice channel is not used: the bot ignores it.
-            if not allowed:
+        # The bot ignores each other channel, also the text chat of the voice channel.
+        if msg.channel.id == self.values.get_int("discord.text_channel_id"):
+            if not bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), msg.author.id):
                 return
             text = msg.content.strip()
             if not text:

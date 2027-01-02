@@ -207,4 +207,4 @@ class ServiceSettings:
         changed.reset(key=key, save=False)
         config.take(changed=changed)
 
-__all__ = ["FieldKind", "Section", "ServiceSettings", "Setting", "kind_of", "shown", "text_of", "value_of"]
+__all__ = ["FieldKind", "Section", "ServiceSettings", "Setting", "agent_key_is_read_only", "kind_of", "shown", "text_of", "value_of"]

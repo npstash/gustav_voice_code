@@ -1,6 +1,7 @@
 """The last lines of the log file for the page Logs."""
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from dataclasses import dataclass
@@ -10,7 +11,9 @@ from gustav_voice_code_voice_client.logs import LEVELS
 
 LINES_MAX = 500                  # LOG_PAGE_LINES: the most log lines of the page
 DEFAULT_LEVEL = "INFO"
-_START = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (CRITICAL|ERROR|WARNING|INFO|DEBUG) (\S+) (.*)")
+TEXT_MAX = 4000                  # the most characters of a line that the page shows
+_LEVELS = {"CRITICAL", *LEVELS}
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 
 
 @dataclass(frozen=True)
@@ -24,34 +27,42 @@ class LogLine:
 
 @dataclass(frozen=True)
 class LogView:
-    """``lines``: the lines that match, the newest first. ``components``: each component of the files that were read."""
+    """``lines``: the lines that match. ``components``: each component of the files that were read."""
     lines: list[LogLine]
     components: list[str]
 
 
-def parse(text: str) -> list[LogLine]:
-    """The log lines of a file, the oldest first. The text before the first complete line is not used."""
-    found: list[LogLine] = []
-    more: list[str] = []
+def parse(text: str, level: str, component: str) -> LogView:
+    """The log lines of a file at or above a level, the oldest first. ``component`` empty: of all components.
+
+    The text before the first complete line is not used.
+    """
+    numbers = logging.getLevelNamesMapping()
+    wanted = {name for name in _LEVELS if numbers[name] >= numbers[level]}
+    lines: list[LogLine] = []
+    components: set[str] = set()
+    parts: list[str] = []                 # the text of the last line of ``lines``, while its traceback goes on
+    is_wanted = False
 
     def close() -> None:
-        if found and more:
-            last = found[-1]
-            found[-1] = LogLine(time=last.time, level=last.level, component=last.component,
-                                text="\n".join([last.text, *more]))
-        more.clear()
+        if parts:
+            lines[-1] = dataclasses.replace(lines[-1], text="\n".join(parts))
+        parts.clear()
 
-    for line in text.split("\n"):
-        match = _START.fullmatch(line)
-        if match is None:
-            more.append(line)
+    for line in text.removesuffix("\n").split("\n"):
+        head = line[20:].split(" ", 2)
+        if head[0] not in _LEVELS or len(head) < 3 or _TIME.fullmatch(line, 0, 19) is None:
+            if is_wanted:
+                parts.append(line)
             continue
-        close()
-        found.append(LogLine(time=match[1], level=match[2], component=match[3], text=match[4]))
-    if more and not more[-1]:
-        more.pop()                                   # the end of the last line
+        components.add(head[1])
+        is_wanted = head[0] in wanted and component in ("", head[1])
+        if is_wanted:
+            close()
+            lines.append(LogLine(time=line[:19], level=head[0], component=head[1], text=head[2]))
+            parts.append(head[2])
     close()
-    return found
+    return LogView(lines=lines, components=sorted(components))
 
 
 def _files(log_file: Path) -> list[Path]:
@@ -63,23 +74,28 @@ def _files(log_file: Path) -> list[Path]:
 
 
 def last_lines(log_file: Path, level: str, component: str) -> LogView:
-    """The last LINES_MAX lines at or above a level. ``component`` empty: of all components.
+    """The last LINES_MAX lines at or above a level, the newest first. ``component`` empty: of all components.
 
     An old file is read only when the newer files do not have enough lines. Raise OSError.
     """
     if level not in LEVELS:
         level = DEFAULT_LEVEL
-    levels = logging.getLevelNamesMapping()
     lines: list[LogLine] = []
     components: set[str] = set()
     for path in _files(log_file=log_file):
-        found = parse(text=path.read_text(encoding="utf-8", errors="replace"))
-        components.update(line.component for line in found)
-        lines.extend(line for line in reversed(found)
-                     if levels[line.level] >= levels[level] and component in ("", line.component))
+        try:
+            found = parse(text=path.read_text(encoding="utf-8", errors="replace"), level=level, component=component)
+        except FileNotFoundError:
+            if path == log_file:
+                raise
+            break                                    # the log file changed to a new one in this moment
+        components.update(found.components)
+        lines.extend(reversed(found.lines))
         if len(lines) >= LINES_MAX:
             break
-    return LogView(lines=lines[:LINES_MAX], components=sorted(components))
+    shown = [line if len(line.text) <= TEXT_MAX else dataclasses.replace(line, text=f"{line.text[:TEXT_MAX]}…")
+             for line in lines[:LINES_MAX]]
+    return LogView(lines=shown, components=sorted(components))
 
 
 __all__ = ["DEFAULT_LEVEL", "LINES_MAX", "LogLine", "LogView", "last_lines", "parse"]

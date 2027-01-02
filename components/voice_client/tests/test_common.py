@@ -28,9 +28,9 @@ discord:
   allowed_user_ids: ["1", "2"]   # users
 segmenter:
   vad_threshold: 0.5           # 0.1-0.9
-logging:
-  levels:
-    segmenter: INFO
+speech:
+  words:
+    first: one
 """
 
 
@@ -47,7 +47,7 @@ def test_get_and_items(tmp_path: Path) -> None:
     assert conf.get("missing.key", None) is None
     keys = [k for k, _ in conf.items()]
     assert keys == ["server.url", "server.reconnect_s", "feature.enabled", "feature.phrase",
-                    "discord.allowed_user_ids", "segmenter.vad_threshold", "logging.levels.segmenter"]
+                    "discord.allowed_user_ids", "segmenter.vad_threshold", "speech.words.first"]
 
 
 def test_set_keeps_comments_and_types(tmp_path: Path) -> None:

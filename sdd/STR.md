@@ -14,7 +14,7 @@
 
 | Test framework | Tests passed |
 | --- | --- |
-| pytest | 543 |
+| pytest | 550 |
 
 ### 2.3 Skipped tests
 

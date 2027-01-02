@@ -165,6 +165,7 @@ class AdminConsole:
         self._users = client.users
         self._restart = restart
         self._log_file = log_file
+        self._log_reads = asyncio.Lock()            # one read of the log files at a time
         self._service = ServiceSettings(configs=configs)
         self.sessions = ConsoleSessions(
             users=client.users, logins=web_server.logins, idle_s=own.values.get_float(console_settings.IDLE_KEY) * 60,
@@ -565,7 +566,8 @@ class AdminConsole:
         level = level if level in logs.LEVELS else DEFAULT_LEVEL
         view, error = LogView(lines=[], components=[]), None
         try:
-            view = await asyncio.to_thread(last_lines, log_file=self._log_file, level=level, component=component)
+            async with self._log_reads:
+                view = await asyncio.to_thread(last_lines, log_file=self._log_file, level=level, component=component)
         except OSError as exc:
             error = f"The log file cannot be read: {exc.strerror}."
         components = sorted({*view.components, component} - {""})
