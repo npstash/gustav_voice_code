@@ -106,51 +106,40 @@ def test_reset_resets_the_vad_state() -> None:
 
 # --- guard ---------------------------------------------------------------------------------
 
-GUARD = r"^gusta(v|w)(?P<command>.*)"
 FILLERS = ("uh", "um", "mm", "hmm", "eh", "ah", "yyy", "eee", "mhm")
 
 
-@pytest.mark.parametrize("raw,phrase,expected", [
-    ("Gustav, fix the build.", GUARD, "fix the build"),
-    ("gustaw napraw build", GUARD, "napraw build"),
-    ("GUSTAV. Fix the build. Check it!", GUARD, "Fix the build. Check it"),
-    ("Um, Gustav, uh, fix the build, hmm.", GUARD, "fix the build"),
-    ("Gustav.", GUARD, ""),
-    ("Fix the build.", GUARD, None),
-    ("Fix the build, Gustav.", GUARD, None),
-    ("Gustav, fix the build, check it.", r"^gusta(v|w)(?P<command>.*)check it$", "fix the build"),
-    ("Gustav, fix the build, check, uh, it.", r"^gusta(v|w)(?P<command>.*)check it$", "fix the build"),
-    ("Gustav, check it and fix the build", r"^gusta(v|w)(?P<command>.*)check it$", None),
-    ("Fix the build, do it.", r"^do it\b|\bdo it$", "Fix the build"),
-    ("Do it: fix the build.", r"^do it\b|\bdo it$", "fix the build"),
-    ("Fix the build, um, do it.", r"^do it\b|\bdo it$", "Fix the build"),
-    ("Can you do it differently", r"^do it\b|\bdo it$", None),
-    ("Fix the bill, do its", r"^do it\b|\bdo it$", None),
-    ("Napraw build, zrób to.", "zrób to$", "Napraw build"),
-    ("Fix the build", "", "Fix the build"),
+@pytest.mark.parametrize(("raw", "phrase", "expected"), [
     ("Agent, run the tests.", "agent", "run the tests"),
+    ("AGENT. Fix the build. Check it!", "agent", "Fix the build. Check it"),
     ("Um, AGENT, uh, run it. Check it!", "Agent", "run it. Check it"),
+    ("Agent.", "agent", ""),
+    ("Agent, um.", "agent", ""),
+    ("Fix the build.", "agent", None),
+    ("", "agent", None),
     ("Agents run the tests.", "agent", None),
     ("Ask the agent to run.", "agent", None),
+    ("Fix the build, agent.", "agent", None),
     ("Let me think. Agent, run the tests.", "agent", None),
-    ("Agent.", "agent", ""),
-    ("Hey, agent: run the tests.", "hey agent", "run the tests"),
-    ("Hey there", "hey agent", None),
+    ("Um, do it.", "um", "do it"),                          # the guard phrase counts, also if it is a filler
+    ("O’Neil do it", "o'neil", "do it"),
+    ("o'neil do it", "O’Neil", "do it"),
+    ("'Agent' open it", "agent", "open it"),
+    ("żółw otwórz", unicodedata.normalize("NFD", "żółw"), "otwórz"),
+    ("hey agent, do it", "hey agent", None),                # a phrase that is not one word has no match
+    ("agent do it", "^agent", None),
 ])
 def test_guard(raw: str, phrase: str, expected: str | None) -> None:
     assert guard.apply(raw=raw, phrase=phrase, fillers=FILLERS) == expected
 
 
-@pytest.mark.parametrize(("raw", "phrase", "expected"), [
-    ("agent um do it", "agent um", "do it"),                # a filler does not count in the phrase too
-    ("um do it", "um", None),
-    ("O’Neil do it", "o'neil", "do it"),
-    ("o'neil do it", "O’Neil", "do it"),
-    ("'Agent' open it", "agent", "open it"),
-    ("żółw otwórz", unicodedata.normalize("NFD", "żółw"), "otwórz"),
+@pytest.mark.parametrize(("phrase", "valid"), [
+    ("agent", True), ("Żółw", True), ("O’Neil", True), ("r2d2", True),
+    ("", False), (" ", False), ("!", False), ("'", False), ("hey agent", False), ("agent ", False), ("agent.", False),
+    ("e-mail", False), ("^agent", False), ("agent|gustav", False), ("^gusta(v|w)(?P<command>.*)", False),
 ])
-def test_a_plain_guard_phrase_matches_each_form_of_its_words(raw: str, phrase: str, expected: str | None) -> None:
-    assert guard.apply(raw=raw, phrase=phrase, fillers=["um"]) == expected
+def test_a_guard_phrase_is_one_word(phrase: str, valid: bool) -> None:
+    assert guard.is_valid(phrase=phrase) is valid
 
 
 # --- sentences ------------------------------------------------------------------------------

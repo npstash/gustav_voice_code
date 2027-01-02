@@ -153,9 +153,8 @@
 
 - **Pre-condition:** The guard of the connection is on (REQ-195, REQ-208).
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find GUARD_PHRASE (`agent`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. A phrase without a special character of a regular expression (`.^$*+?{}[]\|()`) is plain words. The transcription must start with these whole words. The words after them are the command.
-- **Alternative Flow:** The phrase has a special character → it is a regular expression, and its match can be at each place. If it has the group `command`, the words of this group are the command. Else the voice client shall remove the matched words and send the other words as the command.
-- **Exception Flow:** GUARD_PHRASE (`agent`) has no match in the transcription → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
+- **Basic Flow:** The voice client shall find GUARD_PHRASE (`agent`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count; the guard phrase counts also when it is a filler word. The guard phrase is one word. The transcription must start with this whole word. The words after it are the command.
+- **Exception Flow:** The transcription does not start with GUARD_PHRASE (`agent`) → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
 
 #### REQ-208 — Guard of discord_bot
 
@@ -689,7 +688,7 @@
 - **Basic Flow:** The voice client shall give each front end the user settings of the user, with the name, the permitted values, the value and the default. It shall change a user setting on request. The user settings are:
   1. the voice pair of each language (REQ-206);
   2. the start language (REQ-010);
-  3. the guard phrase (REQ-021);
+  3. the guard phrase (REQ-021), without the spaces at its edges;
   4. the agent of a new conversation (REQ-140);
   5. the model of a new agent chat, for each agent (REQ-142).
 - A user setting applies to all conversations of the user, from the next output, utterance or new agent chat. It stays after a restart.
@@ -992,7 +991,7 @@ None.
 | CONTEXT_TERMS_MAX | 10 | terms | client `transcription.context_terms_max` | Maximum count of the context terms of the last reply in the prompt; 0: none |
 | CONTEXT_SCORE_MIN | 1 | — | client `transcription.context_score_min` | Minimum score of a context term |
 | VOCABULARY_PROMPT | en: `Claude, Claude Code, Cloud, Cowork, GitHub, GitHub Actions, issue, README, commit, push, force push, pull request, branch, main, merge, rebase, pytest, traceback, fixture, Docker, Python, YAML, JSON, API, SDK.`; pl: empty | — | languages `vocabulary_prompt` | Words that the audio service gets as the prompt of each utterance, for each language |
-| GUARD_PHRASE | `agent` | — | — | Service default of the user setting of the guard phrase: plain words at the start of a spoken command, or a regular expression |
+| GUARD_PHRASE | `agent` | — | — | Service default of the user setting of the guard phrase: one word at the start of a spoken command |
 | DISCORD_GUARD_ENABLED | false | — | discord_bot `discord.guard_enabled` | Guard of the conversation of discord_bot on or off; a change applies at once |
 | DELIVERY_TIMEOUT | 30 | s | — | Maximum time to deliver a command to the current agent |
 | DELIVERY_NOTICE_INTERVAL | 5 | s | — | Interval of the spoken notices while a command waits |
