@@ -9,7 +9,7 @@ A stored guard phrase that is not one word, e.g. a regular expression, does not 
 - REQ-202: the spaces at the edges of the guard phrase are removed when the setting changes.
 
 ### UI changes
-- UI-05: the tab User settings tells that the guard phrase is one word.
+- gustav_voice_code, admin_console, console: the tab User settings tells that the guard phrase is one word.
 
 ## 0.8.1 — 2027-01-02 — f9b0bd6d620f
 

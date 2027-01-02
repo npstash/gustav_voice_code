@@ -666,3 +666,4 @@
 - 20270102-10 Opus-5.6/Nestor f9b0bd6d620f The console shows the last lines of the log file of the voice client to administrators, also the commands and the replies of all users
 - 20270102-11 Nestor 7ccf5f622d10 The guard phrase is only one word that a spoken command must start with; regular expressions are removed
 - 20270102-12 Opus-5.6 7ccf5f622d10 A stored guard phrase that is not one word gives the default guard phrase; it stays in the database
+- 20270102-13 Opus-5.6 7ccf5f622d10 The guard phrase counts also when it is a filler word

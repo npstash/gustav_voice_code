@@ -76,8 +76,8 @@ class UserSettings:
         return self._stored_phrase(user_id=user_id) or DEFAULT_GUARD_PHRASE
 
     def _stored_phrase(self, user_id: str) -> str | None:
-        stored = self._users.setting(user_id=user_id, name=GUARD_PHRASE)
-        return stored if stored is not None and guard.is_valid(phrase=stored) else None
+        stored = (self._users.setting(user_id=user_id, name=GUARD_PHRASE) or "").strip()
+        return stored if guard.is_valid(phrase=stored) else None
 
     def start_language(self, user_id: str) -> str:
         """The current language of a conversation before its first reply."""
@@ -181,7 +181,7 @@ class UserSettings:
         if not value or len(value) > TEXT_MAX:
             raise SettingRefusedError(f"Give a text of 1 to {TEXT_MAX} characters.")
         if setting.name == GUARD_PHRASE and not guard.is_valid(phrase=value):
-            raise SettingRefusedError("Give one word of letters and digits.")
+            raise SettingRefusedError("Give one word, without spaces and hyphens.")
 
 
 __all__ = ["PermittedValue", "SettingKind", "SettingRefusedError", "UserSetting", "UserSettings"]

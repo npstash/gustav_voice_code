@@ -99,6 +99,8 @@ def test_a_stored_guard_phrase_that_is_not_one_word_gives_the_default(tmp_path: 
             phrase = named(await app.list_settings(), "guard_phrase")
             assert (phrase.value, phrase.is_default) == ("agent", True)
             assert rig.client.user_settings.guard_phrase(user_id=app.user_id) == "agent"
+        await rig.client.users.set_setting(user_id=app.user_id, name="guard_phrase", value="computer ")
+        assert rig.client.user_settings.guard_phrase(user_id=app.user_id) == "computer"
 
     run(tmp_path, store, scenario)
 

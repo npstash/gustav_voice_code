@@ -153,7 +153,7 @@
 
 - **Pre-condition:** The guard of the connection is on (REQ-195, REQ-208).
 - **Trigger:** A transcription is complete, and the owner check accepts it or is off (REQ-143).
-- **Basic Flow:** The voice client shall find GUARD_PHRASE (`agent`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count. The guard phrase is one word. The transcription must start with this whole word. The words after it are the command.
+- **Basic Flow:** The voice client shall find GUARD_PHRASE (`agent`) in the transcription. A user can set another guard phrase (REQ-202). Case, spaces, punctuation and FILLER_WORDS of all languages do not count; the guard phrase counts also when it is a filler word. The guard phrase is one word. The transcription must start with this whole word. The words after it are the command.
 - **Exception Flow:** The transcription does not start with GUARD_PHRASE (`agent`) → the voice client drops the input. It gives no sound, no message and no conversation entry, and listens again. The recording keeps the input (REQ-155).
 
 #### REQ-208 — Guard of discord_bot
@@ -688,7 +688,7 @@
 - **Basic Flow:** The voice client shall give each front end the user settings of the user, with the name, the permitted values, the value and the default. It shall change a user setting on request. The user settings are:
   1. the voice pair of each language (REQ-206);
   2. the start language (REQ-010);
-  3. the guard phrase (REQ-021);
+  3. the guard phrase (REQ-021), without the spaces at its edges;
   4. the agent of a new conversation (REQ-140);
   5. the model of a new agent chat, for each agent (REQ-142).
 - A user setting applies to all conversations of the user, from the next output, utterance or new agent chat. It stays after a restart.
