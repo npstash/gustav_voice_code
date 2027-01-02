@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import enum
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -74,7 +73,11 @@ class UserSettings:
             name=self._users.setting(user_id=user_id, name=f"{VOICE_PAIR}{language}"))
 
     def guard_phrase(self, user_id: str) -> str:
-        return self._users.setting(user_id=user_id, name=GUARD_PHRASE) or DEFAULT_GUARD_PHRASE
+        return self._stored_phrase(user_id=user_id) or DEFAULT_GUARD_PHRASE
+
+    def _stored_phrase(self, user_id: str) -> str | None:
+        stored = self._users.setting(user_id=user_id, name=GUARD_PHRASE)
+        return stored if stored is not None and guard.is_valid(phrase=stored) else None
 
     def start_language(self, user_id: str) -> str:
         """The current language of a conversation before its first reply."""
@@ -124,7 +127,7 @@ class UserSettings:
 
     def _phrase_setting(self, user_id: str) -> UserSetting:
         default = DEFAULT_GUARD_PHRASE
-        stored = self._users.setting(user_id=user_id, name=GUARD_PHRASE)
+        stored = self._stored_phrase(user_id=user_id)
         return UserSetting(name=GUARD_PHRASE, title="Guard phrase", kind=SettingKind.TEXT, value=stored or default,
                            default=default, values=(), is_default=stored is None)
 
@@ -154,6 +157,7 @@ class UserSettings:
 
     async def change(self, user_id: str, name: str, value: str | None) -> UserSetting:
         """Change a setting of the user; None: back to the default. Give the setting with its new value.
+        A free text is stored without the spaces at its edges.
 
         Raise SettingRefusedError or DatabaseUnavailableError.
         """
@@ -161,6 +165,7 @@ class UserSettings:
         if setting is None:
             raise SettingRefusedError(f"There is no setting {name}.")
         if value is not None:
+            value = value.strip() if setting.kind is SettingKind.TEXT else value
             self._check(setting=setting, value=value)
         await self._users.set_setting(user_id=user_id, name=name, value=value)
         return next((item for item in await self.list_settings(user_id=user_id) if item.name == name), setting)
@@ -173,16 +178,10 @@ class UserSettings:
             if value not in {item.value for item in setting.values}:
                 raise SettingRefusedError(f"The value is not permitted for {setting.title}.")
             return
-        if not value.strip() or len(value) > TEXT_MAX:
+        if not value or len(value) > TEXT_MAX:
             raise SettingRefusedError(f"Give a text of 1 to {TEXT_MAX} characters.")
-        if guard.is_plain(phrase=value):
-            if not guard.has_word(phrase=value):
-                raise SettingRefusedError("Give a phrase with a word.")
-            return
-        try:
-            guard.compile_phrase(value)
-        except re.error as exc:
-            raise SettingRefusedError(f"Give a valid regular expression: {exc}.") from None
+        if setting.name == GUARD_PHRASE and not guard.is_valid(phrase=value):
+            raise SettingRefusedError("Give one word of letters and digits.")
 
 
 __all__ = ["PermittedValue", "SettingKind", "SettingRefusedError", "UserSetting", "UserSettings"]

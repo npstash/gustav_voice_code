@@ -473,7 +473,7 @@ def test_an_administrator_changes_the_settings_of_each_user(tmp_path: Path, stor
             assert f"Settings of {GUEST}" in changed.shown and "Start language pl en" in changed.shown
             assert client.user_settings.start_language(user_id=guest) == "pl"
             await browser.send("/admin/settings/set", user_id=guest, name="guard_phrase", value="hunter2")
-            for name, value, text in (("start_language", "de", "not permitted"), ("guard_phrase", "(", "regular expression"),
+            for name, value, text in (("start_language", "de", "not permitted"), ("guard_phrase", "(", "Give one word"),
                                       ("nothing", "x", "There is no setting nothing.")):
                 answer = await browser.send("/admin/settings/set", user_id=guest, name=name, value=value)
                 assert text in answer.shown, name

@@ -813,9 +813,9 @@ def test_the_app_gets_and_changes_the_settings_of_the_user(tmp_path: Path, store
         # Many changes at the same time keep their order.
         for number in range(10):
             await call(OWNER, messages.SET_SETTING, {"request": f"m{number}", "name": "guard_phrase",
-                                                     "value": f"phrase {number}"})
+                                                     "value": f"phrase{number}"})
         await until(lambda: any(i.get("request") == "m9" for i in session.items()))
-        assert rig.rig.client.user_settings.guard_phrase(user_id=rig.user_id(OWNER)) == "phrase 9"
+        assert rig.rig.client.user_settings.guard_phrase(user_id=rig.user_id(OWNER)) == "phrase9"
 
     run(tmp_path, store, scenario)
 
@@ -1153,7 +1153,7 @@ def test_the_guard_attribute_of_the_app_sets_the_guard_and_no_value_keeps_it(tmp
         rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "true"})
         await say("command 2")                                   # no guard phrase: dropped
         await say("Agent, command 3")
-        await conversation.change_setting(name="guard_phrase", value="^go(?P<command>.*)")
+        await conversation.change_setting(name="guard_phrase", value="go")
         await say("Agent, command 4")
         await say("Go, command 5")                               # the phrase is a setting of the user
         rig.server.app_attributes(OWNER, {messages.GUARD_ENABLED_ATTRIBUTE: "false"})

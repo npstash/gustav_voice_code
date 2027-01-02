@@ -2107,7 +2107,7 @@ Names of the user settings (REQ-202):
 | --- | --- | --- |
 | `voice_pair.<language>` | The names of the voice pairs of the language | DEFAULT_VOICE_PAIR |
 | `start_language` | SUPPORTED_LANGUAGES | DEFAULT_LANGUAGE (`en`) |
-| `guard_phrase` | Plain words or a regular expression (REQ-021), of 1 to USER_SETTING_TEXT_MAX (500) characters | GUARD_PHRASE |
+| `guard_phrase` | One word (REQ-021) of 1 to USER_SETTING_TEXT_MAX (500) characters: letters, digits, `_` and apostrophes. The spaces at its edges are removed | GUARD_PHRASE |
 | `agent` | The agents of the Agent Broker | AGENT (`claude`) |
 | `model.<agent>` | The models of the agent | AGENT_MODEL (`default`) |
 

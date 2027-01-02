@@ -54,7 +54,8 @@ def test_a_value_that_is_not_permitted_is_refused(tmp_path: Path, store: Credent
         app, _ = await rig.open("livekit", OWNER)
         for name, value in (("voice_pair.en", "pl-1"), ("voice_pair.de", "en-1"), ("agent", "nothing"),
                             ("model.claude", "nothing"), ("start_language", "de"), ("guard_phrase", "("),
-                            ("guard_phrase", "  "), ("guard_phrase", "!"), ("guard_phrase", "x" * 501), ("other", "x")):
+                            ("guard_phrase", "  "), ("guard_phrase", "!"), ("guard_phrase", "hey agent"),
+                            ("guard_phrase", "^agent"), ("guard_phrase", "x" * 501), ("other", "x")):
             with pytest.raises(SettingRefusedError):
                 await app.change_setting(name=name, value=value)
         assert all(s.is_default for s in await app.list_settings())
@@ -78,13 +79,26 @@ def test_a_setting_applies_to_each_conversation_of_the_user_and_to_no_other_user
         back = await app.change_setting(name="voice_pair.en", value=None)
         assert back.is_default and back.value == "en-1"
 
-        await app.change_setting(name="guard_phrase", value="computer")
+        await app.change_setting(name="guard_phrase", value=" computer ")
+        assert named(await app.list_settings(), "guard_phrase").value == "computer"
         for conversation in (app, guest):
             conversation.set_guard(enabled=True)
             for text in ("computer, one", "Agent, two"):
                 assert conversation.utterance("7", spoken_utterance(text))
                 await wait_listening(conversation)
         assert [command["text"] for command in rig.broker.commands] == ["one", "two"]
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_stored_guard_phrase_that_is_not_one_word_gives_the_default(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, _ = await rig.open("livekit", OWNER)
+        for stored in ("^gusta(v|w)(?P<command>.*)", "hey agent"):
+            await rig.client.users.set_setting(user_id=app.user_id, name="guard_phrase", value=stored)
+            phrase = named(await app.list_settings(), "guard_phrase")
+            assert (phrase.value, phrase.is_default) == ("agent", True)
+            assert rig.client.user_settings.guard_phrase(user_id=app.user_id) == "agent"
 
     run(tmp_path, store, scenario)
 

@@ -1,5 +1,16 @@
 # Releases
 
+## 0.8.2 — 2027-01-02 — 7ccf5f622d10
+
+A stored guard phrase that is not one word, e.g. a regular expression, does not apply any more. The user has the default `agent` until the user sets one word.
+
+### Functional changes
+- REQ-021: a guard phrase is one word at the start of a spoken command. Regular expressions and phrases of more words are removed.
+- REQ-202: the spaces at the edges of the guard phrase are removed when the setting changes.
+
+### UI changes
+- UI-05: the tab User settings tells that the guard phrase is one word.
+
 ## 0.8.1 — 2027-01-02 — f9b0bd6d620f
 
 Remove `discord.log_channel_id` and `discord.command_channel_id` from `discord.yaml`, and `logging` from `process.yaml`. The version does not use them. A stored guard phrase of a user stays as it is.
