@@ -97,7 +97,6 @@ class FakeFront:
         self.text = FakeText()
         self.states: list[str] = []
         self.timeline: list[str] = []      # the spoken texts and sounds and the states, in order
-        self.agent_logs: list[LogEvent] = []
 
     async def play(self, parts: AsyncIterator[Pcm]) -> None:
         async for pcm in parts:
@@ -156,7 +155,7 @@ def script(command_id: str, text: str, mode: str) -> list[tuple[str, JsonObject]
 
 
 async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
-    logs.setup({}, None, settings.COMPONENTS)
+    logs.setup(log_file=None)
     broker = ScriptedBroker(script=script)
     await broker.start()
     point_settings_at(tmp_path=tmp_path)
@@ -171,7 +170,6 @@ async def make(tmp_path: Path, **changes: JsonValue) -> Rig:
         conf.set(key, value)
     front = FakeFront()
     client = client_module.VoiceClient(conf, CREDENTIALS, RIG_STORE[0])
-    client.on_agent_log(front.agent_logs.append)
     voices, transcriber = FakeVoices(), FakeTranscriber()
     client.voices = voices
     client.words = FakeWords()
@@ -462,7 +460,7 @@ def test_failed_transcription_is_spoken_and_drops_the_utterance(tmp_path: Path) 
 
 
 def test_restart_keys_keep_the_start_value(tmp_path: Path) -> None:
-    """a menu change of a restart key does not change the running voice client."""
+    """a change of a restart key does not change the running voice client."""
     def scenario(rig: Rig) -> None:
         rig.client.conf.set("segmenter.silence_timeout_ms", 3000, save=False)
         rig.client.conf.set("history.retention_days", 10, save=False)
@@ -551,8 +549,8 @@ def test_no_connection_notice_while_a_command_is_in_delivery(tmp_path: Path) -> 
     run(tmp_path, scenario)
 
 
-def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
-    """ERROR lines of the current agent are status cues; no line goes to the log of the voice client."""
+def test_agent_log_lines_go_to_the_log_of_the_voice_client(tmp_path: Path) -> None:
+    """ERROR lines of the current agent are status cues; each line goes to the log with the agent as component."""
     records: list[logging.LogRecord] = []
 
     class Collector(logging.Handler):
@@ -571,10 +569,12 @@ def test_agent_log_lines_go_to_the_front_end_only(tmp_path: Path) -> None:
             await rig.client.link.dispatch(LogEvent("claude", "api", LogLevel.ERROR, "t", "it failed"))
         finally:
             root.removeHandler(handler)
-        assert [e.message for e in rig.front.agent_logs] == ["slow", "other agent", "it failed"]
+        agents = [f"{logs.ROOT}.claude", f"{logs.ROOT}.opencode"]
+        assert [(r.name, r.levelno, r.getMessage()) for r in records if r.name in agents] == [
+            (agents[0], logging.WARNING, "watchdog: slow"), (agents[1], logging.ERROR, "api: other agent"),
+            (agents[0], logging.ERROR, "api: it failed")]
         assert after_warning is None and after_other is None
         assert rig.voice.feedback.latest_status == {"kind": "error", "text": "it failed"}
-        assert not any("it failed" in r.getMessage() for r in records)
 
     run(tmp_path, scenario)
 

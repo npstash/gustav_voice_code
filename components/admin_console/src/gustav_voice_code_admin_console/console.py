@@ -33,7 +33,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from . import settings as console_settings
 from .sessions import FRONT_END, ConsoleSession, ConsoleSessions, Notice
-from .values import COMPONENTS, FieldKind, ServiceSettings, kind_of, shown, text_of, value_of
+from .values import FieldKind, ServiceSettings, agent_key_is_read_only, kind_of, shown, text_of, value_of
 
 log = logs.get("watchdog")
 
@@ -77,6 +77,7 @@ class AgentValue:
     kind: FieldKind
     text: str
     shown: str
+    read_only: bool
 
 
 @dataclass(frozen=True)
@@ -133,15 +134,15 @@ def _see_other(path: str) -> web.Response:
 
 class AdminConsole:
     """The console. ``web_server``: the web server and its login path. ``configs``: the configuration of each component of
-    the process; ``levels``: the one that owns the log levels; ``own``: the one of the console. ``restart()`` ends the
+    the process; ``own``: the one of the console. ``restart()`` ends the
     process with the exit code that asks for a restart."""
 
     def __init__(self, client: VoiceClient, web_server: Web, configs: Sequence[cfg.ComponentConfig],
-                 levels: cfg.ComponentConfig, own: cfg.ComponentConfig, restart: Callable[[], None]):
+                 own: cfg.ComponentConfig, restart: Callable[[], None]):
         self._client = client
         self._users = client.users
         self._restart = restart
-        self._service = ServiceSettings(configs=configs, levels=levels)
+        self._service = ServiceSettings(configs=configs)
         self.sessions = ConsoleSessions(
             users=client.users, logins=web_server.logins, idle_s=own.values.get_float(console_settings.IDLE_KEY) * 60,
             max_s=own.values.get_float(console_settings.SESSION_MAX_KEY) * 3600)
@@ -157,7 +158,6 @@ class AdminConsole:
             self._change(f"{CONFIG}/agent", CONFIG, self._set_agent),
             self._page(COMMANDS, self._commands_page), self._page(f"{COMMANDS}/agents", self._agents),
             self._change(f"{COMMANDS}/agent", COMMANDS, self._control),
-            self._change(f"{COMMANDS}/level", COMMANDS, self._level),
             web.post(f"{COMMANDS}/restart", self._restart_service),
             self._page(USERS, self._users_page), self._page(f"{USERS}/deletions", self._deletions),
             self._change(f"{USERS}/add", USERS, self._add), self._change(f"{USERS}/type", USERS, self._type),
@@ -335,13 +335,16 @@ class AdminConsole:
             return AgentSection(agent=agent, settings=[], error=str(exc))
         return AgentSection(agent=agent, settings=[
             AgentValue(key=item.key, kind=kind_of(value=item.value), text=text_of(value=item.value),
-                       shown=shown(value=item.value)) for item in values])
+                       shown=shown(value=item.value), read_only=agent_key_is_read_only(key=item.key))
+            for item in values])
 
     async def _set_agent(self, session: ConsoleSession, form: Form) -> str:
         agent, key = _field(form=form, name="agent"), _field(form=form, name="key")
         values: dict[str, JsonValue] = {item.key: item.value for item in await self._client.link.config(agent=agent)}
         if key not in values:
             raise FormError("There is no such setting.")
+        if agent_key_is_read_only(key=key):
+            raise FormError("The console cannot change this setting.")
         result = await self._client.link.set_config(
             agent=agent, key=key, value=value_of(text=_field(form=form, name="value"), current=values[key]))
         self._log(session=session, action="set", target=f"{key} of the agent {agent}")
@@ -350,9 +353,8 @@ class AdminConsole:
     # --- service commands --------------------------------------------------------------------------
 
     async def _commands_page(self, request: web.Request, session: ConsoleSession) -> web.Response:
-        levels = logs.levels_now(COMPONENTS)
         return self._shown_page(template="commands.html", session=session, tab="commands",
-                                status=self._client.status_lines(), levels=levels, choices=logs.LEVELS)
+                                status=self._client.status_lines())
 
     async def _agents(self, request: web.Request, session: ConsoleSession) -> web.Response:
         found: list[AgentInfo] = []
@@ -371,15 +373,6 @@ class AdminConsole:
         self._log(session=session, action=wanted, target=f"the agent {agent}")
         result = await self._client.link.control(agent=agent, action=wanted)
         return f"Agent {result.agent}: container {result.container_state}."
-
-    async def _level(self, session: ConsoleSession, form: Form) -> str:
-        component, level = _field(form=form, name="component"), _field(form=form, name="level")
-        if component and component not in COMPONENTS:
-            raise FormError("There is no such component.")
-        self._service.set_levels(components=[component] if component else COMPONENTS, level=level)
-        target = component or "all components"
-        self._log(session=session, action=f"log level {level}", target=target)
-        return f"Log level {level}: {target}."
 
     async def _restart_service(self, request: web.Request) -> web.Response:
         checked = await self._checked_form(request=request)

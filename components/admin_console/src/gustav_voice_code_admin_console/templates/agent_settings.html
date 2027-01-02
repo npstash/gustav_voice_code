@@ -16,6 +16,9 @@
 <td><code>{{ item.key }}</code></td>
 <td data-label="Value">{{ item.shown }}</td>
 <td>
+{% if item.read_only %}
+<small>read only</small>
+{% else %}
 <details>
 <summary>Edit</summary>
 <form method="post" action="/admin/config/agent" class="stack">
@@ -26,6 +29,7 @@
 <button>Save</button>
 </form>
 </details>
+{% endif %}
 </td>
 </tr>
 {% endfor %}

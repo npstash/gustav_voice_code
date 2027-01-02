@@ -1,9 +1,8 @@
 """The Discord bot: the front end of the voice client in Discord.
 
-The bot connects Discord to the API of voice_client: the voice channel, the text channel, the
-command channel and the log channel. It logs in DISCORD_USER, opens one conversation and gives it the
-speech and the commands of each allowed Discord user. Without a valid user the bot stays online and answers
-each request with the reason. It ends each utterance with the segmenter of
+The bot connects Discord to the API of voice_client: the voice channel and the text channel. It logs in
+DISCORD_USER, opens one conversation and gives it the speech and the commands of each allowed Discord user. Without a
+valid user the bot stays online and answers each request with the reason. It ends each utterance with the segmenter of
 voice_client or at the end of the Discord frames of the speaker. It holds no function of the voice client.
 """
 from __future__ import annotations
@@ -15,7 +14,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from typing import TYPE_CHECKING
 
-from gustav_agent_broker_client import LogEvent
 from gustav_voice_code_voice_client import config as cfg
 from gustav_voice_code_voice_client import gitinfo, logs, tls
 from gustav_voice_code_voice_client.client import RECORDING_STATES, Conversation, VoiceClient
@@ -28,8 +26,7 @@ from gustav_voice_code_voice_client.timing import SpokenWord
 from gustav_voice_code_voice_client.users import LoginRefusedError, LoginUnavailableError, SessionEndedError
 
 from . import settings as bot_settings
-from .logchannel import ChannelLogHandler, pack
-from .menus import CommandChannel
+from .messages import pack
 
 if TYPE_CHECKING:   # the Discord and audio libraries load when the bot starts
     from discord import Member, Message, VoiceChannel, VoiceClient as DiscordVoice, VoiceState
@@ -84,8 +81,7 @@ class VoiceBot:
     """The Discord front end. ``self.client`` is the shared part of the voice client. ``self.voice`` is the
     conversation of DISCORD_USER; None before its first login."""
 
-    def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, store: CredentialStore, vault: str,
-                 channel_log: ChannelLogHandler | None = None):
+    def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, store: CredentialStore, vault: str):
         import aiohttp
         import discord
 
@@ -102,12 +98,8 @@ class VoiceBot:
                                       gap_s=lambda: self.values.get_float(bot_settings.TEXT_GAP_KEY))
         self.username = bot_settings.username(conf=self.conf)
         self.voice: Conversation | None = None
-        self.menu: CommandChannel | None = None
         self._login_lock = asyncio.Lock()
         self._stopping = False
-        # The handler of the front end holds the lines that waited before the bot was made.
-        self.channel_log = channel_log if channel_log is not None else ChannelLogHandler()
-        client.on_agent_log(self.on_agent_log)
         self._downmixers: dict[str, Downmixer] = {}
         self._hourglass: set[int] = set()    # the IDs of the typed messages that show the hourglass
         self._reaction_lock = asyncio.Lock()
@@ -135,10 +127,8 @@ class VoiceBot:
                 if voice is None:
                     session = await self.client.users.login(front_end=FRONT_END, username=self.username)
                     # One conversation, with no history store. Each allowed Discord user is a speaker of it.
-                    voice = self.client.open_conversation(session_id=session.id, front_end=FRONT_END, front=self,
-                                                          history=False, settings_command=True)
-                    if voice is not self.voice:
-                        self.voice, self.menu = voice, CommandChannel(voice.commands)
+                    voice = self.voice = self.client.open_conversation(session_id=session.id, front_end=FRONT_END,
+                                                                       front=self, history=False)
                 await voice.start()                     # only the first call starts it, or a call after a failed start
             except (LoginRefusedError, LoginUnavailableError, SessionEndedError, DatabaseUnavailableError) as exc:
                 log_watchdog.warning("Discord: the user %s is not available: %s", self.username, exc)
@@ -212,18 +202,6 @@ class VoiceBot:
 
     def on_speech_timing(self, entry: int, words: Sequence[SpokenWord]) -> None:
         """The times of the words of a sentence. The bot shows no speech timing."""
-
-    def on_agent_log(self, event: LogEvent) -> None:
-        """A log line of an agent: to the log channel only, not to the log file of the bot.
-
-        The component of the line is the name of the agent.
-        """
-        level = event.level.value
-        record = logging.makeLogRecord({
-            "name": "voice_code.server", "levelno": logs.level_number(level),
-            "levelname": level, "msg": f"{event.component}: {event.message}"})
-        record.component = event.agent
-        self.channel_log.emit(record)
 
     async def _post_text(self, text: str) -> None:
         """Write a reply or a notice into the text channel."""
@@ -338,13 +316,6 @@ class VoiceBot:
         if self.values.get_int("discord.guild_id") not in {g.id for g in self.bot.guilds}:
             log_watchdog.error("The bot is not a member of the server %s. Invite it with the OAuth2 URL "
                                "of the Discord Developer Portal", self.values.get("discord.guild_id"))
-        log_channel = await self._channel("discord.log_channel_id")
-        if log_channel is not None:
-            async def send_log(text: str) -> None:
-                await log_channel.send(text, allowed_mentions=self.discord.AllowedMentions.none())
-            self.channel_log.attach(send_log)
-        else:
-            log_watchdog.error("The log channel %s is not available", self.values.get("discord.log_channel_id"))
         if await self._channel("discord.text_channel_id") is None:
             log_watchdog.error("The text channel %s is not available", self.values.get("discord.text_channel_id"))
         with contextlib.suppress(NoUserError):              # the log has the reason; the next request tries again
@@ -493,13 +464,7 @@ class VoiceBot:
             return
         channel_id = msg.channel.id
         allowed = bot_settings.user_allowed(self.values.get_list("discord.allowed_user_ids"), msg.author.id)
-        if channel_id == self.values.get_int("discord.command_channel_id"):
-            if not allowed:
-                return
-            output = await self._command(text=msg.content)
-            for part in pack(output.splitlines()):
-                await msg.channel.send(part, allowed_mentions=self.discord.AllowedMentions.none())
-        elif channel_id == self.values.get_int("discord.text_channel_id"):
+        if channel_id == self.values.get_int("discord.text_channel_id"):
             # The text chat of the voice channel is not used: the bot ignores it.
             if not allowed:
                 return
@@ -508,14 +473,6 @@ class VoiceBot:
                 return
             # Accept typed commands in each state. They wait in the queue of the voice client.
             self._spawn(self._typed(msg, text))
-
-    async def _command(self, text: str) -> str:
-        """The answer of the command channel; without a valid user, the reason."""
-        try:
-            await self._logged_in()
-            return await self.menu.handle(text) if self.menu is not None else ""
-        except (NoUserError, SessionEndedError) as exc:
-            return str(exc)
 
     async def run(self) -> int:
         """Run the bot until it ends. Return the exit code."""
@@ -529,12 +486,9 @@ class VoiceBot:
         finally:
             for task in self._tasks:
                 task.cancel()
-            await self.channel_log.flush_once()
-            await self.channel_log.close_async()
         return 0
 
     async def stop(self) -> None:
-        """End the bot: the process ends. The log channel gets the lines that wait."""
+        """End the bot: the process ends."""
         self._stopping = True
-        await self.channel_log.flush_once()
         await self.bot.close()

@@ -41,7 +41,7 @@ def test_the_list_gives_each_setting_with_its_values_and_its_default(tmp_path: P
         assert (pair.kind, pair.default) == (SettingKind.CHOICE, "pl-1")
         assert [v.value for v in pair.values] == ["pl-1", "pl-2", "pl-3", "pl-4"] and all(v.title for v in pair.values)
         phrase = named(settings, "guard_phrase")
-        assert (phrase.kind, phrase.values, phrase.default) == (SettingKind.TEXT, (), "^agent(?P<command>.*)")
+        assert (phrase.kind, phrase.values, phrase.default) == (SettingKind.TEXT, (), "agent")
         assert [v.value for v in named(settings, "agent").values] == ["claude", "opencode"]
         models = await rig.client.link.models(agent="claude")
         assert [v.value for v in named(settings, "model.claude").values] == [m.id for m in models.models]
@@ -54,7 +54,7 @@ def test_a_value_that_is_not_permitted_is_refused(tmp_path: Path, store: Credent
         app, _ = await rig.open("livekit", OWNER)
         for name, value in (("voice_pair.en", "pl-1"), ("voice_pair.de", "en-1"), ("agent", "nothing"),
                             ("model.claude", "nothing"), ("start_language", "de"), ("guard_phrase", "("),
-                            ("guard_phrase", "  "), ("guard_phrase", "x" * 501), ("other", "x")):
+                            ("guard_phrase", "  "), ("guard_phrase", "!"), ("guard_phrase", "x" * 501), ("other", "x")):
             with pytest.raises(SettingRefusedError):
                 await app.change_setting(name=name, value=value)
         assert all(s.is_default for s in await app.list_settings())

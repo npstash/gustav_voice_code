@@ -19,7 +19,7 @@ from gustav_voice_code_voice_client.users import Users
 
 VOICE_PAIR, MODEL = "voice_pair.", "model."      # the names of these settings end with a language or an agent
 GUARD_PHRASE, AGENT, START_LANGUAGE = "guard_phrase", "agent", "start_language"
-DEFAULT_GUARD_PHRASE = "^agent(?P<command>.*)"     # GUARD_PHRASE: the default of the user setting guard_phrase
+DEFAULT_GUARD_PHRASE = "agent"     # GUARD_PHRASE: the default of the user setting guard_phrase
 AGENT_WAIT_S = 5.0             # the longest wait for the agents and the models of the list
 TEXT_MAX = 500                 # the most characters of a setting with a free text
 
@@ -175,6 +175,10 @@ class UserSettings:
             return
         if not value.strip() or len(value) > TEXT_MAX:
             raise SettingRefusedError(f"Give a text of 1 to {TEXT_MAX} characters.")
+        if guard.is_plain(phrase=value):
+            if not guard.has_word(phrase=value):
+                raise SettingRefusedError("Give a phrase with a word.")
+            return
         try:
             guard.compile_phrase(value)
         except re.error as exc:

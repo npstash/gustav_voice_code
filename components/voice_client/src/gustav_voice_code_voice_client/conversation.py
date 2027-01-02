@@ -124,13 +124,11 @@ class ReplyTerms:
 class Conversation:
     """The conversation of one front end and one user. ``user_id`` is also its user at the Agent Broker.
 
-    ``history``: the history store is on. ``settings_command``: the commands have the command Settings. An ERROR log
-    line of the current agent is a status cue only for an administrator: it names no agent session, and can come from
-    the work of another user.
+    ``history``: the history store is on. An ERROR log line of the current agent is a status cue only for an
+    administrator: it names no agent session, and can come from the work of another user.
     """
 
-    def __init__(self, shared: SharedPart, *, front_end: str, user_id: str, front: FrontEnd, history: bool,
-                 settings_command: bool):
+    def __init__(self, shared: SharedPart, *, front_end: str, user_id: str, front: FrontEnd, history: bool):
         self.shared = shared
         self.front_end = front_end
         self.user_id = user_id
@@ -167,10 +165,9 @@ class Conversation:
                                  interval_s=lambda: self.values.get_float("feedback.narration_interval_s"),
                                  cooldown_s=lambda: self.values.get_float("feedback.status_cooldown_s"),
                                  language=lambda: self.language)
-        self.commands = Commands(agents=self.agents, user_settings=shared.user_settings,
-                                 username=lambda: self.username, status=self.status_lines,
+        self.commands = Commands(agents=self.agents, username=lambda: self.username, status=self.status_lines,
                                  chat_list_max=lambda: self.values.get_int("agents.chat_list_max"),
-                                 settings_command=settings_command, permitted=self._need_session)
+                                 permitted=self._need_session)
 
         self._segmenters: dict[str, Segmenter] = {}
         self._work_vad: dict[str, SpeechDetector] = {}  # speech while the agent works: one detector for each speaker

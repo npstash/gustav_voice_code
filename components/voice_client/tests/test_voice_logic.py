@@ -127,6 +127,14 @@ FILLERS = ("uh", "um", "mm", "hmm", "eh", "ah", "yyy", "eee", "mhm")
     ("Fix the bill, do its", r"^do it\b|\bdo it$", None),
     ("Napraw build, zrób to.", "zrób to$", "Napraw build"),
     ("Fix the build", "", "Fix the build"),
+    ("Agent, run the tests.", "agent", "run the tests"),
+    ("Um, AGENT, uh, run it. Check it!", "Agent", "run it. Check it"),
+    ("Agents run the tests.", "agent", None),
+    ("Ask the agent to run.", "agent", None),
+    ("Let me think. Agent, run the tests.", "agent", None),
+    ("Agent.", "agent", ""),
+    ("Hey, agent: run the tests.", "hey agent", "run the tests"),
+    ("Hey there", "hey agent", None),
 ])
 def test_guard(raw: str, phrase: str, expected: str | None) -> None:
     assert guard.apply(raw=raw, phrase=phrase, fillers=FILLERS) == expected

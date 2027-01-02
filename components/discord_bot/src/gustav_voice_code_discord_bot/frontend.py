@@ -6,12 +6,10 @@ from pathlib import Path
 from typing import Protocol
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import logs
 from gustav_voice_code_voice_client.client import VoiceClient
 from gustav_voice_code_voice_client.credentials import CredentialStore, SecretRef
 
 from . import settings as bot_settings
-from .logchannel import ChannelLogHandler
 
 NAME = bot_settings.NAME
 
@@ -23,15 +21,16 @@ class _Running(Protocol):
 
 
 class DiscordFrontEnd:
-    """The running Discord front end. The log lines of the process wait in ``channel_log`` from the start.
-    ``run`` makes the bot: the bot logs in its user only then, after the models are in memory."""
+    """The running Discord front end.
+
+    ``run`` makes the bot: the bot logs in its user only then, after the models are in memory.
+    """
 
     def __init__(self, client: VoiceClient, config: cfg.ComponentConfig, store: CredentialStore, vault: str):
         self._client = client
         self._config = config
         self._store = store
         self._vault = vault
-        self.channel_log = ChannelLogHandler()
         self._bot: _Running | None = None
         self._stopped = False
 
@@ -41,8 +40,7 @@ class DiscordFrontEnd:
         # The Discord and audio libraries load only here: a process without this front end does not load them.
         from .bot import VoiceBot
 
-        self._bot = VoiceBot(client=self._client, config=self._config, store=self._store, vault=self._vault,
-                             channel_log=self.channel_log)
+        self._bot = VoiceBot(client=self._client, config=self._config, store=self._store, vault=self._vault)
         return await self._bot.run()
 
     async def stop(self) -> None:
@@ -70,10 +68,7 @@ class DiscordStart:
     def open(self, client: VoiceClient, config: cfg.ComponentConfig, web: object, store: CredentialStore,
              vault: str) -> DiscordFrontEnd:
         """discord_bot does not use the web server."""
-        front = DiscordFrontEnd(client=client, config=config, store=store, vault=vault)
-        # The log lines of the process go also to the log channel, at the levels of their components.
-        logs.add_handler(handler=front.channel_log, by_level=True)
-        return front
+        return DiscordFrontEnd(client=client, config=config, store=store, vault=vault)
 
 
 __all__ = ["DiscordFrontEnd", "DiscordStart", "NAME"]

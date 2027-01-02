@@ -5,20 +5,37 @@ from __future__ import annotations
 import enum
 import io
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from gustav_voice_code_voice_client import config as cfg
-from gustav_voice_code_voice_client import logs, settings
 from gustav_voice_code_voice_client.jsontypes import JsonValue
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-LEVEL_PREFIX = "logging.levels."
 SHOWN_MAX = 120                  # a longer value is cut in the list; the form shows all of it
-# The console shows these sections of each component and changes none of them: a wrong value can end the access to the
-# console, or needs a file or a secret that only the deployment gives.
-READ_ONLY_SECTIONS = frozenset({"credentials", "database", "web", "models", "host_models"})
+# The keys of the service that the console shows and does not change. An entry that ends with a dot is a section.
+READ_ONLY_KEYS = (
+    "credentials.", "database.", "models", "host_models", "vad.", "feedback.speech_threads", "feedback.speech_noise_w",
+    "web.", "console.",
+    "discord.guild_id", "discord.voice_channel_id", "discord.text_channel_id", "discord.allowed_user_ids",
+    "discord.user", "discord.watchdog.", "discord.outputs.",
+    "livekit.url", "livekit.public_url", "livekit.token_ttl_s", "livekit.room_keep_s", "livekit.rejoin_s",
+    "livekit.restart_on_address_change", "livekit.container", "livekit.hostops", "livekit.restart_interval_s",
+)
+# The keys of the service that the console does not show: only the files give them.
+HIDDEN_KEYS = ("frontends.", "server.", "transcription.service_url")
+# The keys of an agent that the console changes. It shows each other key only.
+AGENT_KEYS = ("claude.models", "claude.default_model", "claude.default_effort", "logging.levels.")
+
+
+def _is_in(key: str, entries: Sequence[str]) -> bool:
+    """True if the key is an entry, or is in the section of an entry."""
+    return any(key == entry or key.startswith(entry if entry.endswith(".") else f"{entry}.") for entry in entries)
+
+
+def agent_key_is_read_only(key: str) -> bool:
+    return not _is_in(key=key, entries=AGENT_KEYS)
 
 
 class FieldKind(enum.StrEnum):
@@ -119,13 +136,11 @@ class ServiceSettings:
     """The settings of the service: the configuration of each component of the process, with its default values.
 
     Each component gives its configuration with its checks and its rule for a restart. The console changes a copy and
-    gives it back to the component: the component checks it and writes its own local file. ``levels`` is the
-    configuration that owns the log levels: the one of the process.
+    gives it back to the component: the component checks it and writes its own local file.
     """
 
-    def __init__(self, configs: Sequence[cfg.ComponentConfig], levels: cfg.ComponentConfig):
+    def __init__(self, configs: Sequence[cfg.ComponentConfig]):
         self._configs = {config.name: config for config in configs}
-        self._levels = levels
 
     def config(self, component: str) -> cfg.ComponentConfig:
         """The configuration of a component. Raise ConfigError for a name that is no component."""
@@ -137,7 +152,7 @@ class ServiceSettings:
     @staticmethod
     def _is_read_only(config: cfg.ComponentConfig, key: str) -> bool:
         secret_keys = [name for name, validator in config.conf.validators.items() if validator is cfg.secret_ref]
-        return key.split(".")[0] in READ_ONLY_SECTIONS or any(
+        return _is_in(key=key, entries=READ_ONLY_KEYS) or any(
             key == secret or key.startswith(f"{secret}.") for secret in secret_keys)
 
     def is_read_only(self, component: str, key: str) -> bool:
@@ -152,6 +167,8 @@ class ServiceSettings:
         for config in self._configs.values():
             by_section: dict[str, list[Setting]] = {}
             for key, default in config.conf.default_items():
+                if _is_in(key=key, entries=HIDDEN_KEYS):
+                    continue
                 by_section.setdefault(key.split(".")[0], []).append(
                     self._setting(config=config, key=key, default=default))
             file = config.conf.local_path.name if config.conf.local_path is not None else f"{config.name}.yaml"
@@ -170,7 +187,7 @@ class ServiceSettings:
 
     def _changeable(self, component: str, key: str) -> cfg.ComponentConfig:
         config = self.config(component=component)
-        if key not in dict(config.conf.default_items()):
+        if key not in dict(config.conf.default_items()) or _is_in(key=key, entries=HIDDEN_KEYS):
             raise cfg.ConfigError("there is no such setting")
         if self._is_read_only(config=config, key=key):
             raise cfg.ConfigError("the console cannot change this setting")
@@ -182,7 +199,6 @@ class ServiceSettings:
         changed = config.copy()
         changed.set(key=key, value=value_of(text=text, current=changed.get(key), default=changed.default(key)), save=False)
         config.take(changed=changed)
-        self._apply(config=config, keys=[key])
 
     def reset(self, component: str, key: str) -> None:
         """Set a setting of a component back to its default value. Raise ConfigError."""
@@ -190,27 +206,5 @@ class ServiceSettings:
         changed = config.copy()
         changed.reset(key=key, save=False)
         config.take(changed=changed)
-        self._apply(config=config, keys=[key])
 
-    def set_levels(self, components: Iterable[str], level: str) -> None:
-        """Set the log level of components of the log lines, in the configuration of the process. Raise
-        ConfigError."""
-        keys = [f"{LEVEL_PREFIX}{component}" for component in components]
-        changed = self._levels.copy()
-        for key in keys:
-            changed.set(key=key, value=level, save=False)
-        self._levels.take(changed=changed)
-        self._apply(config=self._levels, keys=keys)
-
-    def _apply(self, config: cfg.ComponentConfig, keys: Iterable[str]) -> None:
-        """The log levels are not read from the configuration again."""
-        if config is not self._levels:
-            return
-        for key in keys:
-            if key.startswith(LEVEL_PREFIX):
-                logs.set_level(component=key.removeprefix(LEVEL_PREFIX), level=config.conf.get_str(key))
-
-
-COMPONENTS = settings.COMPONENTS
-
-__all__ = ["COMPONENTS", "FieldKind", "Section", "ServiceSettings", "Setting", "kind_of", "shown", "text_of", "value_of"]
+__all__ = ["FieldKind", "Section", "ServiceSettings", "Setting", "kind_of", "shown", "text_of", "value_of"]

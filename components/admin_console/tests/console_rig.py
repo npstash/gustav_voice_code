@@ -16,7 +16,7 @@ from voice_rig import USER_PASSWORD, Rig, make_rig
 from gustav_voice_code_admin_console import settings as console_settings
 from gustav_voice_code_admin_console.console import COOKIE, AdminConsole
 from gustav_voice_code_voice_client import settings as voice_settings
-from gustav_voice_code_voice_client.config import ComponentConfig, ConfigFile, log_level
+from gustav_voice_code_voice_client.config import ComponentConfig, ConfigFile
 from gustav_voice_code_web.settings import open_web
 from web_rig import web_config
 from gustav_voice_code_voice_client.jsontypes import JsonValue
@@ -89,15 +89,12 @@ class ConsoleRig:
         return browser
 
 
-def levels_config(tmp_path: Path) -> ComponentConfig:
-    """A configuration with the log levels, as the one of the process owns them."""
+def process_config(tmp_path: Path) -> ComponentConfig:
+    """A configuration with the front ends and the credential store, as the one of the process."""
     path = tmp_path / "process-config.yaml"
-    path.write_text("logging:\n  levels:\n" + "".join(f"    {name}: INFO\n" for name in voice_settings.COMPONENTS),
-                    encoding="utf-8")
-    return ComponentConfig(name="process", at_restart=lambda key: not key.startswith("logging.levels."),
-                           conf=ConfigFile(path, {f"logging.levels.{name}": log_level
-                                                  for name in voice_settings.COMPONENTS},
-                                           local_path=tmp_path / "process.yaml"))
+    path.write_text("frontends:\n  discord: true\ncredentials:\n  vault: example\n", encoding="utf-8")
+    return ComponentConfig(name="process", at_restart=lambda key: True,
+                           conf=ConfigFile(path, {}, local_path=tmp_path / "process.yaml"))
 
 
 def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[ConsoleRig], Awaitable[None]],
@@ -112,7 +109,7 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[ConsoleRig],
         web = web_config(tmp_path=tmp_path, changes={key: value for key, value in (changes or {}).items()
                                                      if key.startswith(("web.", "login."))})
         configs = {
-            "process": levels_config(tmp_path=tmp_path),
+            "process": process_config(tmp_path=tmp_path),
             "voice_client": ComponentConfig(name="voice_client", conf=rig.client.conf,
                                             at_restart=voice_settings.applies_at_restart,
                                             check=voice_settings.check_models),
@@ -120,8 +117,7 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[ConsoleRig],
             "console": console_settings.config(local_path=tmp_path / "console.yaml")}
         server = open_web(values=web.values, users=rig.client.users)
         console = AdminConsole(client=rig.client, web_server=server, configs=list(configs.values()),
-                               levels=configs["process"], own=configs["console"],
-                               restart=lambda: restarts.append("restart"))
+                               own=configs["console"], restart=lambda: restarts.append("restart"))
         client = TestClient(TestServer(server.server.app))
         await client.start_server()
         try:

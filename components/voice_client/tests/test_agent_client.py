@@ -24,7 +24,7 @@ USER = "user-1"          # the user of the conversation at the Agent Broker
 
 @pytest.fixture(autouse=True)
 def no_logs() -> Iterator[None]:
-    logs.setup({}, None, settings.COMPONENTS)
+    logs.setup(log_file=None)
     yield
 
 

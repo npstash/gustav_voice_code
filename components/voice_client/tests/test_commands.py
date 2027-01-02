@@ -26,17 +26,16 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[Rig], Awaita
     asyncio.run(main())
 
 
-def test_each_front_end_gets_the_same_list_and_only_discord_gets_the_command_settings(tmp_path: Path,
-                                                                                     store: CredentialStore) -> None:
+def test_each_front_end_gets_the_same_list(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: Rig) -> None:
-        discord, _ = await rig.open("discord", OWNER, settings_command=True)
+        discord, _ = await rig.open("discord", OWNER)
         app, _ = await rig.open("livekit", OWNER)
         guest, _ = await rig.open("livekit", GUEST, administrator=False)
         titles = [(1, "status", "Status"), (2, "agent", "Agent"), (3, "new_chat", "New chat"),
                   (4, "new_chat_in", "New chat in…"), (5, "chats", "Chats"), (6, "delete_chat", "Delete chat")]
         assert [(c.number, c.id, c.title) for c in app.commands.catalog()] == titles
         assert guest.commands.catalog() == app.commands.catalog()          # the account type changes nothing
-        assert [(c.number, c.id, c.title) for c in discord.commands.catalog()] == [*titles, (7, "settings", "Settings")]
+        assert [(c.number, c.id, c.title) for c in discord.commands.catalog()] == titles
         for command in ("delete_all", "settings", "start_agent"):
             with pytest.raises(UnknownCommand):
                 await app.commands.run(command=command)
@@ -45,6 +44,18 @@ def test_each_front_end_gets_the_same_list_and_only_discord_gets_the_command_set
         status = await guest.commands.run(command="status")
         assert status.choices == [] and status.lines[0] == "Bot:"
         assert "Agent claude:" in status.lines and any(line.startswith("  chat: ") for line in status.lines)
+
+    run(tmp_path, store, scenario)
+
+
+def test_the_commands_give_an_answer_without_the_agent_broker(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: Rig) -> None:
+        app, _ = await rig.open("livekit", OWNER)
+        await rig.broker.stop()
+        status = await app.commands.run(command="status")
+        assert status.lines[0] == "Bot:" and any("status not available" in line for line in status.lines)
+        agents = await app.commands.run(command="agent")
+        assert agents.lines[0].startswith("Agent Broker: ") and agents.choices == []
 
     run(tmp_path, store, scenario)
 
@@ -116,50 +127,6 @@ def test_the_command_new_chat_in_uses_a_workspace_of_the_user_or_a_new_one(tmp_p
         assert busy.lines == ["The agent claude works on a command: no new chat. Send 4 again when it is done."]
         busy = await app.commands.run(command="new_chat")
         assert busy.lines == ["The agent claude works on a command: no new chat. Send 3 again when it is done."]
-
-    run(tmp_path, store, scenario)
-
-
-def test_the_command_settings_lists_and_changes_the_settings_of_the_user(tmp_path: Path,
-                                                                        store: CredentialStore) -> None:
-    async def scenario(rig: Rig) -> None:
-        discord, front = await rig.open("discord", OWNER, settings_command=True)
-        guest, _ = await rig.open("discord", GUEST, settings_command=True)
-        listed = await discord.commands.run(command="settings")
-        assert [(c.label, c.note) for c in listed.choices] == [
-            ("Back", None), ("Voices of en sentences", "default"), ("Voices of pl sentences", "default"),
-            ("Start language", "default"), ("Guard phrase", "default"), ("Agent of a new conversation", "default"),
-            ("Model of a new chat of claude", "default"), ("Model of a new chat of opencode", "default")]
-        voices = await discord.commands.run(command="settings", choice=1)
-        pairs = list(rig.client.languages.voice_pairs["en"].pairs.values())
-        assert voices.lines == [f"Voices of en sentences: {pairs[0].title}"]
-        assert [(c.label, c.note, c.current) for c in voices.choices] == [
-            ("Back", None, None), ("Default", None, pairs[0].title), (pairs[0].title, "current", None),
-            *((pair.title, None, None) for pair in pairs[1:])]
-        changed = await discord.commands.run(command="settings", choice=3)
-        assert changed.lines == [f"Voices of en sentences: {pairs[1].title}"]
-        assert (changed.choices[1].current, changed.choices[1].note) == (pairs[1].title, None)
-        rig.voices.pairs.clear()
-        await discord.feedback.say("Hello.", "en")                       # from the next output
-        await guest.feedback.say("Hello.", "en")
-        assert rig.voices.pairs == ["en-2", "en-1"]
-
-        phrase = await discord.commands.run(command="settings", choice=4)
-        assert [(c.label, c.input) for c in phrase.choices] == [("Back", "none"), ("Default", "none"),
-                                                                ("New value", "text")]
-        wrong = await discord.commands.run(command="settings", choice=2, value="(")
-        assert wrong.lines[0].startswith("Give a valid regular expression") and wrong.choices == phrase.choices
-        again = await discord.commands.run(command="settings", choice=2, value="computer")
-        assert again.lines == ["Guard phrase: computer"]
-        await discord.commands.run(command="settings", choice=4)
-        default = await discord.commands.run(command="settings", choice=1)      # back to the default
-        assert default.choices[4].note == "default"
-
-        await discord.commands.run(command="settings", choice=1)
-        back = await discord.commands.run(command="settings", choice=commands.BACK_NUMBER)
-        assert back.lines == [] and back.choices == default.choices             # one step back: the list
-        end = await discord.commands.run(command="settings", choice=commands.BACK_NUMBER)
-        assert end.lines == [] and end.choices == []
 
     run(tmp_path, store, scenario)
 

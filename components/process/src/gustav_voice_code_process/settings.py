@@ -2,7 +2,7 @@
 
 Each component has its own default file and its own local file in the configuration folder: process.yaml,
 voice_client.yaml, web.yaml, console.yaml, discord.yaml and livekit.yaml. A component reads and writes only its own
-files. The process owns the front ends (``frontends``), the log levels (``logging.levels``) and the credential store
+files. The process owns the front ends (``frontends``) and the credential store
 (``credentials.vault``, ``credentials.socket``).
 """
 from __future__ import annotations
@@ -30,7 +30,6 @@ LOCAL_FILE = f"{NAME}.yaml"
 CONFIG_DIR = voice_settings.CONFIG_DIR             # the folder of the local file of each component
 LOG_FILE = voice_settings.STATE_DIR / "logs" / "gustav_voice_code.log"
 SECTION = "frontends"
-LEVELS = "logging.levels"
 VAULT_KEY, SOCKET_KEY = "credentials.vault", "credentials.socket"
 
 # The front end start of each front end of the process.
@@ -54,15 +53,14 @@ def _socket(value: JsonValue) -> None:
 
 VALIDATORS: dict[str, cfg.Validator] = {
     **{f"{SECTION}.{front.name}": _switch for front in FRONT_ENDS},
-    **{f"{LEVELS}.{component}": cfg.log_level for component in voice_settings.COMPONENTS},
     VAULT_KEY: _text,
     SOCKET_KEY: _socket,
 }
 
 
 def applies_at_restart(key: str) -> bool:
-    """The log levels apply at once; each other key of the process applies only after a restart."""
-    return not key.startswith(f"{LEVELS}.")
+    """Each key of the process applies only after a restart."""
+    return True
 
 
 @dataclass(frozen=True)

@@ -17,8 +17,7 @@ BOT_TOKEN_KEY = "discord.bot_token"
 USER_KEY = "discord.user"
 
 # The configuration keys of the Discord IDs: only the host gives them.
-ID_KEYS = ("discord.guild_id", "discord.voice_channel_id", "discord.text_channel_id", "discord.log_channel_id",
-           "discord.command_channel_id")
+ID_KEYS = ("discord.guild_id", "discord.voice_channel_id", "discord.text_channel_id")
 ALLOWED_USERS_KEY = "discord.allowed_user_ids"
 # The configuration key of DISCORD_GUARD_ENABLED: the guard of the Discord conversation on or off.
 GUARD_ENABLED_KEY = "discord.guard_enabled"
@@ -29,7 +28,6 @@ TEXT_GAP_KEY = "discord.outputs.text.gap_s"      # OUTPUT_GAP (text): the gap of
 # A change of these keys applies at once.
 LIVE_PREFIXES = (
     "discord.text_channel_id",
-    "discord.command_channel_id",
     "discord.allowed_user_ids",
     "discord.typed_mode",
     GUARD_ENABLED_KEY,
@@ -86,8 +84,6 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "discord.guild_id": _discord_id,
     "discord.voice_channel_id": _discord_id,
     "discord.text_channel_id": _discord_id,
-    "discord.log_channel_id": _discord_id,
-    "discord.command_channel_id": _discord_id,
     ALLOWED_USERS_KEY: _user_ids,
     "discord.typed_mode": cfg.one_of("text", "voice"),
     "discord.bot_token": cfg.secret_ref,

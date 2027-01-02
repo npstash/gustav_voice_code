@@ -34,8 +34,6 @@ LANGUAGES_FILE = CONFIG_DIR / "languages.yaml"   # the language settings of this
 MODELS_DIR = CACHE_DIR / "models"
 RECORDINGS_DIR = STATE_DIR / "recordings"             # the recordings
 LEGACY_RECORDINGS_DIR = STATE_DIR / "sessions"        # the recordings of an earlier version
-COMPONENTS = ("watchdog", "voice_capture", "segmenter", "transcription",
-              "server_client", "feedback", "downloader")
 
 # A change of these keys in the console applies at once.
 # The process reads all other keys from StartValues: a change applies only after a restart.

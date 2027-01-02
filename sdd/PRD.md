@@ -54,7 +54,7 @@
 - Typed commands in a Discord text channel and in the app.
 - Replies in voice and in text.
 - Status cues while the agent works.
-- Administration through the console, for administrators only: accounts, configuration, start and stop of the agents, restart, log levels. The console is reachable from the internet.
+- Administration through the console, for administrators only: accounts, configuration, start and stop of the agents, restart. The console is reachable from the internet.
 - The status of the system in each front end. Only Discord shows the log.
 - English and Polish.
 - Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.

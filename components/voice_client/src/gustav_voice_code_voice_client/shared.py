@@ -32,8 +32,6 @@ from gustav_voice_code_voice_client.users import Users
 
 log_watchdog = logs.get("watchdog")
 
-type AgentLogListener = Callable[[LogEvent], None]
-
 # The front ends of the process itself that can log in a user with the Discord flag without a password.
 PASSWORDLESS_FRONT_ENDS = frozenset({"discord"})
 
@@ -98,7 +96,6 @@ class SharedPart:
         self.user_settings = UserSettings(
             users=self.users, languages=self.languages, link=self.link, agents=self.agent_settings,
             default_agent=lambda: self.values.get_str("agents.default"))
-        self._agent_log_listeners: list[AgentLogListener] = []
 
     def agent_settings(self) -> AgentSettings:
         """The service settings of a new session and of a new chat."""
@@ -156,14 +153,11 @@ class SharedPart:
 
     # --- log lines of the agents ---------------------------------------------------------------
 
-    def on_agent_log(self, listener: AgentLogListener) -> None:
-        """Give each log line of an agent to the listener. The line is not in the log of the voice client."""
-        self._agent_log_listeners.append(listener)
-
     def _broker_event(self, event: BrokerEvent) -> None:
+        """Write each log line of an agent into the log. The component of the line is the name of the agent."""
         if isinstance(event, LogEvent):
-            for listener in self._agent_log_listeners:
-                listener(event)
+            logs.get(component=event.agent).log(logs.level_number(level=event.level.value), "%s: %s",
+                                                event.component, event.message)
 
     # --- process -------------------------------------------------------------------------------
 
@@ -180,13 +174,11 @@ class SharedPart:
             size = sum(p.stat().st_size for p in folder.rglob("*")
                        if p.is_file() and not p.name.endswith((".done", ".download"))) if folder.is_dir() else 0
             files.append(f"{name} ({size // (1024 * 1024)} MB)" if size else f"{name} (missing)")
-        levels = logs.levels_now(settings.COMPONENTS)
         return [
             f"uptime: {int(time.monotonic() - self.started)} s",
             f"git commit: {self.commit}",
             f"free memory: {gitinfo.free_memory_mb()} MB",
             "model files: " + ", ".join(files),
-            "log levels: " + ", ".join(f"{c} {levels[c]}" for c in settings.COMPONENTS),
         ]
 
     async def close_shared(self) -> None:
