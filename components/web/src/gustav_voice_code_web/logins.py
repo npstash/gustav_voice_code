@@ -63,14 +63,12 @@ class Logins:
             else:
                 self._refused.write(logging.WARNING, text, shown)
 
-    async def login(self, request: web.Request, *, front_end: str, username: str, password: str,
-                    administrator: bool = False) -> UserSession:
+    async def login(self, request: web.Request, *, front_end: str, username: str, password: str) -> UserSession:
         """Log in a user with a password, from the client of a request. Raise as ``login_from``."""
         return await self.login_from(address=self._server.address_of(request=request), front_end=front_end,
-                                     username=username, password=password, administrator=administrator)
+                                     username=username, password=password)
 
-    async def login_from(self, address: str | None, *, front_end: str, username: str, password: str,
-                         administrator: bool = False) -> UserSession:
+    async def login_from(self, address: str | None, *, front_end: str, username: str, password: str) -> UserSession:
         """Log in a user with a password, from ``address``; None: the address of the client is not known. Raise
         LoginRefusedError, LoginBlockedError or LoginUnavailableError."""
         self._refuse(username=username, address=address)
@@ -82,8 +80,7 @@ class Logins:
             async with self._lock:
                 self._refuse(username=username, address=address)    # the logins before it can have started a block
                 try:
-                    session = await self._users.login(front_end=front_end, username=username, password=password,
-                                                      administrator=administrator)
+                    session = await self._users.login(front_end=front_end, username=username, password=password)
                 except WrongPasswordError:
                     self._count(username=username, address=address)
                     raise

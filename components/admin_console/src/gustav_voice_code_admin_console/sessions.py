@@ -26,8 +26,12 @@ class Notice:
 
 @dataclass
 class ConsoleSession:
-    """A session at the console. ``token``: each form carries it, thus no other site can send a form."""
+    """A session at the console. ``token``: each form carries it, thus no other site can send a form.
+
+    ``administrator``: the user was an administrator at the login. Only such a session can use the administration.
+    """
     user: UserSession
+    administrator: bool
     ends_at: float
     token: str = field(default_factory=lambda: secrets.token_urlsafe(TOKEN_BYTES), repr=False)
     notices: list[Notice] = field(default_factory=list)
@@ -54,10 +58,11 @@ class ConsoleSessions:
         self._sessions: dict[str, ConsoleSession] = {}
 
     async def login(self, request: web.Request, username: str, password: str) -> ConsoleSession:
-        """Log in an administrator through the login path of the web server. Raises as ``Logins.login``."""
-        user = await self._logins.login(request=request, front_end=FRONT_END, username=username, password=password,
-                                        administrator=True)
-        made = self._sessions[user.id] = ConsoleSession(user=user, ends_at=self._clock() + self._max_s)
+        """Log in a user through the login path of the web server. Raises as ``Logins.login``."""
+        user = await self._logins.login(request=request, front_end=FRONT_END, username=username, password=password)
+        made = self._sessions[user.id] = ConsoleSession(
+            user=user, administrator=self._users.is_administrator(user_id=user.user_id),
+            ends_at=self._clock() + self._max_s)
         user.on_end(lambda reason: self._drop(session_id=user.id))
         self._touch(session=made)
         return made
@@ -73,8 +78,8 @@ class ConsoleSessions:
             session.user.end_after(self._idle_s, IDLE_REASON)
 
     def find(self, session_id: str) -> ConsoleSession | None:
-        """The session of an ID, for one request: its idle time starts again. None: no session, or its user is no
-        administrator any more."""
+        """The session of an ID, for one request: its idle time starts again. None: no session, or the user of a
+        session of an administrator is no administrator any more."""
         found = self._sessions.get(session_id)
         if found is None:
             return None
@@ -82,7 +87,7 @@ class ConsoleSessions:
             self._users.session(session_id=session_id, front_end=FRONT_END)
         except SessionEndedError:
             return None
-        if not self._users.is_administrator(user_id=found.user.user_id):
+        if found.administrator and not self._users.is_administrator(user_id=found.user.user_id):
             self._users.logout(session=found.user, reason="the user is no administrator any more")
             return None
         self._touch(session=found)

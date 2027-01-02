@@ -14,11 +14,11 @@ from gustav_voice_code_admin_console.console import COOKIE
 from gustav_voice_code_voice_client import logs
 
 PAGES = ("/admin/config", "/admin/config/agents", "/admin/commands", "/admin/commands/agents", "/admin/users",
-         "/admin/users/deletions")
+         "/admin/users/deletions", "/admin/logs")
 CHANGES = ("/admin/config/set", "/admin/config/reset", "/admin/config/agent", "/admin/commands/agent",
            "/admin/commands/restart", "/admin/users/add", "/admin/users/type",
            "/admin/users/password", "/admin/users/discord", "/admin/users/end", "/admin/users/delete",
-           "/admin/users/drop", "/admin/logout")
+           "/admin/users/drop", "/admin/logout", "/admin/settings/set", "/admin/settings/reset", "/admin/settings/password")
 
 
 class Collector(logging.Handler):
@@ -34,17 +34,15 @@ class Collector(logging.Handler):
 
 # --- login and sessions -----------------------------------------------------------------------------
 
-def test_only_an_administrator_with_the_password_logs_in(tmp_path: Path, store: CredentialStore) -> None:
+def test_a_user_with_the_password_logs_in(tmp_path: Path, store: CredentialStore) -> None:
     async def scenario(rig: ConsoleRig) -> None:
         browser = rig.browser()
-        for path in ("/admin", "/admin/", *PAGES):
+        for path in ("/admin", "/admin/", "/admin/settings", *PAGES):
             answer = await browser.get(path)
             assert answer.status == 200 and "Password" in answer.shown and "Log out" not in answer.shown, path
         wrong = await browser.login(password="wrong")
         unknown = await browser.login(username="nobody")
         assert (wrong.status, unknown.status) == (401, 401) and wrong.shown == unknown.shown
-        guest = await browser.login(username=GUEST)
-        assert guest.status == 401 and "needs an administrator" in guest.shown and browser.cookie is None
         answer = await browser.request("POST", "/admin/login", form={"username": OWNER, "password": USER_PASSWORD},
                                        follow=False)
         assert (answer.status, answer.headers["Location"]) == (303, "/admin/config")
@@ -115,9 +113,10 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
                                                                               path: str) -> None:
     async def scenario(rig: ConsoleRig) -> None:
         guest = rig.rig.user_id(GUEST)
-        fields = {"owner": "voice_client", "key": "accounts.password_refuse_username", "value": "false", "component": "", "level": "ERROR", "agent": "claude",
+        fields = {"owner": "voice_client", "key": "accounts.password_refuse_username", "value": "false", "agent": "claude",
                   "action": "stop", "username": "new", "password": USER_PASSWORD, "administrator": "true",
-                  "discord": "true", "user_id": guest, "confirm": GUEST, "deletion_id": "1"}
+                  "discord": "true", "user_id": guest, "confirm": GUEST, "deletion_id": "1", "name": "guard_phrase",
+                  "current": USER_PASSWORD}
         stranger, browser = rig.browser(), await rig.logged_in()
         answer = await stranger.request("POST", path, form={**fields, "token": browser.token})
         assert "Password" in answer.shown and "Log out" not in answer.shown
@@ -129,6 +128,7 @@ def test_a_change_needs_a_session_and_the_token_and_the_origin_of_the_console(tm
             assert answer.status == 403, (sent, headers)
         client = rig.rig.client
         assert client.conf.get("accounts.password_refuse_username") is True and rig.restarts == []
+        assert client.users.setting(user_id=guest, name="guard_phrase") is None
         assert [a.username for a in client.users.accounts()] == ["admin", GUEST, OWNER]
         assert not client.users.is_administrator(user_id=guest) and "Log out" in (await browser.get("/admin/users")).shown
 
@@ -418,5 +418,119 @@ def test_the_log_has_each_login_and_change_and_no_password(tmp_path: Path, store
             "delete: the user guest", "restart: the service"]
         text = "\n".join(collector.lines)
         assert "hunter2" not in text and USER_PASSWORD not in text and token not in text and cookie not in text
+
+    run(tmp_path, store, scenario)
+
+
+# --- user settings ------------------------------------------------------------------------------------
+
+def test_a_user_uses_only_the_page_with_the_own_settings(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: ConsoleRig) -> None:
+        client, browser = rig.rig.client, rig.browser()
+        answer = await browser.request("POST", "/admin/login", form={"username": GUEST, "password": USER_PASSWORD},
+                                       follow=False)
+        assert (answer.status, answer.headers["Location"]) == (303, "/admin/settings")
+        for path in ("/admin", "/admin/login", "/admin/settings", f"/admin/settings?user_id={rig.rig.user_id(OWNER)}"):
+            page = await browser.get(path)
+            assert f"Settings of {GUEST}" in page.shown and OWNER not in page.shown, path
+            assert "Service config" not in page.shown and "Own password" in page.shown
+        for path in PAGES:
+            refused = await browser.get(path)
+            assert refused.status == 403 and "needs an administrator" in refused.shown, path
+        guest, owner = rig.rig.user_id(GUEST), rig.rig.user_id(OWNER)
+        for path in CHANGES:
+            if path == "/admin/logout" or path.startswith("/admin/settings/"):
+                continue
+            refused = await browser.send(path, user_id=guest, administrator="true", discord="true", confirm=GUEST)
+            assert refused.status == 403, path
+        assert rig.restarts == [] and not client.users.is_administrator(user_id=guest)
+        other = await browser.send("/admin/settings/set", user_id=owner, name="guard_phrase", value="computer")
+        assert "There is no such user." in other.shown
+        assert client.users.setting(user_id=owner, name="guard_phrase") is None
+        own = await browser.send("/admin/settings/set", user_id=guest, name="guard_phrase", value="computer")
+        assert f"Guard phrase of {GUEST} is changed." in own.shown
+        assert client.user_settings.guard_phrase(user_id=guest) == "computer"
+        # An administrator right that comes during the session applies at the next login.
+        await client.users.set_administrator(user_id=guest, administrator=True)
+        assert (await browser.get("/admin/users")).status == 403
+
+    run(tmp_path, store, scenario)
+
+
+def test_an_administrator_changes_the_settings_of_each_user(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: ConsoleRig) -> None:
+        client, browser = rig.rig.client, await rig.logged_in()
+        guest = rig.rig.user_id(GUEST)
+        page = await browser.get("/admin/settings")
+        assert f"Settings of {OWNER}" in page.shown and "Own password" in page.shown
+        page = await browser.get(f"/admin/settings?user_id={guest}")
+        assert f"Settings of {GUEST}" in page.shown and "Own password" not in page.shown
+        assert f'value="{guest}" selected' in page.text and "Start language en en" in page.shown
+        collector = Collector()
+        logging.getLogger(logs.ROOT).addHandler(collector)
+        try:
+            changed = await browser.send("/admin/settings/set", user_id=guest, name="start_language", value="pl")
+            assert f"Settings of {GUEST}" in changed.shown and "Start language pl en" in changed.shown
+            assert client.user_settings.start_language(user_id=guest) == "pl"
+            await browser.send("/admin/settings/set", user_id=guest, name="guard_phrase", value="hunter2")
+            for name, value, text in (("start_language", "de", "not permitted"), ("guard_phrase", "(", "regular expression"),
+                                      ("nothing", "x", "There is no setting nothing.")):
+                answer = await browser.send("/admin/settings/set", user_id=guest, name=name, value=value)
+                assert text in answer.shown, name
+            await browser.send("/admin/settings/reset", user_id=guest, name="start_language")
+            assert client.user_settings.start_language(user_id=guest) == "en"
+        finally:
+            logging.getLogger(logs.ROOT).removeHandler(collector)
+        assert [line for line in collector.lines if "Console: " in line] == [
+            f"INFO Console: {OWNER}: set: start_language of the user {GUEST}",
+            f"INFO Console: {OWNER}: set: guard_phrase of the user {GUEST}",
+            f"INFO Console: {OWNER}: set back to the default: start_language of the user {GUEST}"]
+        assert "hunter2" not in "\n".join(collector.lines)
+        await rig.rig.broker.stop()
+        page = await browser.get("/admin/settings")
+        assert page.status == 200 and "The permitted values are not available now." in page.shown
+
+    run(tmp_path, store, scenario)
+
+
+def test_a_user_changes_the_own_password_with_the_current_one(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: ConsoleRig) -> None:
+        new = "another-long-password-7"
+        browser, other = rig.browser(), rig.browser()
+        await browser.login(username=GUEST)
+        await other.login(username=GUEST)
+        wrong = await browser.send("/admin/settings/password", current="wrong", password=new)
+        assert 'class="notice error"' in wrong.text and "Own password" in wrong.shown
+        short = await browser.send("/admin/settings/password", current=USER_PASSWORD, password="x")
+        assert 'class="notice error"' in short.text
+        changed = await browser.send("/admin/settings/password", current=USER_PASSWORD, password=new)
+        assert "The password is changed." in changed.shown
+        assert "Log out" in (await browser.get("/admin/settings")).shown
+        assert "Log out" not in (await other.get("/admin/settings")).shown
+        assert (await other.login(username=GUEST)).status == 401
+        assert (await other.login(username=GUEST, password=new)).status == 200
+
+    run(tmp_path, store, scenario)
+
+
+# --- logs ---------------------------------------------------------------------------------------------
+
+def test_the_page_logs_shows_the_last_lines_that_match_the_newest_first(tmp_path: Path, store: CredentialStore) -> None:
+    async def scenario(rig: ConsoleRig) -> None:
+        browser = await rig.logged_in()
+        missing = await browser.get("/admin/logs")
+        assert missing.status == 200 and "The log file cannot be read" in missing.shown
+        (tmp_path / "service.log").write_text(
+            "2027-01-02 10:00:00 INFO watchdog opening\n2027-01-02 10:00:01 DEBUG segmenter noise\n"
+            "2027-01-02 10:00:02 ERROR claude api: <b>it failed</b>\nTraceback\n  line\n"
+            "2027-01-02 10:00:03 INFO watchdog last\n", encoding="utf-8")
+        page = await browser.get("/admin/logs")
+        assert page.text.index("last</td>") < page.text.index("api: &lt;b&gt;it failed") < page.text.index("opening</td>")
+        assert "noise" not in page.shown and "Traceback\n  line</td>" in page.text
+        assert "<option>segmenter</option>" in page.text and "<option selected>INFO</option>" in page.text
+        debug = await browser.get("/admin/logs?level=DEBUG&component=segmenter")
+        assert "noise" in debug.shown and "opening" not in debug.shown
+        assert "No line matches." in (await browser.get("/admin/logs?component=nothing")).shown
+        assert "opening" in (await browser.get("/admin/logs?level=wrong")).shown
 
     run(tmp_path, store, scenario)

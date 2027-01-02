@@ -3,7 +3,7 @@
 <header>
 <strong>Voice Code</strong>
 <nav hx-swap="innerHTML show:window:top">
-{% for name, title in [("config", "Service config"), ("commands", "Service commands"), ("users", "Users")] %}
+{% for name, title in tabs %}
 <a href="/admin/{{ name }}"{% if tab == name %} aria-current="page"{% endif %}>{{ title }}</a>
 {% endfor %}
 </nav>

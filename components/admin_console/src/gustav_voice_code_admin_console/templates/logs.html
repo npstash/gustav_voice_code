@@ -1,0 +1,39 @@
+{% extends "page.html" %}
+{% block title %}Logs{% endblock %}
+{% block content %}
+<h1>Logs</h1>
+<form method="get" action="/admin/logs" class="line">
+<label>Minimum level <select name="level">
+{% for name in levels %}
+<option{% if name == level %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</select></label>
+<label>Component <select name="component">
+<option value="">all</option>
+{% for name in components %}
+<option{% if name == component %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</select></label>
+<button>Refresh</button>
+</form>
+{% if error %}
+<p class="notice error" role="alert">{{ error }}</p>
+{% else %}
+<p><small>The last {{ lines_max }} lines that match, the newest first. The lines can contain commands and replies of each user.</small></p>
+<table>
+<thead><tr><th>Time</th><th>Level</th><th>Component</th><th>Message</th></tr></thead>
+<tbody>
+{% for line in lines %}
+<tr{% if line.level in ("ERROR", "CRITICAL") %} class="bad"{% endif %}>
+<td>{{ line.time }}</td>
+<td data-label="Level" class="word">{{ line.level }}</td>
+<td data-label="Component" class="word">{{ line.component }}</td>
+<td class="log">{{ line.text }}</td>
+</tr>
+{% else %}
+<tr><td colspan="4">No line matches.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% endblock %}

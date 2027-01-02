@@ -459,11 +459,24 @@
 
 - **Basic Flow:**
   1. The system shall give the console as web pages under the path `/admin`.
-  2. Only an administrator can log in, with the username and the password. The limit of the failed logins applies (REQ-170).
-  3. The system shall check at each request that the user is an administrator.
-  4. The system shall log each login and each change with the administrator, the action and the target. The line has no password and no value of a changed setting.
-- **Alternative Flow:** The user session of the console ends after CONSOLE_IDLE (30 min) without a request, after CONSOLE_SESSION_MAX (12 h), or for a reason of REQ-203 → the next request leads to the login.
+  2. Each user can log in, with the username and the password. A user that is no administrator can use only the page of REQ-210. The limit of the failed logins applies (REQ-170).
+  3. The system shall check at each request of another page that the user is an administrator. An administrator right that comes during a user session applies from the next login.
+  4. The system shall log each login and each change with the user, the action and the target. The line has no password and no value of a changed setting.
+- **Alternative Flow:** The user session of the console ends after CONSOLE_IDLE (30 min) without a request, after CONSOLE_SESSION_MAX (12 h), or for a reason of REQ-203 → the next request leads to the login. It ends also when an administrator loses the administrator right.
 - **Exception Flow:** A form does not come from a page of the console → the system refuses it and changes nothing.
+
+#### REQ-210 — User settings in the console
+
+- **Trigger:** A user opens the page User settings in the console.
+- **Basic Flow:**
+  1. The console shall show each user setting of the user (REQ-202), and change it or set it back to its default.
+  2. The user can change the own password with the current password (REQ-201).
+- **Alternative Flow:** The user is an administrator → the console shall show and change also the user settings of each other user, with the guard phrase. It shall not change the password of another user on this page.
+
+#### REQ-211 — Log in the console
+
+- **Trigger:** An administrator opens the page Logs in the console.
+- **Basic Flow:** The console shall show the last LOG_PAGE_LINES (500) lines of the log file of the voice client, the newest first. It shall show only the lines at or above a minimum level, and of one component or of all components. The default is INFO and all components. The lines can contain commands and replies of each user.
 
 #### REQ-061 — Restart of the service
 
@@ -908,15 +921,19 @@ Principles:
 
 ### UI-05 — Console
 
-- **Purpose:** Administer the service, the agents and the accounts.
-- **Shows:** After the login, three tabs:
+- **Purpose:** Administer the service, the agents and the accounts. Change the own user settings.
+- **Shows:** After the login, five tabs for an administrator. Each other user has only the tab User settings:
   - Service config: the settings of the service by section, each with its value, its default and when a change applies. Below them, the settings of each agent.
   - Service commands: the status of the service, and the agents with their state.
   - Users: the accounts with the account type, the Discord flag, the connections and the last login. Below them, the open deletions of the Agent Broker.
+  - User settings: the user settings of a user, each with its value and its default. An administrator selects the user; at first, it is the own account (REQ-210).
+  - Logs: the last log lines with time, level, component and message (REQ-211).
 - **Actions:**
   - Service config: change a setting, or set it back to its default (REQ-065, REQ-066).
   - Service commands: start, stop or restart an agent (REQ-153); restart the service (REQ-061).
   - Users: add a user; set the account type, the password or the Discord flag; end the user sessions of a user; delete a user (REQ-168, REQ-201, REQ-203, REQ-204); stop the tries of an open deletion.
+  - User settings: change a setting, or set it back to its default; change the own password (REQ-210).
+  - Logs: select the minimum level and the component; Refresh shows the new lines (REQ-211).
 - **Feedback:** A line with the result of each change at the top of the page. A changed setting shows if it waits for a restart.
 - **Realization:** The web pages under `/admin` (REQ-205). They are usable on the screen of a phone.
 
@@ -927,13 +944,13 @@ Principles:
 | PRD entry | Requirements |
 | --- | --- |
 | S-01 | REQ-001, REQ-005, REQ-006, REQ-007, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020, REQ-021, REQ-208, REQ-022, REQ-023, REQ-025, REQ-027, REQ-029, REQ-030, REQ-032, REQ-033, REQ-034, REQ-037, REQ-042, REQ-044, REQ-045, REQ-050, REQ-052, REQ-053, REQ-138, REQ-139, REQ-140, REQ-141, REQ-142, REQ-143, REQ-145, REQ-154, REQ-159, REQ-160, REQ-161, REQ-188, REQ-189, REQ-194, REQ-196, REQ-197, REQ-198, REQ-200, REQ-202, REQ-206, UI-01 |
-| S-02 | REQ-057, REQ-061, REQ-063, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, UI-02, UI-05 |
-| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-209, UI-01, UI-02 |
-| S-04 | REQ-061, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, UI-05 |
+| S-02 | REQ-057, REQ-061, REQ-063, REQ-065, REQ-066, REQ-068, REQ-069, REQ-074, REQ-077, REQ-082, REQ-084, REQ-085, REQ-086, REQ-087, REQ-092, REQ-093, REQ-101, REQ-102, REQ-103, REQ-105, REQ-152, REQ-153, REQ-155, REQ-156, REQ-157, REQ-158, REQ-167, REQ-205, REQ-211, UI-02, UI-05 |
+| S-03 | REQ-162, REQ-163, REQ-164, REQ-165, REQ-166, REQ-167, REQ-168, REQ-169, REQ-170, REQ-171, REQ-172, REQ-173, REQ-174, REQ-175, REQ-176, REQ-177, REQ-178, REQ-183, REQ-184, REQ-185, REQ-187, REQ-188, REQ-189, REQ-190, REQ-191, REQ-192, REQ-193, REQ-195, REQ-196, REQ-198, REQ-201, REQ-202, REQ-203, REQ-207, REQ-209, REQ-210, UI-01, UI-02 |
+| S-04 | REQ-061, REQ-065, REQ-066, REQ-068, REQ-153, REQ-168, REQ-201, REQ-203, REQ-204, REQ-205, REQ-210, REQ-211, UI-05 |
 | D-01 | REQ-025, REQ-029, REQ-030, REQ-033, REQ-037, REQ-042 |
 | D-02 | REQ-006, REQ-034 |
 | D-03 | REQ-016 |
-| D-04 | REQ-057, REQ-061, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, UI-02, UI-05 |
+| D-04 | REQ-057, REQ-061, REQ-065, REQ-066, REQ-068, REQ-087, REQ-153, REQ-167, REQ-205, REQ-211, UI-02, UI-05 |
 | D-07 | REQ-168, REQ-169, REQ-170, REQ-201, REQ-203, REQ-205 |
 | D-08 | REQ-142, REQ-162, REQ-163, REQ-167, REQ-168, REQ-171, REQ-178, REQ-188, REQ-202, REQ-203, REQ-204 |
 | D-09 | REQ-021, REQ-143, REQ-195, REQ-208 |
@@ -1018,6 +1035,7 @@ None.
 | USER_DELETION_RETRY | 60 | s | — | Interval of the tries to end the deletion of a user |
 | CONSOLE_IDLE | 30 | min | console `console.idle_min` | Time without a request that ends a user session of the console |
 | CONSOLE_SESSION_MAX | 12 | h | console `console.session_max_h` | Maximum time of a user session of the console |
+| LOG_PAGE_LINES | 500 | lines | — | Maximum log lines on the page Logs of the console |
 | TOKEN_TTL | 60 | s | livekit_bot `livekit.token_ttl_s` | Time in which a join with a new token is possible |
 | LOGIN_ATTEMPTS_MAX | 5 | logins | web `login.attempts_max` | Failed logins from one address in LOGIN_WINDOW that start a block of the address |
 | LOGIN_USER_ATTEMPTS_MAX | 20 | logins | web `login.user_attempts_max` | Failed logins of one username from all addresses in LOGIN_WINDOW that start a limit of the username |

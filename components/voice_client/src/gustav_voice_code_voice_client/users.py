@@ -222,21 +222,17 @@ class Users:
             raise WrongPasswordError("The username or the password is wrong.")
         return account
 
-    async def login(self, *, front_end: str, username: str, password: str | None = None,
-                    administrator: bool = False) -> UserSession:
+    async def login(self, *, front_end: str, username: str, password: str | None = None) -> UserSession:
         """Log in a user at a front end. Give the new session.
 
         ``password`` None: a login without a password. Only a front end of ``passwordless`` can use it, for an account
-        with the Discord flag. ``administrator``: only an administrator can log in. A login with a password comes
-        through the login path of the web component, which applies the limit of the failed logins. Raise
-        WrongPasswordError, LoginRefusedError or LoginUnavailableError.
+        with the Discord flag. A login with a password comes through the login path of the web component, which applies
+        the limit of the failed logins. Raise WrongPasswordError, LoginRefusedError or LoginUnavailableError.
         """
         try:
             async with self._lock:
                 account = self._passwordless_account(front_end=front_end, username=username) if password is None \
                     else await self._check_password(username=username, password=password)
-                if administrator and not account.administrator:
-                    raise LoginRefusedError("This login needs an administrator.")
                 moment = datetime.now(UTC)
                 await self._store.set_last_login(user_id=account.user_id, moment=moment)
                 self._accounts[account.user_id] = dataclasses.replace(account, last_login=moment)

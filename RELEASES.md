@@ -1,5 +1,30 @@
 # Releases
 
+## 0.8.1 — 2027-01-02 — f9b0bd6d620f
+
+Remove `discord.log_channel_id` and `discord.command_channel_id` from `discord.yaml`, and `logging` from `process.yaml`. The version does not use them. A stored guard phrase of a user stays as it is.
+
+### Functional changes
+- REQ-021: the default guard phrase is the word `agent` at the start of a command. A guard phrase can be plain words; a regular expression is still possible.
+- REQ-054, REQ-055: removed, with the Discord command channel. Discord has no commands of the conversation any more.
+- REQ-064, REQ-083: removed. The components of the service have no log levels.
+- REQ-065: the console changes only the settings of the operation. It shows the other settings as read only, or does not show them.
+- REQ-066: the console changes only the models, the default model, the default effort and the log levels of an agent.
+- REQ-087: the log file gets each line, also the lines of the agents. The Discord log channel is removed.
+- REQ-178: the command Settings is removed.
+- REQ-205: each user can log in at the console. Only an administrator can use the administration.
+- REQ-210 is added: a user changes the own settings and the own password in the console. An administrator changes the settings of each user.
+- REQ-211 is added: an administrator reads the last log lines in the console.
+- gustav_voice_code, discord_bot, configuration: the keys `discord.log_channel_id` and `discord.command_channel_id` are removed.
+- gustav_voice_code, process, configuration: the section `logging` is removed.
+- gustav_voice_code, voice_client, API of voice_client: the option of the command Settings, the listeners of agent log lines and the login for administrators only are removed.
+- gustav_voice_code, admin_console, console: the paths under `/admin/settings` and the path `/admin/logs` are added. The path `/admin/commands/level` is removed.
+
+### UI changes
+- UI-02: the view is only in the app. It has no command Settings.
+- UI-03: removed, with the Discord log channel.
+- UI-05: the tabs User settings and Logs are added. The log levels are removed.
+
 ## 0.8.0 — 2026-12-31 — d05563b23c6a
 
 The restart of the LiveKit server needs maya-hostops and a grant for `containers.control` of its container. Without the grant, the log gets an error and the server keeps its old address.

@@ -89,7 +89,7 @@ async def run(client: VoiceClient, web: Web, configs: settings.Configurations,
     loop.add_signal_handler(signal.SIGTERM, terminate)
     try:
         AdminConsole(client=client, web_server=web, configs=configs.all(), own=configs.console,
-                     restart=restart)
+                     log_file=settings.LOG_FILE, restart=restart)
         await web.start(values=configs.web.values, needed=needs_web_server)
         code = await supervise(fronts=fronts)
         return RESTART if restarts else code

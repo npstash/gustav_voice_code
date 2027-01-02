@@ -9,7 +9,7 @@
 - **Agent:** a coding agent that the Agent Broker gives by its name.
 - **Agent chat:** a chat of an agent at the Agent Broker, with its messages, model, effort and workspace.
 - **Agent session:** a session of an agent at the Agent Broker. It has a stable ID, a client, a user and one current agent chat.
-- **Console:** the web pages for the administration of the service and of the accounts.
+- **Console:** the web pages for the administration of the service and of the accounts, and for the settings of each user.
 - **Conversation:** the unit that a front end opens in the voice client, for one front end and one user.
 - **Front end:** a part of the system that connects one type of client to the voice client: discord_bot for Discord, livekit_bot for the app.
 - **Notice:** a message of the Agent Broker that is not a reply to a command: a change of the lifecycle of an agent or of an agent session, a failed command, a dropped command or the result of a background task.
@@ -54,7 +54,7 @@
 - Typed commands in a Discord text channel and in the app.
 - Replies in voice and in text.
 - Status cues while the agent works.
-- Administration through the console, for administrators only: accounts, configuration, start and stop of the agents, restart. The console is reachable from the internet.
+- Administration through the console, for administrators only: accounts, configuration, start and stop of the agents, restart, log. Each user can change the own settings there. The console is reachable from the internet.
 - The status of the system in each front end. Only Discord shows the log.
 - English and Polish.
 - Operation on one Ubuntu Server machine, in Docker containers, with free components. The only remote services of Voice Code are Discord and the public STUN servers of the LiveKit clients.

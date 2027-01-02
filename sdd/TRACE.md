@@ -263,6 +263,10 @@ None.
 | REQ-187 | gustav_voice_code | login endpoint | `components/livekit_bot/src/gustav_voice_code_livekit_bot/login.py` |
 | REQ-187 | gustav_voice_code | room server | `components/livekit_bot/src/gustav_voice_code_livekit_bot/livekit_sdk.py` |
 | REQ-187 | gustav_voice_code | presence and Hello | `components/livekit_bot/src/gustav_voice_code_livekit_bot/connection.py` |
+| REQ-210 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-210 | gustav_voice_code | user_settings | `components/voice_client/src/gustav_voice_code_voice_client/user_settings.py` |
+| REQ-211 | gustav_voice_code | console | `components/admin_console/src/gustav_voice_code_admin_console/console.py` |
+| REQ-211 | gustav_voice_code | loglines | `components/admin_console/src/gustav_voice_code_admin_console/loglines.py` |
 | UI-01 | gustav_voice_code | bot | `components/discord_bot/src/gustav_voice_code_discord_bot/bot.py` |
 | UI-01 | gustav_voice_code | livekit_bot | — |
 | UI-02 | gustav_voice_code | commands | `components/voice_client/src/gustav_voice_code_voice_client/commands.py` |

@@ -117,7 +117,8 @@ def run(tmp_path: Path, store: CredentialStore, scenario: Callable[[ConsoleRig],
             "console": console_settings.config(local_path=tmp_path / "console.yaml")}
         server = open_web(values=web.values, users=rig.client.users)
         console = AdminConsole(client=rig.client, web_server=server, configs=list(configs.values()),
-                               own=configs["console"], restart=lambda: restarts.append("restart"))
+                               own=configs["console"], log_file=tmp_path / "service.log",
+                               restart=lambda: restarts.append("restart"))
         client = TestClient(TestServer(server.server.app))
         await client.start_server()
         try:

@@ -661,3 +661,6 @@
 - 20270102-05 Nestor a93280fc06f5 A guard phrase without a special character of a regular expression is plain words that a spoken command must start with
 - 20270102-06 Opus-5.6/Nestor a93280fc06f5 The console changes only the settings that an administrator needs in operation; it shows the other settings, or only the files give them
 - 20270102-07 Opus-5.6/Nestor a93280fc06f5 The console refuses the change of a protected setting of an agent; the agent itself has no such limit
+- 20270102-08 Opus-5.6/Nestor f9b0bd6d620f Each user can log in at the console and change there only the own user settings and the own password
+- 20270102-09 Opus-5.6/Nestor f9b0bd6d620f An administrator can read and change the user settings of each user; the log has each change without the value
+- 20270102-10 Opus-5.6/Nestor f9b0bd6d620f The console shows the last lines of the log file of the voice client to administrators, also the commands and the replies of all users

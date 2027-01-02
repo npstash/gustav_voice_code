@@ -643,6 +643,7 @@ flowchart TD
         CON["console<br/><i>pages, forms, templates</i>"]
         SES["sessions<br/><i>end times, form token, notices</i>"]
         VAL["values<br/><i>settings of the service</i>"]
+        LOG["loglines<br/><i>log file</i>"]
         SET["settings"]
     end
     VC["voice_client<br/><i>users, broker link</i>"]
@@ -654,7 +655,8 @@ flowchart TD
     P -->|makes, gives the restart| CON
     CON --> SES
     CON --> VAL
-    CON -->|accounts, agents, status| VC
+    CON --> LOG
+    CON -->|accounts, user settings, agents, status| VC
     SES -->|login| WB
     SES -->|user session| VC
     P -->|the configuration of each component| VAL
@@ -664,6 +666,7 @@ flowchart TD
 | Component | Responsibility |
 | --- | --- |
 | `console` | The pages and the changes of the console (REQ-205, UI-05, section 6.1). Makes each page as complete HTML from templates. Checks each form. Writes the log line of each change. |
+| `loglines` | Reads the last LOG_PAGE_LINES (500) lines of the log file and of its old files, at or above a level and of a component (REQ-211). |
 | `sessions` | The user sessions of the console, with CONSOLE_IDLE (30 min) and CONSOLE_SESSION_MAX (12 h). The token of the forms. The result of a change for the next page. |
 | `values` | The settings of each component with their values, their defaults and their form fields, by component and section (REQ-065). Changes a value or sets it back to its default in a copy of the configuration of its component, and gives the copy back to the component: the component checks it and writes its own local file. Lists no setting that only a file gives. Refuses a setting that is read-only, also of an agent. |
 | `settings` | The configuration of admin_console: the section `console`, in its default file and its local file `console.yaml` (section 8.4). |
@@ -845,7 +848,7 @@ The limit of the failed logins is in web. The login endpoint and the login of th
 
 - An unknown username takes the same time as a wrong password.
 - The logins with a password run one at a time. The logins and the changes of the accounts run one at a time.
-- Only a wrong password counts as a failed login. A refusal for another reason, e.g. a login of the console without an administrator, counts nothing.
+- Only a wrong password counts as a failed login. A refusal for another reason counts nothing.
 - The address of a login is the sender of the TCP connection. Only when the sender is in WEB_TRUSTED_PROXIES (empty), the header `X-Forwarded-For` counts: the address is the last one of the header that is not in WEB_TRUSTED_PROXIES. A proxy writes the address of its sender at the end of the header: a client cannot give that address. A sender that is not in WEB_TRUSTED_PROXIES and sends no such header is the client.
 - An IPv4 address in the IPv6 form counts as the IPv4 address. The addresses of one IPv6 network with a prefix of 64 bits count as one address: one client has all the addresses of such a network.
 - The address of the client is not known in two cases: a sender that is not in WEB_TRUSTED_PROXIES sends the header, or the header of a sender in WEB_TRUSTED_PROXIES is missing, holds a text that is no address, or holds only trusted proxies. Such a sender is a proxy, and all its clients would count as its one address: the failed logins of one client would block each client.
@@ -893,7 +896,7 @@ What a person gets:
 
 | Path | Method | Use |
 | --- | --- | --- |
-| `/admin` | GET | Leads to Service config |
+| `/admin` | GET | Leads an administrator to Service config, and each other user to User settings |
 | `/admin/login` | GET, POST | The login. A login that fails gives the page with the reason: `401`, `429` with `Retry-After`, or `503` |
 | `/admin/logout` | POST | Ends the user session of the console |
 | `/admin/config` | GET | The settings of the service |
@@ -908,10 +911,16 @@ What a person gets:
 | `/admin/users/add`, `/admin/users/type`, `/admin/users/password`, `/admin/users/discord`, `/admin/users/end`, `/admin/users/delete` | POST | The changes of an account (REQ-168, REQ-201, REQ-203, REQ-204) |
 | `/admin/users/deletions` | GET | The part with the open deletions of the Agent Broker |
 | `/admin/users/drop` | POST | Drop an open deletion |
+| `/admin/settings` | GET | The user settings of `user_id`, or of the own account (REQ-210) |
+| `/admin/settings/set`, `/admin/settings/reset` | POST | Change a user setting; set it back to its default (REQ-210) |
+| `/admin/settings/password` | POST | Change the own password (REQ-201) |
+| `/admin/logs` | GET | The last log lines, with `level` and `component` (REQ-211) |
 | `/admin/static/` | GET | The style sheet and the script |
 
 - The session ID is in the cookie `__Host-voice_code_console` with `Secure`, `HttpOnly` and `SameSite=Strict`. It is no part of an address or of a page.
-- Each request needs a valid user session of an administrator. Else the answer leads to the login. The account type is read at each request.
+- Each request needs a valid user session. Else the answer leads to the login.
+- Each path needs an administrator, except `/admin`, `/admin/logout` and the paths under `/admin/settings`. Else the answer is `403`. The account type is read at each request.
+- Under `/admin/settings`, a user that is no administrator can name only the own account.
 - Each form carries the token of its user session. A form without this token, or with an `Origin` of another host, gives `403` and changes nothing.
 - Each answer forbids content of another host, scripts in the page, a frame of another page, and a copy in a cache.
 - The page of a restart loads the login page after 30 s.
@@ -1085,7 +1094,7 @@ Shared part, one for the process:
 | Function | Description |
 | --- | --- |
 | Start and stop | Loads the models one time. Waits for the database and reads the accounts. Opens the broker link and the broker stream. Starts the cleanup of the recordings and of the history. Stops them and each conversation. |
-| Login | Logs in a user at a front end and gives the user session with its session ID (REQ-203). A login without a password works only for the front end ID `discord` and an account with the Discord flag. The console asks for an administrator. Gives a wrong password, another refusal, or a service that is not available. A login with a password comes through the login path of web, which applies the limit of the failed logins. |
+| Login | Logs in a user at a front end and gives the user session with its session ID (REQ-203). A login without a password works only for the front end ID `discord` and an account with the Discord flag. Gives a wrong password, another refusal, or a service that is not available. A login with a password comes through the login path of web, which applies the limit of the failed logins. |
 | User sessions | Gives the user session of a session ID at its front end. Ends a user session, now or after a time. Tells the front end when a user session ends. |
 | Own password | Changes the password of the user of a user session with the current password (REQ-201). A wrong current password counts in the limit of the failed logins of web. |
 | Accounts | Lists, adds and deletes the accounts. Sets the account type, the password and the Discord flag. Ends the user sessions of a user. Only admin_console uses it. |
@@ -1188,6 +1197,7 @@ Conversation part, one for each conversation:
 | requests | Handle the RPC methods of section 6.1 | room server |
 | `install_pycord` | Install the pinned Pycord archive | image build |
 | `console` of admin_console | Handle the paths under `/admin`; ask for a restart | web server, process `start` |
+| `loglines` of admin_console | Read the last lines of the log file | `console` |
 | `sessions` of admin_console | Log in and log out; find the user session of a request | `console` |
 | `values` of admin_console | List and change the settings of each component through its configuration | `console` |
 
